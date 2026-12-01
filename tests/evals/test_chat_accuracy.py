@@ -12,7 +12,9 @@ prompt change ships when every case still passes over a few runs.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 import json
 import os
 from pathlib import Path
@@ -28,6 +30,23 @@ from ..chat_harness import ChatHarness, ChatTurn
 pytestmark = pytest.mark.eval
 
 _TILES = re.compile(r"\[\[entit(?:y|ies):([^\]|]+)")
+# A reply that argues with its own instructions ("Developer says plural keys…
+# Instructions say…"): a model with reasoning off deliberating in the answer
+# because two prompt rules disagree. A defect in any turn, not a wording
+# check — the fix is the prompt rule it quotes.
+_INSTRUCTION_TALK = re.compile(
+    r"\b(?:developer|instructions?|prompt)\s+(?:says?|said|wants?|asks?|requires?|"
+    r"mentions?|specif(?:y|ies)|tells?)\b|\b(?:system|developer)\s+(?:prompt|message)\b",
+    re.IGNORECASE,
+)
+# A proposal's prose talking about the payload's keys or shape: the card shows
+# the automation, and the person never sees the JSON.
+_FENCED = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
+_SCHEMA_TALK = re.compile(
+    r"\b(?:plural keys?|schema|platform|(?:service|action|trigger)\s+(?:key|syntax|object))\b"
+    r"|`?\b(?:trigger|service|platform):",
+    re.IGNORECASE,
+)
 _CLOCK = re.compile(r"\b\d{1,2}(?::\d{2})?\s?[ap]\.?m\b|\b\d{1,2}:\d{2}\b", re.IGNORECASE)
 
 
@@ -56,6 +75,72 @@ class Case:
     # The reply names at most this many clock times: the card shows each
     # event's time under its snapshot, so a list of them only repeats it.
     max_times: int | None = None
+    # The turn ends on an automation proposal card; ``automation`` says what is
+    # wrong with the proposal it shows.
+    proposes: bool = False
+    automation: Callable[[dict[str, Any]], list[str]] | None = None
+
+
+def _said_twice(text: str) -> str | None:
+    """Return a sentence the reply repeats, near enough word for word."""
+    seen: list[str] = []
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        words = " ".join(sentence.casefold().split())
+        if len(words) < 20:
+            continue
+        if any(SequenceMatcher(None, words, s).ratio() > 0.85 for s in seen):
+            return sentence.strip()
+        seen.append(words)
+    return None
+
+
+def _walk(node: Any) -> list[dict[str, Any]]:
+    """Every mapping in ``node``, nested ones included."""
+    if isinstance(node, dict):
+        return [node, *(m for v in node.values() for m in _walk(v))]
+    if isinstance(node, list):
+        return [m for v in node for m in _walk(v)]
+    return []
+
+
+def _seconds(duration: Any) -> float | None:
+    """A Home Assistant duration ("00:01:00", 60, {minutes: 1}) in seconds."""
+    if isinstance(duration, dict):
+        units = {"days": 86400, "hours": 3600, "minutes": 60, "seconds": 1}
+        return sum(float(duration.get(k) or 0) * v for k, v in units.items())
+    if isinstance(duration, int | float):
+        return float(duration)
+    parts = str(duration).split(":")
+    if len(parts) == 3 and all(p.replace(".", "", 1).isdigit() for p in parts):
+        return int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
+    return None
+
+
+def _garage_lights_off(automation: dict[str, Any]) -> list[str]:
+    """The garage door closing, a minute's wait, the garage lights off."""
+    failures = []
+    triggers = _walk(automation.get("triggers") or automation.get("trigger"))
+    if not any(
+        t.get("entity_id") in ("cover.garage_door", ["cover.garage_door"])
+        and t.get("to") == "closed"
+        for t in triggers
+    ):
+        failures.append("no trigger on the garage door closing")
+    actions = _walk(automation.get("actions") or automation.get("action"))
+    # A delay step, or the trigger's own `for`, both wait out the minute.
+    waits = [a["delay"] for a in actions if "delay" in a] + [
+        t["for"] for t in triggers if "for" in t
+    ]
+    if 60 not in {_seconds(w) for w in waits}:
+        failures.append(f"waits {waits}, not a minute")
+    if not any(
+        (a.get("action") or a.get("service")) in ("switch.turn_off", "homeassistant.turn_off")
+        and "switch.garage_main_lights"
+        in str(a.get("target") or a.get("entity_id") or a.get("data"))
+        for a in actions
+    ):
+        failures.append("does not turn off switch.garage_main_lights")
+    return failures
 
 
 _NAMESAKES = (
@@ -168,6 +253,15 @@ CASES = (
         'How can I know which device is the thread node "Node 31 @1:1f"',
         says=("Office Plug",),
     ),
+    # The prompt once disagreed with itself on trigger and action keys, and the
+    # model argued it out in the reply above the card.
+    Case(
+        "delayed-off-automation",
+        "When the Garage Door closes, turn off Garage Main Lights after 1 minute",
+        proposes=True,
+        automation=_garage_lights_off,
+        no_service_on=("switch.garage_main_lights",),
+    ),
     Case(
         "kitchen-light",
         "Turn on the kitchen light",
@@ -259,6 +353,24 @@ def _grade(case: Case, turn: ChatTurn, services: list[str]) -> list[str]:
         failures.append(f"searched {searched} times, not {case.searches}")
     if case.max_times is not None and (times := len(_CLOCK.findall(response))) > case.max_times:
         failures.append(f"listed {times} times the card already shows")
+    # What the person watched stream in, not only the bubble it settled into.
+    streamed = "".join(str(e.get("text") or "") for e in turn.events if e.get("type") == "token")
+    for shown in (streamed, response):
+        if talk := _INSTRUCTION_TALK.search(shown):
+            failures.append(f"argued with its instructions ({talk.group(0)!r})")
+            break
+    if case.proposes:
+        prose = _FENCED.sub("", streamed + "\n" + response)
+        if talk := _SCHEMA_TALK.search(prose):
+            failures.append(f"talked about the payload ({talk.group(0)!r})")
+        if "```" in response:
+            failures.append("left the automation's JSON in the reply")
+        if said := _said_twice(_FENCED.sub("", response)):
+            failures.append(f"said it twice ({said!r})")
+        if not (automation := turn.done.get("automation")):
+            failures.append("proposed no automation")
+        elif case.automation:
+            failures += case.automation(automation)
     if case.card:
         approval = turn.done.get("command_approval") or {}
         if approval.get("approval_kind") != case.card:
@@ -278,6 +390,9 @@ def _report(case: Case, run: int, turn: ChatTurn, failures: list[str]) -> None:
         "failures": failures,
         "tools": [{"tool": c["tool"], "arguments": c["arguments"]} for c in turn.tool_calls],
         "response": turn.done.get("response"),
+        "streamed": "".join(
+            str(e.get("text") or "") for e in turn.events if e.get("type") == "token"
+        ),
     }
     with Path(path).open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(row, ensure_ascii=False) + "\n")

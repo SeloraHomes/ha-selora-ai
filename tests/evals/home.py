@@ -35,7 +35,7 @@ from custom_components.selora_ai.frigate.client import FrigateClient
 
 FRIGATE = "http://frigate.local:5000"
 
-AREAS = ("Living Room", "Kitchen", "Entrance")
+AREAS = ("Living Room", "Kitchen", "Entrance", "Garage")
 
 # entity_id, friendly name, area, state, extra attributes
 ENTITIES: tuple[tuple[str, str, str | None, str, dict[str, Any]], ...] = (
@@ -47,6 +47,8 @@ ENTITIES: tuple[tuple[str, str, str | None, str, dict[str, Any]], ...] = (
     ("light.kitchen", "Kitchen", "Kitchen", "off", {}),
     ("light.living_room_lamp", "Living Room Lamp", "Living Room", "on", {}),
     ("person.sam", "Sam", None, "home", {}),
+    ("cover.garage_door", "Garage Door", "Garage", "open", {"device_class": "garage"}),
+    ("switch.garage_main_lights", "Garage Main Lights", "Garage", "on", {}),
 )
 
 LAST_CAMERA = "sensor.frigate_sam_last_camera"
