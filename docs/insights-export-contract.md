@@ -220,13 +220,18 @@ points) while it starves every other camera on the hub.
 | `detect_stream_unreadable` | Frigate's ffprobe got no answer from the stream it analyses, twice in a row | the camera is off the network, or that stream is disabled in the camera |
 | `no_video` | no frames from the camera for 10 minutes | as above |
 | `skipping_frames` | Frigate dropping over 0.5 frames a second, and over 15% of the camera's, for 10 minutes: the hub can't keep up | the camera's other issues, or another camera's |
-| `stream_uneven` | the same drop on a hub with power to spare (`system_cpu` under 85, `detector_load` under 0.8) from a camera without `high_cpu`: its frames arrive in bursts. Not a misconfiguration; the Health finding is `info` when it is the camera's only issue | the camera's Wi-Fi signal, or a lower bitrate in the camera's own settings |
+| `stream_uneven` | the same drop from a camera without `high_cpu`, either on a hub with power to spare (`system_cpu` under 85, `detector_load` under 0.8) or while every other enabled camera on the same Frigate that gave its rates this audit (at least one) is not dropping frames: its frames arrive in bursts. Not a misconfiguration; the Health finding is `info` when it is the camera's only issue | the camera's Wi-Fi signal, or a lower bitrate in the camera's own settings |
 | `detect_above_720p` | Frigate analyses frames larger than 1280×720 (`detect` says the size) | set `detect` to the detect stream's size scaled to 720p |
 | `detect_stream_heavy` | the stream decoded for detection is above 1080p (`streams[]` with `detect` says the size), so every frame is decoded in full | if that stream also has `record`, Frigate reads only the main stream: add the camera's substream as the `detect` input; otherwise lower the substream to 720p in the camera's own settings |
 | `high_cpu` | the camera's detection process over 100% of a core for 10 minutes, usually constant motion | a motion mask over trees, a street |
 
-- **`skipping_frames` and `stream_uneven` never appear together**: the hub's
-  room at the audit decides which one a camera that drops frames gets.
+- **`skipping_frames` and `stream_uneven` never appear together**: at each
+  audit, the hub's room or the camera's peers decide which one a camera that
+  drops frames gets. A hub that cannot keep up makes its cameras fall behind
+  together, so a camera dropping frames alone is its own stream, however busy
+  the hub reads. A camera alone on its Frigate has no peers, so only the
+  hub's room counts there. Present from integration 1.5.0-pre.5; before it,
+  only the hub's room decided.
 - **`system_cpu` and `detector_load` describe the whole hub**, the same on
   every camera: `system_cpu` is Frigate's % of the whole system,
   `detector_load` the frames a second asked of the detectors over what their

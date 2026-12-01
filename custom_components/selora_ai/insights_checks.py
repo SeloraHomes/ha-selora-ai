@@ -836,7 +836,7 @@ def _camera_sentences(report: CameraReport) -> dict[str, tuple[str, str]]:
                 if (skipped := stats.get("skipped_fps")) is not None
                 else "frames"
             )
-            + " while the hub has power to spare: the camera sends them in bursts, "
+            + ", and the hub is not the cause: the camera sends them in bursts, "
             "usually from a weak Wi-Fi signal or a high bitrate. Detections arrive "
             "late or are missed.",
         ),

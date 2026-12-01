@@ -628,6 +628,68 @@ async def test_a_camera_falling_behind_on_an_idle_hub_has_an_uneven_stream(
     assert (finding["severity"] == "info") is (issues == ["stream_uneven"])
 
 
+@pytest.mark.parametrize(
+    ("cameras", "issues"),
+    [
+        # One camera dropping frames while its busy peers keep up: its stream.
+        (
+            {
+                "back_yard": {"skipped_fps": 1.6},
+                "driveway": {"detection_fps": 18.0},
+                "porch": {"detection_fps": 14.0},
+            },
+            ["stream_uneven"],
+        ),
+        # Every camera falling behind together: the hub cannot keep up.
+        (
+            {
+                "back_yard": {"skipped_fps": 1.6},
+                "driveway": {"skipped_fps": 1.6},
+                "porch": {"skipped_fps": 1.6},
+            },
+            ["skipping_frames"],
+        ),
+        # Alone on its hub, no peer says otherwise.
+        ({"back_yard": {"skipped_fps": 1.6}}, ["skipping_frames"]),
+        # A camera costly itself falls behind for its own reason.
+        (
+            {
+                "back_yard": {"skipped_fps": 1.6, "detect_cpu": 146.8},
+                "driveway": {},
+            },
+            ["skipping_frames", "high_cpu"],
+        ),
+    ],
+)
+async def test_a_camera_falling_behind_alone_on_a_busy_hub_has_an_uneven_stream(
+    hass: HomeAssistant,
+    frigate: MockConfigEntry,
+    aioclient_mock: Any,
+    cameras: dict[str, dict[str, float]],
+    issues: list[str],
+) -> None:
+    stats = _stats(**{n: dict(r) for n, r in cameras.items()})
+    stats["cpu_usages"]["frigate.full_system"] = {"cpu": "65.0"}
+    # One detector at 18ms a frame analyses about 55 a second; 50 are asked.
+    stats["detectors"] = {"ov": {"inference_speed": 18.0}}
+    stats["detection_fps"] = 50.0
+    _api(aioclient_mock, {n: _camera([["detect"]]) for n in cameras}, stats=stats)
+    clock = [1_000_000.0]
+
+    with (
+        patch.object(analysis.time, "time", side_effect=lambda: clock[0]),
+        patch.object(analysis, "_start_probes"),
+    ):
+        await _reports(hass, probed=False)
+        clock[0] += 600
+        reports = await _reports(hass, probed=False)
+
+    (back_yard,) = [r for r in reports if r["frigate_name"] == "back_yard"]
+    assert back_yard["stats"]["detector_load"] >= 0.8
+    assert not analysis.hub_has_room(back_yard["stats"])
+    assert back_yard["issues"] == issues
+
+
 def test_an_uneven_stream_is_not_blamed_on_the_hub() -> None:
     report = {
         "name": "Back Yard",
@@ -639,7 +701,7 @@ def test_an_uneven_stream_is_not_blamed_on_the_hub() -> None:
     title, sentence = insights_checks._camera_sentences(report)["stream_uneven"]  # type: ignore[arg-type]
 
     assert title == "Back Yard's stream arrives unevenly"
-    assert "while the hub has power to spare" in sentence
+    assert "the hub is not the cause" in sentence
     assert "cannot keep up" not in sentence
 
 

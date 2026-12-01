@@ -710,7 +710,7 @@ describe("renderHomeSuggestions", () => {
 
     expect(text).toContain("Living Room's stream arrives unevenly");
     expect(text).toContain(
-      "It drops 1.6 frames a second while the hub has power to spare",
+      "It drops 1.6 frames a second, and the hub is not the cause",
     );
     expect(text).not.toContain("cannot keep up");
   });

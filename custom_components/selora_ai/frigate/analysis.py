@@ -14,9 +14,10 @@ insights export, where Selora alerts on ``issues``. Each issue is a stable code:
 * ``no_video``, ``skipping_frames``, ``high_cpu`` — from Frigate's live rates,
   which move every second: raised only once present for
   ``HEALTH_EVENT_CONFIRM_SECS`` with no audit in between missing them.
-* ``stream_uneven`` — ``skipping_frames`` on a hub with power to spare, from a
-  camera that is not itself costly: its frames arrive in bursts (weak Wi-Fi, a
-  high bitrate), which nothing on the hub fixes.
+* ``stream_uneven`` — ``skipping_frames`` from a camera that is not itself
+  costly, on a hub with power to spare or while every other camera keeps up:
+  its frames arrive in bursts (weak Wi-Fi, a high bitrate), which nothing on
+  the hub fixes.
 
 Stream sizes come from Frigate's own ffprobe of each input
 (``/api/ffprobe?paths=camera:<name>``), which uses the logins Frigate holds, so
@@ -376,6 +377,19 @@ def _symptoms(stats: CameraStats) -> dict[str, bool]:
     return found
 
 
+def _falls_behind_alone(name: str, symptoms: dict[str, dict[str, bool]]) -> bool:
+    """Whether this camera's peers on the same Frigate keep up: at least one
+    gave its rate this audit, and none of those shows the skipping symptom. A
+    hub that cannot keep up makes its cameras fall behind together, whatever
+    one instant's load reads; a camera alone has no peers to say so."""
+    peers = [
+        found[SKIPPING_FRAMES]
+        for other, found in symptoms.items()
+        if other != name and SKIPPING_FRAMES in found
+    ]
+    return bool(peers) and not any(peers)
+
+
 def _issues(
     state: _State,
     name: str,
@@ -384,7 +398,7 @@ def _issues(
     probe: _Probe | None,
     symptoms: dict[str, bool],
     now: float,
-    room: bool,
+    hub_not_at_fault: bool,
 ) -> list[str]:
     found: set[str] = set()
     width, height = detect["width"], detect["height"]
@@ -422,10 +436,10 @@ def _issues(
             state.quiet.pop(key, None)
         if key in state.confirmed:
             found.add(issue)
-    # Dropping frames on a hub with power to spare, without costing it: the
-    # frames arrive unevenly. Relabelled, not timed apart, so a hub whose load
-    # moves does not restart the clock.
-    if room and SKIPPING_FRAMES in found and HIGH_CPU not in found:
+    # Dropping frames without costing it, on a hub with power to spare or
+    # alone among its peers: the frames arrive unevenly. Relabelled, not timed
+    # apart, so a hub whose load moves does not restart the clocks.
+    if hub_not_at_fault and SKIPPING_FRAMES in found and HIGH_CPU not in found:
         found = found - {SKIPPING_FRAMES} | {STREAM_UNEVEN}
     return [issue for issue in ISSUES if issue in found]
 
@@ -485,6 +499,10 @@ async def _async_camera_reports(hass: HomeAssistant) -> CameraReports:
     state.quiet = {k: v for k, v in state.quiet.items() if k[0] in live}
     entities = _camera_entities(hass)
     now = time.time()
+    all_stats = {n: _stats(n, stats) if stats is not None else {} for n in cameras}
+    # Every camera's symptoms first: whether one falls behind alone is read
+    # against the others on this Frigate.
+    symptoms = {n: _symptoms(all_stats[n]) for n in live}
     reports: list[CameraReport] = []
     for name, camera in sorted(cameras.items()):
         enabled = camera.get("enabled") is not False
@@ -497,7 +515,7 @@ async def _async_camera_reports(hass: HomeAssistant) -> CameraReports:
         probe = state.probes.get(name)
         current = probe if probe is not None and probe.key == _inputs_key(camera) else None
         streams = current.streams if current else _unprobed(camera)
-        camera_stats = _stats(name, stats) if stats is not None else {}
+        camera_stats = all_stats[name]
         entity = entities.get(name)
         reports.append(
             {
@@ -519,9 +537,9 @@ async def _async_camera_reports(hass: HomeAssistant) -> CameraReports:
                     detect,
                     streams,
                     current,
-                    _symptoms(camera_stats),
+                    symptoms[name],
                     now,
-                    hub_has_room(camera_stats),
+                    hub_has_room(camera_stats) or _falls_behind_alone(name, symptoms),
                 )
                 if enabled
                 else [],
