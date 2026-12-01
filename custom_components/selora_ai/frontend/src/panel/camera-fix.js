@@ -20,7 +20,7 @@ export function cameraReportValues(report) {
 // picture. The title names its most telling issue (the server lists them in
 // that order); the card the server opens names the change and what only the
 // user can do. The cameras dropping frames because of it are named too; one
-// dropping them on a hub with power to spare (stream_uneven) keeps its own row.
+// dropping them for its own stream's sake (stream_uneven) keeps its own row.
 export function describeCameraFix(s, t, tl) {
   const report = s.camera_report || {};
   const issues = new Set(report.issues || []);
@@ -51,7 +51,7 @@ export function describeCameraFix(s, t, tl) {
     why.push(
       t(
         "home_suggestion_camera_stalling_why",
-        "It drops {fps} frames a second while the hub has power to spare: the camera sends them unevenly, usually from a weak Wi-Fi signal or a high bitrate.",
+        "It drops {fps} frames a second, and the hub is not the cause: the camera sends them unevenly, usually from a weak Wi-Fi signal or a high bitrate.",
       ),
     );
   }

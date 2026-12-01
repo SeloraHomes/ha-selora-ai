@@ -306,7 +306,15 @@ catches up drops frames on an idle hub, and no other camera's fix helps it.
 `hub_has_room()` reads Frigate's whole-system CPU and the detectors' load
 (frames a second asked, over what their inference speed allows); below both,
 a confirmed `skipping_frames` on a camera without `high_cpu` is reported as
-`stream_uneven` instead. It is its own code, not a flag, because Connect
+`stream_uneven` instead. So is one whose peers keep up: at least one other
+enabled camera on the same Frigate gave its rates this audit and none shows
+the skipping symptom. One instant's load is not enough on its own, since
+`detector_load` swings with how busy other cameras are: a hub with a load
+around 0.8 kept reporting a cheap, bursty camera as "the hub cannot keep up"
+while its five busier peers dropped nothing. A hub that cannot keep up makes
+its cameras fall behind together. A camera alone on its Frigate has no peers
+to compare against, so only the hub's room applies there. Every camera's
+symptoms are computed before any is labelled. It is its own code, not a flag, because Connect
 alerts on the codes: "the hub cannot keep up" raised a misconfiguration
 incident for a Wi-Fi camera. It keeps its own row, an `info` Health finding,
 and the advice to check Wi-Fi or bitrate. When Frigate gives neither figure,

@@ -259,8 +259,8 @@ async def _plan(
         )
     if STREAM_UNEVEN in issues:
         advice.append(
-            "The hub has power to spare, so its frames arrive in bursts from the "
-            "camera: check its Wi-Fi signal, or lower its substream's bitrate in "
+            "The hub is not the cause: its frames arrive in bursts from the "
+            "camera. Check its Wi-Fi signal, or lower its substream's bitrate in "
             "the camera's own settings (its app or web page)."
         )
     if SKIPPING_FRAMES in issues and sub is None and detect is None:
