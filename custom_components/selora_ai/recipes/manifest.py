@@ -24,6 +24,7 @@ from typing import Any, Literal
 
 import yaml
 
+from ..fonts import DASHBOARD_FONTS
 from .version_gate import _release_tuple
 
 # ── Errors ──────────────────────────────────────────────────────────
@@ -297,6 +298,41 @@ class InputSpec:
 # ── Integration prereq ──────────────────────────────────────────────
 
 
+# GitHub's own rules for an owner and a repository name: what the
+# Marketplace resolves ``owner/repo`` against.
+_REPOSITORY_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}")
+
+
+@dataclass(frozen=True, slots=True)
+class MarketplaceSpec:
+    """Where an integration the recipe needs comes from when it isn't there.
+
+    With it, the wizard offers to download the integration from the Home
+    Assistant Marketplace instead of telling the homeowner to go and find it.
+
+    Attributes:
+        repository: ``owner/repo`` as the Marketplace lists it.
+        version: The release to install. Required: an integration is Python
+            running inside Home Assistant, and a recipe is reviewed against
+            one release of it, never whatever is newest on the day.
+    """
+
+    repository: str
+    version: str
+
+    def validate(self, domain: str) -> None:
+        if not _REPOSITORY_RE.fullmatch(self.repository):
+            raise ManifestError(
+                f"integration {domain!r}: marketplace.repository must be 'owner/repo', "
+                f"got {self.repository!r}"
+            )
+        if not self.version.strip():
+            raise ManifestError(
+                f"integration {domain!r}: marketplace.version is required — pin the release "
+                "the recipe was tested with"
+            )
+
+
 @dataclass(frozen=True, slots=True)
 class IntegrationSpec:
     """One required HA integration prereq.
@@ -321,6 +357,8 @@ class IntegrationSpec:
     # are passed through as-is; resolved fields are computed via the
     # ``selora_ai.recipes.resolvers`` registry against HA state.
     auto_setup: dict[str, Any] | None = None
+    # Optional: download it from the Marketplace when it isn't installed.
+    marketplace: MarketplaceSpec | None = None
 
     def validate(self) -> None:
         if not self.domain or not self.domain.replace("_", "").isalnum():
@@ -329,6 +367,8 @@ class IntegrationSpec:
             )
         if self.auto_setup is not None and not isinstance(self.auto_setup, dict):
             raise ManifestError(f"integration.auto_setup for {self.domain!r} must be a mapping")
+        if self.marketplace is not None:
+            self.marketplace.validate(self.domain)
 
 
 # ── Binding spec (pre-pinned entities) ─────────────────────────────
@@ -498,6 +538,111 @@ class DashboardCardSpec:
             self.resource.validate()
 
 
+@dataclass(frozen=True, slots=True)
+class OwnedDashboardSpec:
+    """A whole dashboard the recipe creates and owns: ``dashboard`` with
+    ``views``, laid out like Home Assistant's own dashboard (its settings
+    beside its views), and under ``dashboard.uses`` what it takes from the
+    integration's shared dashboard helpers rather than ships itself.
+
+    Unlike a placed card, the recipe writes the entire document: created
+    at ``url_path`` on install, rewritten on every update and
+    Reconfigure, deleted on uninstall. It never writes into a dashboard
+    it did not create.
+
+    Attributes:
+        url_path: Where the dashboard lives (Home Assistant requires a
+            hyphen in it, checked at install with HA's own rules).
+        title / icon / show_in_sidebar / require_admin: The dashboard's
+            settings, as Settings → Dashboards has them.
+        views: The Lovelace views, verbatim except for the
+            ``${role:…}`` / ``${device:…}`` / ``${input:…}``
+            placeholders substituted at install.
+        preview: A bundle-relative picture of the finished dashboard
+            (PNG, JPEG or WebP, at most ``PREVIEW_MAX_BYTES``), which the
+            wizard shows before the install and on its last step. Empty
+            when the recipe ships none.
+        fullscreen / keep_awake / return_after / fonts: ``uses``, how the
+            dashboard shows, applied in the browser by the integration's dashboard
+            helper (``dashboard_display.py``) so no card carries its own
+            copy: Home Assistant's sidebar and toolbar hidden, the screen
+            kept on, a browser that drifted to another page brought back
+            after ``return_after`` idle minutes (0 is never), and the
+            bundled fonts (``fonts.DASHBOARD_FONTS``) the card uses.
+    """
+
+    url_path: str
+    title: str
+    icon: str = ""
+    show_in_sidebar: bool = True
+    require_admin: bool = False
+    views: tuple[dict[str, Any], ...] = ()
+    preview: str = ""
+    fullscreen: bool = False
+    keep_awake: bool = False
+    return_after: int = 0
+    fonts: tuple[str, ...] = ()
+
+    def validate(self) -> None:
+        if not self.url_path:
+            raise ManifestError("dashboard.url_path is required")
+        if not self.title:
+            raise ManifestError("dashboard.title is required")
+        if not self.views:
+            raise ManifestError("dashboard.views must list at least one view")
+        if not 0 <= self.return_after <= RETURN_AFTER_MAX_MINUTES:
+            raise ManifestError(
+                f"dashboard.uses.return_after must be 0 to {RETURN_AFTER_MAX_MINUTES} minutes"
+            )
+        if self.return_after and not self.fullscreen:
+            raise ManifestError(
+                "dashboard.uses.return_after needs fullscreen: a browser comes back "
+                "only while this dashboard is its full screen display"
+            )
+        unknown = sorted(set(self.fonts) - DASHBOARD_FONTS)
+        if unknown:
+            raise ManifestError(
+                f"dashboard.uses.fonts: unknown {', '.join(unknown)}; "
+                f"bundled fonts are {', '.join(sorted(DASHBOARD_FONTS))}"
+            )
+
+
+# A day: past it, "come back when idle" is not what anyone meant.
+RETURN_AFTER_MAX_MINUTES = 1440
+
+# The wizard receives the preview inline with the recipe's details, so
+# it stays small. Raster formats only: an SVG can carry script.
+PREVIEW_MAX_BYTES = 1024 * 1024
+PREVIEW_MEDIA_TYPES: dict[str, str] = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+}
+
+AssetResource = Literal["module", "css"]
+
+_ASSET_SUFFIXES: dict[str, tuple[str, ...]] = {"module": (".js", ".mjs"), "css": (".css",)}
+
+# A version becomes a directory name when the recipe ships assets.
+_PATH_SAFE_VERSION_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
+
+
+@dataclass(frozen=True, slots=True)
+class AssetSpec:
+    """One file or directory from the bundle, served by Home Assistant.
+
+    Assets land under ``/selora_ai_resources/<slug>/<version>/<path>``.
+    ``resource`` additionally registers a file as a Lovelace resource:
+    ``module`` for a card's JavaScript, ``css`` for a stylesheet such as
+    the ``@font-face`` rules (a browser ignores those inside a card's
+    shadow root, so they must reach the document).
+    """
+
+    path: str
+    resource: AssetResource | None = None
+
+
 # ── Manifest ────────────────────────────────────────────────────────
 
 
@@ -563,6 +708,12 @@ class Manifest:
     # inserts this card onto a dashboard after the package reloads.
     # ``None`` means the recipe surfaces no dashboard affordance.
     dashboard: DashboardCardSpec | None = None
+    # ``dashboard`` with ``views``: a whole dashboard this recipe creates and owns.
+    # Exclusive with ``dashboard`` (a single placed card).
+    owned_dashboard: OwnedDashboardSpec | None = None
+    # Files from the bundle served by Home Assistant (a card's JS, its
+    # fonts), some registered as Lovelace resources.
+    assets: tuple[AssetSpec, ...] = ()
     # Full raw manifest dict — preserved for templates that want to read
     # an unschematized field. Should be considered opaque downstream.
     raw: dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
@@ -625,11 +776,24 @@ def _coerce_integration(data: Any) -> IntegrationSpec:
         auto_setup = data.get("auto_setup")
         if auto_setup is not None and not isinstance(auto_setup, dict):
             raise ManifestError(f"integration {data.get('domain')!r}: auto_setup must be a mapping")
+        raw_marketplace = data.get("marketplace")
+        if raw_marketplace is not None and not isinstance(raw_marketplace, dict):
+            raise ManifestError(
+                f"integration {data.get('domain')!r}: marketplace must be a mapping"
+            )
         spec = IntegrationSpec(
             domain=str(data.get("domain", "")).strip(),
             title=str(data.get("title", "")),
             config_url=str(data.get("config_url", "")),
             auto_setup=auto_setup,
+            marketplace=(
+                MarketplaceSpec(
+                    repository=str(raw_marketplace.get("repository", "")).strip(),
+                    version=str(raw_marketplace.get("version", "")).strip(),
+                )
+                if raw_marketplace is not None
+                else None
+            ),
         )
     else:
         raise ManifestError(
@@ -800,7 +964,24 @@ def load_manifest(bundle_root: Path) -> Manifest:
             "— rebinding would leave its per-device values pointing at the old devices"
         )
 
-    dashboard = _coerce_dashboard(data.get("dashboard"))
+    raw_dashboard = data.get("dashboard")
+    # ``views`` means the recipe writes a whole dashboard, laid out like
+    # Home Assistant's own (settings beside the views); ``card`` places
+    # one card on a dashboard the homeowner picks.
+    if isinstance(raw_dashboard, dict) and "views" in raw_dashboard:
+        dashboard = None
+        owned_dashboard = _coerce_owned_dashboard(raw_dashboard)
+        _validate_preview(owned_dashboard.preview, bundle_root)
+    else:
+        dashboard = _coerce_dashboard(raw_dashboard)
+        owned_dashboard = None
+
+    assets = _validate_assets(data.get("assets") or [], bundle_root)
+    if assets and not _PATH_SAFE_VERSION_RE.fullmatch(version):
+        raise ManifestError(
+            f"version {version!r} names the directory the assets are served from: "
+            "letters, digits, '.', '_', '+' and '-' only"
+        )
 
     return Manifest(
         slug=slug,
@@ -819,8 +1000,133 @@ def load_manifest(bundle_root: Path) -> Manifest:
         package_files=package_files,
         binding_mode=binding_mode,  # type: ignore[arg-type]
         dashboard=dashboard,
+        owned_dashboard=owned_dashboard,
+        assets=assets,
         raw=data,
     )
+
+
+_DASHBOARD_KEYS = frozenset(
+    {"url_path", "title", "icon", "show_in_sidebar", "require_admin", "preview", "uses", "views"}
+)
+# What a dashboard may use from the integration's shared helpers.
+_USES_KEYS = frozenset({"fullscreen", "keep_awake", "return_after", "fonts"})
+
+
+def _refuse_unknown(where: str, data: dict[str, Any], known: frozenset[str]) -> None:
+    """A misplaced key (``fullscreen`` beside the views rather than under
+    ``uses``) would otherwise be ignored without a word."""
+    unknown = sorted(set(data) - known)
+    if unknown:
+        raise ManifestError(
+            f"{where}: unknown {', '.join(unknown)}; expected {', '.join(sorted(known))}"
+        )
+
+
+def _coerce_owned_dashboard(data: dict[str, Any]) -> OwnedDashboardSpec:
+    if "card" in data:
+        raise ManifestError(
+            "dashboard.views and dashboard.card are exclusive: a recipe either creates "
+            "a dashboard or places one card"
+        )
+    _refuse_unknown("dashboard", data, _DASHBOARD_KEYS)
+    uses = data.get("uses") or {}
+    if not isinstance(uses, dict):
+        raise ManifestError("dashboard.uses must be a mapping")
+    _refuse_unknown("dashboard.uses", uses, _USES_KEYS)
+    views = data.get("views")
+    if not isinstance(views, list) or not all(isinstance(v, dict) for v in views):
+        raise ManifestError("dashboard.views must be a list of mappings")
+    spec = OwnedDashboardSpec(
+        url_path=str(data.get("url_path", "")).strip(),
+        title=str(data.get("title", "")).strip(),
+        icon=str(data.get("icon", "") or "").strip(),
+        show_in_sidebar=bool(data.get("show_in_sidebar", True)),
+        require_admin=bool(data.get("require_admin", False)),
+        views=tuple(dict(v) for v in views),
+        preview=str(data.get("preview", "") or "").strip(),
+        fullscreen=_flag(uses, "fullscreen"),
+        keep_awake=_flag(uses, "keep_awake"),
+        return_after=_minutes(uses.get("return_after", 0)),
+        fonts=_font_ids(uses.get("fonts") or []),
+    )
+    spec.validate()
+    return spec
+
+
+def _flag(uses: dict[str, Any], key: str) -> bool:
+    value = uses.get(key, False)
+    if not isinstance(value, bool):
+        raise ManifestError(f"dashboard.uses.{key} must be true or false")
+    return value
+
+
+def _minutes(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ManifestError("dashboard.uses.return_after must be a whole number of minutes")
+    return value
+
+
+def _font_ids(value: Any) -> tuple[str, ...]:
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ManifestError("dashboard.uses.fonts must be a list of font ids")
+    return tuple(dict.fromkeys(v.strip() for v in value if v.strip()))
+
+
+def _validate_preview(rel: str, root: Path) -> None:
+    """The preview is a small raster image inside the bundle."""
+    if not rel:
+        return
+    where = f"dashboard.preview {rel!r}"
+    if rel.startswith("/") or ".." in Path(rel).parts:
+        raise ManifestError(f"{where}: absolute paths and '..' are refused")
+    target = (root / rel).resolve()
+    if not target.is_relative_to(root.resolve()):
+        raise ManifestError(f"{where}: resolves outside the bundle")
+    if not target.is_file():
+        raise ManifestError(f"{where}: not found in the bundle")
+    if target.suffix.lower() not in PREVIEW_MEDIA_TYPES:
+        raise ManifestError(f"{where}: must be a PNG, JPEG or WebP image")
+    if target.stat().st_size > PREVIEW_MAX_BYTES:
+        raise ManifestError(f"{where}: larger than {PREVIEW_MAX_BYTES // 1024} KB")
+
+
+def _validate_assets(entries: list[Any], root: Path) -> tuple[AssetSpec, ...]:
+    """Each asset is a file or directory inside the bundle; a registered
+    one is a file of the type it registers as."""
+    if not isinstance(entries, list):
+        raise ManifestError("assets must be a list")
+    out: list[AssetSpec] = []
+    bundle = root.resolve()
+    for entry in entries:
+        if isinstance(entry, str):
+            rel, resource = entry, None
+        elif isinstance(entry, dict):
+            rel, resource = str(entry.get("path", "")), entry.get("resource")
+        else:
+            raise ManifestError(f"assets entry must be a string or mapping, got {entry!r}")
+        rel = rel.strip().rstrip("/")
+        if not rel:
+            raise ManifestError("assets entry must name a path")
+        if rel.startswith("/") or ".." in Path(rel).parts:
+            raise ManifestError(f"assets entry {rel!r}: absolute paths and '..' are refused")
+        target = (root / rel).resolve()
+        if not target.is_relative_to(bundle):
+            raise ManifestError(f"assets entry {rel!r}: resolves outside the bundle")
+        if not target.exists():
+            raise ManifestError(f"assets entry {rel!r}: not found in the bundle")
+        if resource is not None:
+            if resource not in _ASSET_SUFFIXES:
+                raise ManifestError(
+                    f"assets entry {rel!r}: resource must be 'module' or 'css', got {resource!r}"
+                )
+            if not target.is_file() or target.suffix.lower() not in _ASSET_SUFFIXES[resource]:
+                raise ManifestError(
+                    f"assets entry {rel!r}: a {resource} resource must be a "
+                    f"{' or '.join(_ASSET_SUFFIXES[resource])} file"
+                )
+        out.append(AssetSpec(path=rel, resource=resource))
+    return tuple(out)
 
 
 def _coerce_binding(role_id: str, data: Any) -> BindingSpec:

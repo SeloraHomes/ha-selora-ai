@@ -178,7 +178,7 @@ export async function main(version, token, targetCommitish = "main") {
   //    zipped. Without it the panel 404s; without its panel.build.json sidecar
   //    the backend reports no build id and stops detecting a stale bundle.
   execSync("npm run build", { cwd: `${INTEGRATION_DIR}/frontend`, stdio: "inherit" });
-  for (const artifact of ["panel.js", "panel.build.json"]) {
+  for (const artifact of ["panel.js", "panel.build.json", "selora-dashboards.js"]) {
     if (!existsSync(`${INTEGRATION_DIR}/frontend/${artifact}`)) {
       throw new Error(`frontend/${artifact} is missing — run \`npm run build\` in the frontend dir first`);
     }

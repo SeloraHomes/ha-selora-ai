@@ -48,6 +48,11 @@ class InstallRecord:
     # claim — we never offer to remove an entry the user set up before
     # the recipe ran.
     integrations_installed: dict[str, str] = field(default_factory=dict)
+    # Integrations this recipe downloaded from the Marketplace, domain →
+    # ``owner/repo``. Uninstall removes one's files together with its
+    # config entry from ``integrations_installed``, when the homeowner
+    # ticks that entry: never an integration they downloaded themselves.
+    marketplace_installed: dict[str, str] = field(default_factory=dict)
     # Outcome of the optional final-stage dashboard card insertion.
     # Shape: ``{"ok": bool, "reason": str, "target": str|None,
     # "view": int|str|None}``. Empty when the recipe declared no
@@ -55,6 +60,13 @@ class InstallRecord:
     # dashboard" (or a fall-back-to-manual hint); uninstall removes the
     # tagged card regardless of this record.
     dashboard_card: dict[str, Any] = field(default_factory=dict)
+    # The bundle files this recipe serves (``recipes/assets.py``):
+    # ``{"version": str, "resources": [{"url": str, "type": str}]}``.
+    assets: dict[str, Any] = field(default_factory=dict)
+    # The dashboard this recipe created and owns
+    # (``recipes/owned_dashboard.py``): ``{"url_path": str, "hash": str}``,
+    # the hash of the document it last wrote.
+    owned_dashboard: dict[str, Any] = field(default_factory=dict)
 
 
 def _from_dict(data: dict[str, Any]) -> InstallRecord:
@@ -67,7 +79,10 @@ def _from_dict(data: dict[str, Any]) -> InstallRecord:
         bindings=dict(data.get("bindings") or {}),
         inputs=dict(data.get("inputs") or {}),
         integrations_installed=dict(data.get("integrations_installed") or {}),
+        marketplace_installed=dict(data.get("marketplace_installed") or {}),
         dashboard_card=dict(data.get("dashboard_card") or {}),
+        assets=dict(data.get("assets") or {}),
+        owned_dashboard=dict(data.get("owned_dashboard") or {}),
     )
 
 
@@ -144,7 +159,10 @@ class InstallStore:
         bindings: dict[str, list[str]],
         inputs: dict[str, Any],
         integrations_installed: dict[str, str] | None = None,
+        marketplace_installed: dict[str, str] | None = None,
         dashboard_card: dict[str, Any] | None = None,
+        assets: dict[str, Any] | None = None,
+        owned_dashboard: dict[str, Any] | None = None,
     ) -> InstallRecord:
         """Idempotent upsert. Re-installing overwrites the existing
         record — bindings/inputs reflect what the just-completed
@@ -162,9 +180,12 @@ class InstallStore:
                 bindings=dict(bindings),
                 inputs=dict(inputs),
                 integrations_installed=dict(integrations_installed or {}),
+                marketplace_installed=dict(marketplace_installed or {}),
                 dashboard_card=_keep_resource_claim(
                     (data.get(slug) or {}).get("dashboard_card"), dashboard_card or {}
                 ),
+                assets=dict(assets or {}),
+                owned_dashboard=dict(owned_dashboard or {}),
             )
             data[slug] = asdict(record)
             await self._save()

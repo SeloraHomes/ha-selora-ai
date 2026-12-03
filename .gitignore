@@ -54,6 +54,7 @@ node_modules/
 # a committed bundle made every frontend MR conflict with the next one merged.
 custom_components/selora_ai/frontend/panel.js
 custom_components/selora_ai/frontend/panel.build.json
+custom_components/selora_ai/frontend/selora-dashboards.js
 custom_components/selora_ai/frontend/card.js
 custom_components/selora_ai/frontend/.vitest/
 

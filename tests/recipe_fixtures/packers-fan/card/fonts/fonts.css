@@ -1,0 +1,5 @@
+/* Test stub: the real recipe ships its font files beside this. */
+@font-face {
+  font-family: "Packers Test";
+  src: url("./packers-test.woff2") format("woff2");
+}

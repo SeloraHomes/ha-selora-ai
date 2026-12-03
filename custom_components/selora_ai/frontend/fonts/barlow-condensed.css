@@ -1,0 +1,38 @@
+/* Barlow Condensed for a recipe dashboard that lists `barlow-condensed` in
+   `dashboard.uses.fonts`. See README.md for the source and checksums. */
+
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("barlow-condensed-1.422/BarlowCondensed-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("barlow-condensed-1.422/BarlowCondensed-Medium.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("barlow-condensed-1.422/BarlowCondensed-SemiBold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("barlow-condensed-1.422/BarlowCondensed-Bold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("barlow-condensed-1.422/BarlowCondensed-ExtraBold.woff2") format("woff2");
+}

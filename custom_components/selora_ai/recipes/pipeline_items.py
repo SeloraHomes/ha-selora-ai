@@ -76,6 +76,7 @@ def derive_items(
     *,
     integrations_loaded: set[str],
     integration_titles: dict[str, str] | None = None,
+    marketplace_states: dict[str, str] | None = None,
 ) -> list[PipelineItem]:
     """Turn a preview ``PipelineResult`` into the full item list.
 
@@ -197,18 +198,37 @@ def derive_items(
     # entities. Gating wins there: a picker scoped to an integration
     # that isn't set up yet has nothing in it, and "pick one of zero"
     # is a worse first row than a setup button that runs early.
+    #
+    # An integration still to come from the Marketplace (not downloaded,
+    # or waiting on a restart) is never deferred: nothing can set it up
+    # until it loads, and the restart it needs would lose any picks made
+    # before it. So it leads, like a gating one.
     titles = integration_titles or {}
+    marketplace = marketplace_states or {}
     gating = {role.integration for role in manifest.roles if role.integration}
     deferred: list[PipelineItem] = []
     for integration in manifest.integrations:
         loaded = integration.domain in integrations_loaded
-        defer = bool(integration.auto_setup) and not loaded and integration.domain not in gating
+        pending_download = marketplace.get(integration.domain, "available") != "available"
+        defer = (
+            bool(integration.auto_setup)
+            and not loaded
+            and not pending_download
+            and integration.domain not in gating
+        )
         entry_title = titles.get(integration.domain) if loaded else None
         # Prefer the config entry's title (NWS sets it to its lat/lon
         # string, Hue to the bridge IP, etc.) so the user sees a concrete
         # confirmation of what got set up — not just a generic
         # "configured" badge.
-        detail = (entry_title or "Configured") if loaded else "Needs setup"
+        if loaded:
+            detail = entry_title or "Configured"
+        elif marketplace.get(integration.domain) == "not_downloaded":
+            detail = "Not installed"
+        elif marketplace.get(integration.domain) == "needs_restart":
+            detail = "Restart needed"
+        else:
+            detail = "Needs setup"
         target = deferred if defer else items
         target.append(
             PipelineItem(
@@ -231,6 +251,19 @@ def derive_items(
                     # automatic instead of a row they have to work.
                     "deferred": defer,
                     "entry_title": entry_title,
+                    # Where it comes from when it isn't installed, and
+                    # how far along that is: ``not_downloaded``,
+                    # ``needs_restart`` or ``available``. ``None`` for an
+                    # integration the recipe cannot download.
+                    "marketplace": (
+                        {
+                            "repository": integration.marketplace.repository,
+                            "version": integration.marketplace.version,
+                            "state": marketplace.get(integration.domain, "available"),
+                        }
+                        if integration.marketplace is not None
+                        else None
+                    ),
                 },
             )
         )
@@ -319,15 +352,21 @@ def derive_items(
     # All four steps stay ``pending`` in the preview; the install WS
     # subscription flips them as it runs them.
     apply_baseline: Status = "ok" if result.stage_reached == "complete" else "pending"
-    apply_steps = [
-        ("render", "Render package"),
+    apply_steps = [("render", "Render package")]
+    # The recipe's own files (its card, fonts) go in before the package,
+    # so a failure there leaves nothing half-installed.
+    if manifest.assets:
+        apply_steps.append(("assets", "Install the recipe's files"))
+    apply_steps += [
         ("write", "Write to disk"),
         ("reload", "Reload Home Assistant"),
     ]
-    # Optional dashboard card step — only shown when the recipe declares
-    # a ``dashboard:`` block. Sits after reload (the helper it points at
-    # has to exist first) and before the final verify.
-    if manifest.dashboard is not None:
+    # Optional dashboard step — a placed card, or the whole dashboard the
+    # recipe owns. Sits after reload (the helpers it points at have to
+    # exist first) and before the final verify.
+    if manifest.owned_dashboard is not None:
+        apply_steps.append(("dashboard", "Write the dashboard"))
+    elif manifest.dashboard is not None:
         apply_steps.append(("dashboard", "Add card to dashboard"))
     apply_steps.append(("verify", "Verify"))
     for step, label in apply_steps:
