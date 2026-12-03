@@ -18,6 +18,12 @@ from dataclasses import dataclass, field, replace
 import logging
 from typing import TYPE_CHECKING, Any
 
+from .assets import (
+    async_abandon_assets,
+    async_install_assets,
+    async_remove_assets,
+    async_retire_assets,
+)
 from .dashboard import (
     SKIP_TARGET,
     async_insert_card,
@@ -26,6 +32,13 @@ from .dashboard import (
 )
 from .loader import async_load_bundle, async_remove_bundle
 from .manifest import ManifestError
+from .marketplace import async_integration_state, async_remove_repositories
+from .marketplace import get_claims as get_marketplace_claims
+from .owned_dashboard import (
+    async_remove_owned_dashboard,
+    async_target_conflict,
+    async_write_owned_dashboard,
+)
 from .packager import (
     PackagerError,
     async_reload_core_config,
@@ -289,10 +302,24 @@ async def async_uninstall(
         except Exception as exc:  # noqa: BLE001 — never abort uninstall
             _LOGGER.warning("Recipe %s: card resource cleanup failed: %s", slug, exc)
 
+    entry_punch: list[PunchItem] = []
+
+    # The dashboard this recipe created goes first, then the files its card
+    # loads: deregistering the card under a dashboard still showing it would
+    # paint the missing-element box until the page reloads.
+    if record and record.owned_dashboard:
+        problem = await async_remove_owned_dashboard(hass, record.owned_dashboard)
+        if problem:
+            entry_punch.append(
+                PunchItem(stage="install", code="dashboard_remove_failed", message=problem)
+            )
+    if record and record.assets:
+        await async_remove_assets(hass, slug, record.assets)
+
     # Remove the user-selected integration entries. We do this BEFORE
     # the core reload so HA processes the removals as part of the
     # same reload cycle.
-    entry_punch: list[PunchItem] = []
+    removed_domains: set[str] = set()
     for entry_id in remove_entries or []:
         entry = hass.config_entries.async_get_entry(entry_id)
         if entry is None:
@@ -309,6 +336,32 @@ async def async_uninstall(
                     target=entry.domain,
                 )
             )
+        else:
+            removed_domains.add(entry.domain)
+
+    # An integration this recipe downloaded goes with the entry it set up:
+    # one tick in the uninstall modal, and never the files of an
+    # integration the homeowner downloaded or set up themselves. Another
+    # installed recipe that downloaded the same repository keeps it, and so
+    # does a domain with an entry left (the Marketplace refuses those too).
+    downloaded = record.marketplace_installed if record else {}
+    if removed_domains and downloaded:
+        spoken_for_repos = {
+            repository
+            for other in await store.async_list()
+            for repository in other.marketplace_installed.values()
+        }
+        repositories = [
+            repository
+            for domain, repository in downloaded.items()
+            if domain in removed_domains
+            and repository not in spoken_for_repos
+            and not hass.config_entries.async_entries(domain)
+        ]
+        entry_punch.extend(
+            PunchItem(stage="install", code="marketplace_remove_failed", message=message)
+            for message in await async_remove_repositories(hass, repositories)
+        )
 
     # The package/record/bundle are already gone, so a reload failure here
     # doesn't un-remove anything — but surface it so the UI doesn't claim a
@@ -498,6 +551,33 @@ async def _run(
             selection_modes=selection_modes,
         )
 
+    # ── Stage 3c: the dashboard this recipe owns ───────────────
+    # Checked on preview too, so the wizard says it before Install: the
+    # recipe only ever writes a dashboard it created.
+    prior_record = await get_install_store(hass).async_get(slug)
+    owned_spec = bundle.manifest.owned_dashboard
+    if owned_spec is not None:
+        conflict = await async_target_conflict(
+            hass, owned_spec, prior_record.owned_dashboard if prior_record else None
+        )
+        if conflict:
+            return PipelineResult(
+                ok=False,
+                stage_reached="validate",
+                punch_list=(
+                    PunchItem(
+                        stage="validate",
+                        code="dashboard_taken",
+                        message=conflict,
+                        target=owned_spec.url_path,
+                    ),
+                ),
+                bindings=resolution.bindings,
+                candidates=resolution.candidates,
+                pinned=resolution.pinned,
+                selection_modes=selection_modes,
+            )
+
     # ── Stage 4: render package ────────────────────────────────
     if write:
         _safe_emit(on_event, {"type": "apply", "step": "render", "status": "running"})
@@ -547,6 +627,35 @@ async def _run(
 
     _safe_emit(on_event, {"type": "apply", "step": "render", "status": "ok"})
 
+    # ── Stage 4b: assets ───────────────────────────────────────
+    # Before the package is written, so a failure here leaves no package
+    # behind it. The previous version's keep serving until the install is
+    # recorded (retired below); a failure before that abandons this one's.
+    assets_record: dict[str, Any] = {}
+    prior_assets = prior_record.assets if prior_record else {}
+    if bundle.manifest.assets or prior_assets:
+        _safe_emit(on_event, {"type": "apply", "step": "assets", "status": "running"})
+        assets = await async_install_assets(hass, bundle, prior_assets or None)
+        if not assets.ok:
+            _safe_emit(
+                on_event,
+                {"type": "apply", "step": "assets", "status": "failed", "detail": assets.message},
+            )
+            return PipelineResult(
+                ok=False,
+                stage_reached="install",
+                punch_list=(
+                    PunchItem(stage="install", code="assets_failed", message=assets.message),
+                ),
+                bindings=resolution.bindings,
+                candidates=resolution.candidates,
+                pinned=resolution.pinned,
+                selection_modes=selection_modes,
+                preview=rendered,
+            )
+        assets_record = assets.record
+        _safe_emit(on_event, {"type": "apply", "step": "assets", "status": "ok"})
+
     # ── Stage 5: install (disk write) ──────────────────────────
     _safe_emit(on_event, {"type": "apply", "step": "write", "status": "running"})
     try:
@@ -557,6 +666,7 @@ async def _run(
         await hass.async_add_executor_job(ensure_packages_include, hass)
         target = await hass.async_add_executor_job(write_package, hass, slug, rendered.yaml_text)
     except PackagerError as exc:
+        await async_abandon_assets(hass, slug, assets_record, prior_assets or None)
         _safe_emit(
             on_event,
             {
@@ -611,6 +721,9 @@ async def _run(
         # a rollback trigger — the user can reload manually. Surface as
         # a non-fatal advisory in the punch list.
         _LOGGER.warning("Reload of core config failed: %s", exc)
+        # Nothing is recorded and the dashboard still draws the previous
+        # version's card: this version's assets go, that one's stay.
+        await async_abandon_assets(hass, slug, assets_record, prior_assets or None)
         return PipelineResult(
             ok=False,
             stage_reached="reload",
@@ -680,6 +793,40 @@ async def _run(
             },
         )
 
+    # ── Stage 6c: the dashboard this recipe owns ───────────────
+    # Written whole on every install, update and Reconfigure. The package
+    # is live by now, so a failure still records the install (uninstall
+    # must be able to clean it up) and reports it.
+    prior_owned = prior_record.owned_dashboard if prior_record else {}
+    owned_record: dict[str, Any] = {}
+    owned_failure = ""
+    if owned_spec is not None:
+        _safe_emit(on_event, {"type": "apply", "step": "dashboard", "status": "running"})
+        owned = await async_write_owned_dashboard(
+            hass,
+            owned_spec,
+            slug=slug,
+            bindings=resolution.bindings,
+            inputs=input_report.values or {},
+            prior=prior_owned or None,
+        )
+        if owned.ok:
+            owned_record = owned.record
+            _safe_emit(on_event, {"type": "apply", "step": "dashboard", "status": "ok"})
+        else:
+            owned_failure = owned.message
+            owned_record = dict(prior_owned)
+            _safe_emit(
+                on_event,
+                {"type": "apply", "step": "dashboard", "status": "failed", "detail": owned.message},
+            )
+    elif prior_owned:
+        # This version no longer ships a dashboard: the one it owned goes.
+        problem = await async_remove_owned_dashboard(hass, prior_owned)
+        if problem:
+            owned_failure = problem
+            owned_record = dict(prior_owned)
+
     # ── Persist record + done ──────────────────────────────────
     _safe_emit(on_event, {"type": "apply", "step": "verify", "status": "running"})
     # Pull any integrations the auto_setup WS created during the
@@ -701,6 +848,17 @@ async def _run(
         if hass.config_entries.async_get_entry(entry_id) is not None
     }
     integrations_installed.update(owned_map.pop(slug, {}))
+    # Marketplace downloads, by the same rule: the previous record's carry
+    # forward while their files are still there, and what this run's
+    # wizard downloaded joins them. The pending claims are cleared only
+    # after the record holding them is saved.
+    claims = get_marketplace_claims(hass)
+    marketplace_installed = {
+        domain: repository
+        for domain, repository in (prior.marketplace_installed if prior else {}).items()
+        if await async_integration_state(hass, domain) != "not_downloaded"
+    }
+    marketplace_installed.update(await claims.async_get(slug))
     if not dashboard_card:
         # No insertion this run — the homeowner skipped the dashboard step,
         # or the recipe has no card. Whatever the previous install placed
@@ -716,8 +874,28 @@ async def _run(
         bindings=resolution.bindings,
         inputs=input_report.values or {},
         integrations_installed=integrations_installed,
+        marketplace_installed=marketplace_installed,
         dashboard_card=dashboard_card,
+        assets=assets_record,
+        owned_dashboard=owned_record,
     )
+    await async_retire_assets(hass, slug, prior_assets or None, assets_record)
+    await claims.async_clear(slug)
+    if owned_failure:
+        _safe_emit(on_event, {"type": "apply", "step": "verify", "status": "failed"})
+        return PipelineResult(
+            ok=False,
+            stage_reached="install",
+            punch_list=(
+                PunchItem(stage="install", code="dashboard_failed", message=owned_failure),
+            ),
+            preview=rendered,
+            record=record,
+            bindings=resolution.bindings,
+            candidates=resolution.candidates,
+            pinned=resolution.pinned,
+            selection_modes=selection_modes,
+        )
     _safe_emit(on_event, {"type": "apply", "step": "verify", "status": "ok"})
     return PipelineResult(
         ok=True,

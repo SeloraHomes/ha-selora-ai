@@ -1,0 +1,93 @@
+{# Packers Fan — Touchdown Mode switch, the celebration script, and the
+   automation that runs it when Green Bay scores during a live game.
+
+   The lights flash only when some are bound, and the announcement plays
+   only when a speaker is: an empty step would fail the whole script. #}
+input_boolean:
+  packers_touchdown_mode:
+    name: Packers Touchdown Mode
+    icon: mdi:football
+
+script:
+  packers_touchdown:
+    alias: Packers Touchdown
+    description: "Touchdown celebration: flash the lights, call it out on the speaker, then put the lights back."
+    icon: mdi:football
+    mode: single
+    sequence:
+{% if roles.celebration_lights %}
+      - action: scene.create
+        data:
+          scene_id: packers_pre_touchdown
+          snapshot_entities:
+{% for light in roles.celebration_lights %}
+            - {{ light }}
+{% endfor %}
+{% endif %}
+{% if roles.speaker and inputs.tts_engine %}
+      - action: tts.speak
+        continue_on_error: true
+        target:
+          entity_id: {{ inputs.tts_engine }}
+        data:
+          media_player_entity_id: {{ roles.speaker[0] }}
+          message: "Touchdown, Green Bay! Go Pack Go!"
+{% endif %}
+{% if roles.celebration_lights %}
+      - repeat:
+          count: 4
+          sequence:
+            - action: light.turn_on
+              target:
+                entity_id:
+{% for light in roles.celebration_lights %}
+                  - {{ light }}
+{% endfor %}
+              data:
+                brightness_pct: 100
+                transition: 0
+            - delay:
+                milliseconds: 700
+            - action: light.turn_on
+              target:
+                entity_id:
+{% for light in roles.celebration_lights %}
+                  - {{ light }}
+{% endfor %}
+              data:
+                brightness_pct: 10
+                transition: 0
+            - delay:
+                milliseconds: 700
+      - action: scene.turn_on
+        target:
+          entity_id: scene.packers_pre_touchdown
+        data:
+          transition: 2
+{% else %}
+      - delay:
+          seconds: 0
+{% endif %}
+
+automation:
+  - id: selora_recipe_packers_fan_touchdown
+    alias: Packers - Touchdown Mode
+    description: When Green Bay scores a touchdown during a live game and Touchdown Mode is on, run the Packers Touchdown celebration.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: {{ roles.team[0] }}
+        attribute: team_score
+    conditions:
+      - condition: state
+        entity_id: input_boolean.packers_touchdown_mode
+        state: "on"
+      - condition: template
+        value_template: >
+          {% raw %}{% set f = trigger.from_state %}{% set t = trigger.to_state %}
+          {{ f is not none and t is not none
+             and t.attributes.state == 'IN'
+             and f.attributes.event_id == t.attributes.event_id
+             and (t.attributes.team_score | int(0)) - (f.attributes.team_score | int(0)) >= 6 }}{% endraw %}
+    actions:
+      - action: script.packers_touchdown

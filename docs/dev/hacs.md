@@ -14,7 +14,21 @@ every HACS command is `require_admin`.
   That is HACS's frontend protocol — the most stable surface it has — not its
   private Python objects. Each command has a timeout (a download fetches from
   GitHub).
-- **Only `_COMMANDS`.** It is not a generic websocket client; a tool picks an
+- **Core's Marketplace first, HACS on older cores.** From 2026.11 core ships
+  HACS as the built-in `marketplace` integration: the same repository model,
+  commands renamed to `marketplace/*` (`repository/install` and
+  `repository/uninstall` for HACS's `download` / `remove`), and schemas in
+  `probatio`, whose `Invalid` is not voluptuous's. `_backend` picks whichever
+  is registered, per call.
+- **The Marketplace installs only for someone who accepted its first-run
+  warning** (stored per user id). Installs and adds run as the person asking
+  (the wizard's user, else the MCP caller's `CALLER_ID`), never the stand-in,
+  and a refusal comes back as `warning_not_accepted`. Never call
+  `marketplace/warning/accept` for them: it is their consent, given in the
+  Marketplace.
+- **It refuses to uninstall an integration that still has a config entry**;
+  remove the entries first.
+- **Only `_BACKENDS`' operations.** It is not a generic websocket client; a tool picks an
   operation, never a command name.
 - **Risk by category, always confirmed** (honouring the `approval_required`
   opt-out): installing a card or theme is third-party code every browser runs —

@@ -235,6 +235,28 @@ async function emitBundle(buildId) {
   await run("npx prettier --write --log-level warn panel.js");
 }
 
+/** Bundle the dashboard helper Home Assistant loads on every page
+ * (`dashboard_display.py`). Kept apart from the panel: it must stay small,
+ * and it ships no lit. */
+async function emitDashboardHelper() {
+  try {
+    await esbuild.build({
+      entryPoints: ["src/dashboards/selora-dashboards.js"],
+      bundle: true,
+      format: "esm",
+      minify: true,
+      outfile: "selora-dashboards.js",
+      logLevel: "silent",
+    });
+  } catch (err) {
+    const msgs = await esbuild.formatMessages(err.errors ?? [], {
+      kind: "error",
+      color: process.stderr.isTTY,
+    });
+    fail(msgs.join("") || String(err));
+  }
+}
+
 async function build() {
   const started = Date.now();
   spinner.start("Formatting sources");
@@ -254,6 +276,9 @@ async function build() {
   const buildId = computeBuildId(readFileSync("panel.js"));
 
   await emitBundle(buildId);
+
+  spinner.text = "Bundling selora-dashboards.js";
+  await emitDashboardHelper();
 
   // Sidecar the backend reads to answer "is this browser's bundle current?".
   // Ships with the component, so a deploy always carries it alongside panel.js.

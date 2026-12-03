@@ -14,6 +14,14 @@ import { html } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { interpolate } from "../shared/i18n.js";
 import { catalogUrlOverride } from "./dev-tools.js";
+import {
+  renderDashboardPreview,
+  renderOwnedDashboardOutcome,
+} from "./recipe-dashboard-preview.js";
+import {
+  renderMarketplacePanel,
+  waitsOnMarketplace,
+} from "./recipe-marketplace.js";
 
 const _ACCEPTED_SUFFIXES = [".tar.gz", ".tgz", ".zip"];
 
@@ -2640,12 +2648,31 @@ const _STYLE = html`
       margin-top: 8px;
     }
 
-    /* ── Step 4: Activate hero ────────────────────────────────── */
-    .activate-hero {
+    /* A dashboard recipe's picture: on the overview, then on the last
+       step, where the dashboard leads as the recipe's result. */
+    .dashboard-preview-figure {
+      margin: 0;
+      border: 1px solid var(--divider-color);
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--card-background-color);
+    }
+    .dashboard-preview {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    .dashboard-preview-figure .dashboard-preview {
+      max-height: 420px;
+      object-fit: cover;
+      object-position: top;
+    }
+    .owned-dashboard {
       display: flex;
-      align-items: center;
-      gap: 14px;
-      padding: 20px 22px;
+      flex-direction: column;
+      gap: 16px;
+      margin-bottom: 14px;
+      padding: 18px 20px;
       border-radius: 14px;
       background: color-mix(
         in srgb,
@@ -2655,19 +2682,56 @@ const _STYLE = html`
       border: 1px solid
         color-mix(in srgb, var(--selora-accent) 36%, transparent);
     }
-    .activate-hero ha-icon {
-      --mdc-icon-size: 32px;
+    .dashboard-preview-link {
+      display: block;
+      padding: 0;
+      border: 1px solid var(--divider-color);
+      border-radius: 10px;
+      overflow: hidden;
+      background: none;
+      cursor: pointer;
+      transition:
+        transform 0.15s ease,
+        box-shadow 0.15s ease;
+    }
+    .dashboard-preview-link .dashboard-preview {
+      max-height: 360px;
+      object-fit: cover;
+      object-position: top;
+    }
+    .dashboard-preview-link:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+    }
+    .dashboard-preview-link:focus-visible {
+      outline: 2px solid var(--selora-accent);
+      outline-offset: 2px;
+    }
+    .owned-dashboard-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+    }
+    .owned-dashboard-icon {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: color-mix(in srgb, var(--selora-accent) 18%, transparent);
+    }
+    .owned-dashboard-icon ha-icon {
+      --mdc-icon-size: 24px;
       color: var(--selora-accent);
     }
-    .activate-hero-title {
+    .owned-dashboard-title {
+      flex: 1 1 200px;
       font-size: var(--selora-fs-lg, 18px);
       font-weight: 700;
       color: var(--primary-text-color);
-    }
-    .activate-hero-sub {
-      font-size: var(--selora-fs-sm);
-      color: var(--secondary-text-color);
-      margin-top: 2px;
     }
     .activate-grid {
       display: grid;
@@ -3355,6 +3419,12 @@ const _STYLE = html`
     }
     .uninstall-integration-warn ha-icon {
       --mdc-icon-size: 13px;
+    }
+    .uninstall-integration-note {
+      font-size: 11px;
+      color: var(--secondary-text-color);
+      margin-top: 2px;
+      line-height: 1.4;
     }
     .uninstall-modal .modal-actions {
       display: flex;
@@ -5032,6 +5102,10 @@ function _renderPinPanel(host, item) {
 }
 
 function _renderIntegrationPanel(host, item) {
+  // Still to come from the Marketplace: download, then restart.
+  if (waitsOnMarketplace(item)) {
+    return renderMarketplacePanel(host, item, _panelShell);
+  }
   const domain = item.payload?.domain || "";
   const copy = _integrationPairCopy(host)[domain];
   const flow = (host._recipeFlows || {})[domain];
@@ -5980,6 +6054,7 @@ function _renderStep1Overview(host) {
 
   return html`
     <div class="step-pane">
+      ${renderDashboardPreview(host)}
       ${
         bullets.length
           ? html`
@@ -6620,6 +6695,15 @@ function _renderBucketItem(host, item, interactive) {
 // note), or a picker + "Add card" action when writable dashboards exist.
 // All placement is deterministic (HA Lovelace API) — there is no LLM in
 // this path.
+// A recipe that owns its dashboard wrote the whole thing: nothing to
+// place, just the way to it, leading the step since it is the result.
+function _renderOwnedDashboard(host) {
+  const manifest = host._recipeWizardDetail?.manifest;
+  const owned = host._recipeWizardResult?.record?.owned_dashboard;
+  if (!manifest?.owned_dashboard || !owned?.url_path) return "";
+  return renderOwnedDashboardOutcome(host, owned.url_path, _navigateInHA);
+}
+
 function _renderDashboardOutcome(host) {
   const manifest = host._recipeWizardDetail?.manifest;
   if (!manifest?.dashboard) return "";
@@ -6759,7 +6843,7 @@ function _renderStep5Activate(host) {
         ),
         false,
       )}
-
+      ${_renderOwnedDashboard(host)}
       <div class="activate-grid">
         <section class="overview-card">
           <h3 class="overview-card-title">
@@ -7102,6 +7186,16 @@ function _renderUninstallModal(host) {
                           <div class="uninstall-integration-name">
                             ${domain}
                           </div>
+                          ${
+                            record?.marketplace_installed?.[domain]
+                              ? html`<div class="uninstall-integration-note">
+                                  ${host._t(
+                                    "recipes_uninstall_marketplace_note",
+                                    "This recipe installed it from the Marketplace, so its files go too. Restart Home Assistant afterwards to unload it.",
+                                  )}
+                                </div>`
+                              : ""
+                          }
                           ${
                             others.length
                               ? html`<div

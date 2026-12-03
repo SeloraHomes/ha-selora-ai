@@ -1,0 +1,96 @@
+# Packers Fan — the first dashboard recipe.
+#
+# A whole dashboard drawn by one card shipped in the recipe, a package
+# (Touchdown Mode switch, celebration script, touchdown automation) and the
+# Team Tracker integration from the Home Assistant Marketplace.
+#
+# The card here is a stub: the real one, its fonts and the published
+# recipe live in selorahomes.com.
+slug: packers-fan
+version: 1.0.0
+title: Packers Fan
+tagline: A Lambeau-green dashboard for game day, and a touchdown celebration.
+description: >-
+  Adds a Packers Fan dashboard with the live score, schedule and standings,
+  and a Touchdown Mode: when Green Bay scores during a live game, the lights
+  you pick flash and a speaker calls it out. The card reads the schedule
+  and standings from ESPN and Lambeau's weather from Open-Meteo, straight
+  from your browser.
+author: Selora AI
+released: "2026-12-02"
+tags: [sports, dashboard, fun]
+roles:
+  - id: team
+    title: Packers score
+    kind: sensor
+    integration: teamtracker
+    match: green[ _]bay|packers
+    min_count: 1
+    max_count: 1
+    description: The Team Tracker sensor following the Packers.
+  - id: celebration_lights
+    title: Celebration lights
+    kind: light
+    min_count: 0
+    selection: required
+    description: Lights that flash on a touchdown.
+  - id: speaker
+    title: Announcement speaker
+    kind: media_player
+    min_count: 0
+    max_count: 1
+    selection: required
+    description: The speaker that calls out the touchdown.
+inputs:
+  - id: tts_engine
+    type: string
+    label: Text-to-speech engine
+    resolver: tts_engine
+    required: false
+    default: ""
+integrations:
+  - domain: teamtracker
+    title: Team Tracker
+    marketplace:
+      repository: vasqued2/ha-teamtracker
+      version: v0.18.4
+    # Team Tracker asks for the sport, the league, a team search (empty
+    # goes to the team id), the team, then a name.
+    auto_setup:
+      values:
+        sport_key: football
+        league_id: NFL
+        search_team: ""
+        team_id: GB
+        name: NFL - Green Bay Packers
+package_files:
+  - package/packers.yaml.j2
+assets:
+  - path: card/packers-fan-card.js
+    resource: module
+  - path: card/fonts/fonts.css
+    resource: css
+  - card/fonts
+dashboard:
+  url_path: packers-fan
+  title: Packers Fan
+  icon: mdi:football
+  preview: card/preview.png
+  # The integration's shared dashboard helpers, not code in this archive:
+  # a wall display with no Home Assistant chrome, the screen kept on, back
+  # here after five idle minutes, and the card's typefaces.
+  uses:
+    fullscreen: true
+    keep_awake: true
+    return_after: 5
+    fonts: [barlow-condensed, bebas-neue]
+  views:
+    - title: Lambeau
+      path: lambeau
+      type: panel
+      background: "#04100b"
+      cards:
+        - type: custom:packers-fan-card
+          entity: ${role:team}
+          touchdown_mode: input_boolean.packers_touchdown_mode
+          touchdown_script: script.packers_touchdown

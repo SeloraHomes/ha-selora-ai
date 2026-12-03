@@ -1,0 +1,81 @@
+// The dashboard a recipe owns, as the wizard shows it.
+//
+// A dashboard recipe may ship a picture of the finished dashboard
+// (`dashboard.preview`); `recipes/get` sends it inline as
+// `detail.preview`, so it shows before anything is installed. The
+// overview puts it first, since the picture is what the recipe is; the
+// last step leads with the dashboard too, the picture (when there is
+// one) and the way into it.
+
+import { html } from "lit";
+
+import { interpolate } from "../shared/i18n.js";
+
+function _alt(host, title) {
+  return interpolate(
+    host._t("recipes_owned_dashboard_preview_alt", "The {title} dashboard"),
+    { title },
+  );
+}
+
+// Step 1: the picture above what the recipe creates. Nothing when the
+// recipe owns no dashboard or ships no picture.
+export function renderDashboardPreview(host) {
+  const detail = host._recipeWizardDetail;
+  const owned = detail?.manifest?.owned_dashboard;
+  if (!owned || !detail.preview) return "";
+  return html`
+    <figure class="dashboard-preview-figure">
+      <img
+        class="dashboard-preview"
+        src=${detail.preview}
+        alt=${_alt(host, owned.title)}
+      />
+    </figure>
+  `;
+}
+
+// Step 5: the installed dashboard, opened by its picture or the button.
+// `open` navigates to it; `urlPath` is where the install wrote it.
+export function renderOwnedDashboardOutcome(host, urlPath, open) {
+  const detail = host._recipeWizardDetail;
+  const owned = detail.manifest.owned_dashboard;
+  const go = () => open(`/${urlPath}`);
+  return html`
+    <section class="owned-dashboard">
+      ${
+        detail.preview
+          ? html`<button
+              class="dashboard-preview-link"
+              type="button"
+              @click=${go}
+            >
+              <img
+                class="dashboard-preview"
+                src=${detail.preview}
+                alt=${_alt(host, owned.title)}
+              />
+            </button>`
+          : ""
+      }
+      <div class="owned-dashboard-row">
+        <div class="owned-dashboard-icon">
+          <ha-icon icon=${owned.icon || "mdi:view-dashboard"}></ha-icon>
+        </div>
+        <div class="owned-dashboard-title">
+          ${interpolate(
+            host._t(
+              "recipes_owned_dashboard_ready",
+              "Your {title} dashboard is ready.",
+            ),
+            { title: owned.title },
+          )}
+        </div>
+        <button class="panel-btn primary" type="button" @click=${go}>
+          ${host._t("recipes_owned_dashboard_open", "Open dashboard")}
+          <ha-icon icon="mdi:arrow-right"></ha-icon>
+        </button>
+      </div>
+    </section>
+  `;
+}

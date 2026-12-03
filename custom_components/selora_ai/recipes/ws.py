@@ -17,6 +17,7 @@ pipeline, then serialise the result. No business logic lives here.
 
 from __future__ import annotations
 
+import base64
 from dataclasses import asdict, replace
 import html
 import logging
@@ -30,11 +31,18 @@ import voluptuous as vol
 import yaml
 
 from ..const import KNOWN_INTEGRATIONS
+from ..hacs_bridge import WARNING_NOT_ACCEPTED
 from .archive import ArchiveError, async_install_from_url
 from .catalog import CatalogError, _catalog_url, async_get_catalog
 from .dashboard import async_insert_card, list_writable_dashboards
 from .loader import async_list_bundles, async_load_bundle
-from .manifest import ManifestError
+from .manifest import PREVIEW_MEDIA_TYPES, ManifestError
+from .marketplace import (
+    MarketplaceError,
+    MarketplaceState,
+    async_download,
+    async_marketplace_states,
+)
 from .packager import (
     PackagerError,
     async_reload_core_config,
@@ -168,13 +176,39 @@ def _manifest_summary(manifest: Manifest) -> dict[str, Any]:
         # Present only when the recipe ships a final-stage dashboard card.
         # The wizard reads this to show the "which dashboard?" picker.
         "dashboard": asdict(manifest.dashboard) if manifest.dashboard else None,
+        # The whole dashboard the recipe creates, when it owns one: the
+        # wizard offers no "which dashboard?" picker then, and opens it
+        # when the install is done.
+        "owned_dashboard": (
+            {
+                "url_path": manifest.owned_dashboard.url_path,
+                "title": manifest.owned_dashboard.title,
+                "icon": manifest.owned_dashboard.icon,
+            }
+            if manifest.owned_dashboard
+            else None
+        ),
     }
+
+
+async def _result_payload_async(
+    hass: HomeAssistant,
+    result: PipelineResult,
+    manifest: Manifest | None,
+) -> dict[str, Any]:
+    """:func:`_result_payload`, with the Marketplace state of each
+    integration the recipe can download (read from disk and HA's loader,
+    so it cannot be done in the sync serialiser)."""
+    marketplace = await async_marketplace_states(hass, manifest) if manifest else {}
+    return _result_payload(hass, result, manifest, marketplace=marketplace)
 
 
 def _result_payload(
     hass: HomeAssistant,
     result: PipelineResult,
     manifest: Manifest | None,
+    *,
+    marketplace: dict[str, MarketplaceState] | None = None,
 ) -> dict[str, Any]:
     """Serialise a PipelineResult for the wire. Trim the rendered
     package's parsed contents — the YAML text is the canonical preview;
@@ -224,6 +258,7 @@ def _result_payload(
                 result,
                 integrations_loaded=integrations_loaded,
                 integration_titles=integration_titles,
+                marketplace_states=marketplace or {},
             )
         ]
     if result.preview is not None:
@@ -305,13 +340,32 @@ async def _ws_recipes_get(
         connection.send_error(msg["id"], "not_found", str(exc))
         return
     record = await get_install_store(hass).async_get(msg["slug"])
+    preview = await hass.async_add_executor_job(_preview_data_url, bundle.root, bundle.manifest)
     connection.send_result(
         msg["id"],
         {
             "manifest": _manifest_summary(bundle.manifest),
             "installed": asdict(record) if record else None,
+            "preview": preview,
         },
     )
+
+
+def _preview_data_url(root: Path, manifest: Manifest) -> str | None:
+    """The dashboard's preview picture as a ``data:`` URL, read from the
+    staged bundle so the wizard can show it before anything is
+    installed. The manifest checked its type and size at load."""
+    own = manifest.owned_dashboard
+    if own is None or not own.preview:
+        return None
+    path = root / own.preview
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        _LOGGER.warning("Recipe %s: cannot read its preview: %s", manifest.slug, exc)
+        return None
+    media_type = PREVIEW_MEDIA_TYPES[path.suffix.lower()]
+    return f"data:{media_type};base64,{base64.b64encode(data).decode('ascii')}"
 
 
 _INPUTS_SCHEMA = vol.Schema(
@@ -348,7 +402,7 @@ async def _ws_recipes_preview(
         selections=msg.get("selections") or {},
     )
     manifest = await _load_manifest_quietly(hass, msg["slug"])
-    connection.send_result(msg["id"], _result_payload(hass, result, manifest))
+    connection.send_result(msg["id"], await _result_payload_async(hass, result, manifest))
 
 
 @websocket_api.async_response
@@ -376,7 +430,7 @@ async def _ws_recipes_install(
         dashboard_target=msg.get("dashboard_target"),
     )
     manifest = await _load_manifest_quietly(hass, msg["slug"])
-    connection.send_result(msg["id"], _result_payload(hass, result, manifest))
+    connection.send_result(msg["id"], await _result_payload_async(hass, result, manifest))
 
 
 @decorators.websocket_command(
@@ -431,7 +485,12 @@ async def _ws_recipes_install_stream(
     connection.send_message(
         websocket_api.event_message(
             msg["id"],
-            {"event": {"type": "result", "result": _result_payload(hass, result, manifest)}},
+            {
+                "event": {
+                    "type": "result",
+                    "result": await _result_payload_async(hass, result, manifest),
+                }
+            },
         )
     )
 
@@ -515,7 +574,10 @@ async def _ws_recipes_rebind(
             # owned config entries (breaking uninstall's "also remove this
             # integration") and its dashboard placement state on rebind.
             integrations_installed=record.integrations_installed,
+            marketplace_installed=record.marketplace_installed,
             dashboard_card=record.dashboard_card,
+            assets=record.assets,
+            owned_dashboard=record.owned_dashboard,
         )
 
     connection.send_result(
@@ -525,6 +587,90 @@ async def _ws_recipes_rebind(
             "bindings": resolution.bindings,
         },
     )
+
+
+@websocket_api.async_response
+@decorators.websocket_command(
+    {
+        vol.Required("type"): "selora_ai/recipes/marketplace_download",
+        vol.Required("slug"): str,
+        vol.Required("domain"): str,
+    }
+)
+async def _ws_recipes_marketplace_download(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Download an integration the recipe names from the Marketplace, at
+    the release the recipe pins. The homeowner pressing the wizard's
+    button is the confirmation; the row says the code runs inside Home
+    Assistant. Returns ``{"state": ...}`` — normally ``needs_restart``."""
+    if not _require_admin(connection, msg):
+        return
+    try:
+        bundle = await async_load_bundle(hass, msg["slug"])
+    except ManifestError as exc:
+        connection.send_error(msg["id"], "not_found", str(exc))
+        return
+    spec = next((i for i in bundle.manifest.integrations if i.domain == msg["domain"]), None)
+    if spec is None or spec.marketplace is None:
+        connection.send_error(
+            msg["id"],
+            "not_supported",
+            f"This recipe does not download {msg['domain']!r} from the Marketplace.",
+        )
+        return
+    try:
+        state = await async_download(hass, msg["slug"], spec, user_id=connection.user.id)
+    except MarketplaceError as exc:
+        # The Marketplace's first-run warning is the person's to accept, in
+        # the Marketplace: the wizard sends them there.
+        code = "marketplace_warning" if exc.code == WARNING_NOT_ACCEPTED else "marketplace_failed"
+        connection.send_error(msg["id"], code, str(exc))
+        return
+    connection.send_result(msg["id"], {"state": state})
+
+
+@websocket_api.async_response
+@decorators.websocket_command({vol.Required("type"): "selora_ai/recipes/restart"})
+async def _ws_recipes_restart(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Restart Home Assistant so an integration downloaded for a recipe
+    loads. The configuration is checked first (``restart_manager``); the
+    homeowner pressing Restart is the confirmation. The answer leaves
+    before Home Assistant stops."""
+    if not _require_admin(connection, msg):
+        return
+    from ..restart_manager import async_restart  # noqa: PLC0415
+
+    result = await async_restart(hass, confirmed=True)
+    if result.get("error"):
+        problems = [str(result["error"]), str(result.get("config_errors") or "")]
+        connection.send_error(msg["id"], "restart_refused", " ".join(p for p in problems if p))
+        return
+    connection.send_result(msg["id"], result)
+
+
+def step_input(step: Any, values: dict[str, Any]) -> dict[str, Any]:
+    """The recipe's ``auto_setup`` values that this flow step asks for.
+
+    A recipe gives one set of values for the whole flow, and Home
+    Assistant validates each step's input against that step's schema,
+    which refuses keys it does not declare. A one-step flow never notices;
+    a flow that asks for the sport, then the league, then the team (Team
+    Tracker) fails on its first step with every later answer counted as
+    an extra key. A step without a schema gets everything.
+    """
+    schema = step.get("data_schema") if isinstance(step, dict) else None
+    fields = getattr(schema, "schema", None)
+    if not isinstance(fields, dict):
+        return dict(values)
+    names = {str(getattr(key, "schema", key)) for key in fields}
+    return {name: value for name, value in values.items() if name in names}
 
 
 @websocket_api.async_response
@@ -609,7 +755,9 @@ async def _ws_recipes_auto_setup_integration(
         for _ in range(8):  # bounded — flows that don't terminate in 8 steps are pathological
             if step.get("type") != "form":
                 break
-            step = await hass.config_entries.flow.async_configure(step["flow_id"], dict(user_input))
+            step = await hass.config_entries.flow.async_configure(
+                step["flow_id"], step_input(step, user_input)
+            )
     except Exception as exc:  # noqa: BLE001 — surface any HA flow failure verbatim
         connection.send_error(msg["id"], "flow_failed", f"Integration setup failed: {exc}")
         return
@@ -846,7 +994,12 @@ async def _ws_recipes_update_stream(
     connection.send_message(
         websocket_api.event_message(
             msg["id"],
-            {"event": {"type": "result", "result": _result_payload(hass, result, manifest)}},
+            {
+                "event": {
+                    "type": "result",
+                    "result": await _result_payload_async(hass, result, manifest),
+                }
+            },
         )
     )
 
@@ -988,6 +1141,8 @@ def async_register_recipe_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, _ws_recipes_update_stream)
     websocket_api.async_register_command(hass, _ws_recipes_rebind)
     websocket_api.async_register_command(hass, _ws_recipes_auto_setup_integration)
+    websocket_api.async_register_command(hass, _ws_recipes_marketplace_download)
+    websocket_api.async_register_command(hass, _ws_recipes_restart)
     websocket_api.async_register_command(hass, _ws_recipes_package)
     websocket_api.async_register_command(hass, _ws_recipes_uninstall)
     websocket_api.async_register_command(hass, _ws_recipes_install_from_url)

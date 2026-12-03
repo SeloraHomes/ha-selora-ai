@@ -21,6 +21,7 @@ pipeline surfaces these in the punch list — there is no auto-fix.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import TYPE_CHECKING, Any
 
 from jinja2 import (
@@ -65,6 +66,18 @@ class RenderedPackage:
 
 # ── Jinja environment ──────────────────────────────────────────────
 
+# ``{% endraw %}`` closes a Home Assistant template embedded in the YAML,
+# so the line break after it is always structure. trim_blocks would drop
+# it and pull the next key into the template's scalar: an automation's
+# ``actions:`` became part of its condition, which HA refused after an
+# install that reported success. ``+%}`` keeps the newline for that tag;
+# an explicit ``-%}`` or ``+%}`` is left as written.
+_ENDRAW_RE = re.compile(r"\{%(-?)\s*endraw\s*%\}")
+
+
+def _keep_newline_after_raw(source: str) -> str:
+    return _ENDRAW_RE.sub(r"{%\1 endraw +%}", source)
+
 
 def _build_environment(templates: dict[str, str]) -> SandboxedEnvironment:
     """Construct a fresh sandboxed Jinja environment for this render.
@@ -84,7 +97,7 @@ def _build_environment(templates: dict[str, str]) -> SandboxedEnvironment:
     ``<``, ``>`` inside values.
     """
     env = SandboxedEnvironment(
-        loader=DictLoader(templates),
+        loader=DictLoader({name: _keep_newline_after_raw(src) for name, src in templates.items()}),
         autoescape=select_autoescape([], default=False),
         undefined=StrictUndefined,
         # trim_blocks drops the newline after a block tag so a

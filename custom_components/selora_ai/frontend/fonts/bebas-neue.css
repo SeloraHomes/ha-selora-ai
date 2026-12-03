@@ -1,0 +1,10 @@
+/* Bebas Neue for a recipe dashboard that lists `bebas-neue` in
+   `dashboard.uses.fonts`. See README.md for the source and checksums. */
+
+@font-face {
+  font-family: "Bebas Neue";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("bebas-neue-46e72ce/BebasNeue-Regular.woff2") format("woff2");
+}

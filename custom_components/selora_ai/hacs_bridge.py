@@ -1,58 +1,115 @@
-"""Search, install, update and remove HACS repositories, in-process.
+"""Search, install, update and remove community repositories, in-process.
 
-HACS has no service API: its own panel drives it over websocket commands
-(``hacs/repositories/list``, ``hacs/repository/download`` …). Selora runs inside
-Home Assistant, so it calls the handlers HACS registered for those commands
-directly, with a stand-in connection that collects the reply — the same
-command table ``helpers.registered_storage_collection`` reads. That is HACS's
-frontend protocol, the most stable surface it has, rather than its private
-Python objects; the commands' schemas still validate every message.
+Two backends hold them, and neither has a service API, only the websocket
+commands its own panel sends:
 
-* **Only the commands in ``_COMMANDS``.** This is not a generic websocket
+* **the Marketplace**, built into Home Assistant core (``marketplace/*``), and
+* **HACS**, the custom integration it grew from (``hacs/*``), on older cores.
+
+Selora runs inside Home Assistant, so it calls the handlers registered for
+those commands directly, with a stand-in connection that collects the reply —
+the same command table ``helpers.registered_storage_collection`` reads. That is
+the panel's protocol, the most stable surface either has, rather than private
+Python objects; the commands' schemas still validate every message. Which
+backend answers is decided per call by which commands are registered, the
+Marketplace first.
+
+* **Only the operations in ``_BACKENDS``.** This is not a generic websocket
   client: an MCP tool picks an operation, never a command name.
+* **Installs run as the person asking.** The Marketplace refuses installs from
+  a user who has not accepted its first-run warning. That consent is theirs to
+  give in the Marketplace, never recorded on their behalf: the caller passes
+  the Home Assistant user who pressed the button (or the MCP caller's), and a
+  refusal carries :data:`WARNING_NOT_ACCEPTED` so the caller can send them there.
 * **Risk by category.** A card or theme is JavaScript/CSS from GitHub that runs
   in every browser — confirmed like an external dashboard resource. An
   integration (or AppDaemon app, python_script) is Python that runs inside
   Home Assistant with full access once it is restarted, and adding a custom
   repository trusts an arbitrary GitHub repo — confirmed with that said
   plainly. Removing runs at once, like other removals over MCP.
-* **Everything HACS returns from GitHub is untrusted text** — names,
-  descriptions, topics — and is sanitized on the way out.
+* **Everything returned from GitHub is untrusted text** — names, descriptions,
+  topics — and is sanitized on the way out.
 """
 
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any, Final
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from homeassistant.core import Context
 
-from .helpers import sanitize_untrusted_text
+from .helpers import CALLER_ID, sanitize_untrusted_text
 
 if TYPE_CHECKING:
+    from homeassistant.auth.models import User
     from homeassistant.core import HomeAssistant
 
-_LIST: Final = "hacs/repositories/list"
-_INFO: Final = "hacs/repository/info"
-_DOWNLOAD: Final = "hacs/repository/download"
-_REMOVE: Final = "hacs/repository/remove"
-_ADD: Final = "hacs/repositories/add"
-_COMMANDS: Final = frozenset({_LIST, _INFO, _DOWNLOAD, _REMOVE, _ADD})
+Operation = Literal["list", "info", "download", "remove", "add"]
+
+
+@dataclass(frozen=True)
+class _Backend:
+    name: str
+    commands: dict[Operation, str]
+
+
+_MARKETPLACE: Final = _Backend(
+    "the Marketplace",
+    {
+        "list": "marketplace/repositories/list",
+        "info": "marketplace/repository/info",
+        "download": "marketplace/repository/install",
+        "remove": "marketplace/repository/uninstall",
+        "add": "marketplace/repositories/add",
+    },
+)
+_HACS: Final = _Backend(
+    "HACS",
+    {
+        "list": "hacs/repositories/list",
+        "info": "hacs/repository/info",
+        "download": "hacs/repository/download",
+        "remove": "hacs/repository/remove",
+        "add": "hacs/repositories/add",
+    },
+)
+_BACKENDS: Final = (_MARKETPLACE, _HACS)
 
 # A download fetches a release from GitHub; info can refresh one first.
-_TIMEOUTS: Final = {_LIST: 30.0, _INFO: 60.0, _DOWNLOAD: 180.0, _REMOVE: 60.0, _ADD: 120.0}
+_TIMEOUTS: Final[dict[Operation, float]] = {
+    "list": 30.0,
+    "info": 60.0,
+    "download": 180.0,
+    "remove": 60.0,
+    "add": 120.0,
+}
+
+# Only these run as a person: the Marketplace checks their warning acceptance.
+_AS_PERSON: Final[frozenset[Operation]] = frozenset({"download", "add"})
 
 FRONTEND_CATEGORIES: Final = frozenset({"plugin", "theme"})
 CATEGORIES: Final = ("integration", "plugin", "theme", "appdaemon", "python_script", "template")
 _MAX_RESULTS: Final = 25
 
+# The Marketplace's code for a user who has not accepted its first-run warning.
+WARNING_NOT_ACCEPTED: Final = "warning_not_accepted"
+
 
 class HacsError(Exception):
-    """HACS is missing, refused a command, or did not answer."""
+    """The Marketplace (or HACS) is missing, refused a command, or did not answer.
+
+    ``code`` is the backend's error code when it refused one, e.g.
+    :data:`WARNING_NOT_ACCEPTED`.
+    """
+
+    def __init__(self, message: str, code: str | None = None) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class _AdminUser:
-    """The caller HACS sees: the MCP tools that reach this are admin-only."""
+    """The caller the backend sees when no person is known."""
 
     id = "selora_ai_mcp"
     is_admin = True
@@ -63,13 +120,13 @@ class _AdminUser:
 class _InProcessConnection:
     """Just enough of ``ActiveConnection`` for a handler to reply to.
 
-    HACS handlers answer with ``send_message(result_message(...))`` or
+    Handlers answer with ``send_message(result_message(...))`` or
     ``send_error``; ``async_response`` reports an exception through
     ``async_handle_exception``. Each settles the one future the caller awaits.
     """
 
-    def __init__(self, reply: asyncio.Future[Any]) -> None:
-        self.user = _AdminUser()
+    def __init__(self, reply: asyncio.Future[Any], user: User | _AdminUser) -> None:
+        self.user = user
         self._reply = reply
 
     def context(self, msg: dict[str, Any]) -> Context:
@@ -82,7 +139,12 @@ class _InProcessConnection:
             self._reply.set_result(message.get("result"))
         else:
             error = message.get("error") or {}
-            self._reply.set_exception(HacsError(str(error.get("message") or "HACS refused it.")))
+            self._reply.set_exception(
+                HacsError(
+                    str(error.get("message") or "The request was refused."),
+                    str(error.get("code") or "") or None,
+                )
+            )
 
     def send_result(self, msg_id: int, result: Any | None = None) -> None:
         if not self._reply.done():
@@ -90,42 +152,78 @@ class _InProcessConnection:
 
     def send_error(self, msg_id: int, code: str, message: str, *args: Any, **kwargs: Any) -> None:
         if not self._reply.done():
-            self._reply.set_exception(HacsError(f"{message} ({code})"))
+            self._reply.set_exception(HacsError(message, code))
 
     def async_handle_exception(self, msg: dict[str, Any], err: Exception) -> None:
         if not self._reply.done():
-            self._reply.set_exception(HacsError(f"HACS failed: {err}"))
+            self._reply.set_exception(HacsError(f"The request failed: {err}"))
 
 
-async def _call(hass: HomeAssistant, command: str, **fields: Any) -> Any:
-    """Send one allowlisted HACS command and wait for its reply."""
+def _registered(hass: HomeAssistant) -> dict[str, Any]:
     from homeassistant.components.websocket_api import (  # noqa: PLC0415
         DOMAIN as WEBSOCKET_DOMAIN,
     )
+
+    handlers = hass.data.get(WEBSOCKET_DOMAIN)
+    return handlers if isinstance(handlers, dict) else {}
+
+
+def _backend(hass: HomeAssistant) -> _Backend:
+    handlers = _registered(hass)
+    for backend in _BACKENDS:
+        if backend.commands["list"] in handlers:
+            return backend
+    raise HacsError(
+        "Neither the Marketplace nor HACS is loaded, so community cards, themes and "
+        "integrations cannot be managed from here."
+    )
+
+
+def _schema_errors() -> tuple[type[Exception], ...]:
+    """What a command's schema raises: voluptuous, or probatio on newer cores."""
     import voluptuous as vol  # noqa: PLC0415
 
-    if command not in _COMMANDS:
-        raise HacsError(f"{command} is not a HACS command Selora sends.")
-    handlers = hass.data.get(WEBSOCKET_DOMAIN)
-    registered = handlers.get(command) if isinstance(handlers, dict) else None
+    try:
+        import probatio  # noqa: PLC0415
+    except ImportError:
+        return (vol.Invalid,)
+    return (vol.Invalid, probatio.Invalid)
+
+
+async def _acting_user(hass: HomeAssistant, user_id: str | None) -> User | _AdminUser:
+    """The Home Assistant user a request runs as: ``user_id``, else the MCP
+    caller, else the stand-in (whom the Marketplace never lets install)."""
+    for candidate in (user_id, CALLER_ID.get()):
+        if candidate and (user := await hass.auth.async_get_user(candidate)) is not None:
+            return user
+    return _AdminUser()
+
+
+async def _call(
+    hass: HomeAssistant, operation: Operation, *, user_id: str | None = None, **fields: Any
+) -> Any:
+    """Send one allowlisted operation to the loaded backend and wait for its reply."""
+    if operation not in _TIMEOUTS:
+        raise HacsError(f"{operation} is not an operation Selora sends.")
+    backend = _backend(hass)
+    command = backend.commands[operation]
+    registered = _registered(hass).get(command)
     if not registered:
-        raise HacsError(
-            "HACS is not installed (or not loaded yet), so community cards, themes and "
-            "integrations cannot be managed from here."
-        )
+        raise HacsError(f"{backend.name} does not offer that operation here.")
     handler, schema = registered
     msg: dict[str, Any] = {"id": 1, "type": command, **fields}
     if schema is not None:
         try:
             msg = schema(msg)
-        except vol.Invalid as exc:
-            raise HacsError(f"HACS would refuse that request: {exc}") from exc
+        except _schema_errors() as exc:
+            raise HacsError(f"{backend.name} would refuse that request: {exc}") from exc
+    user = await _acting_user(hass, user_id) if operation in _AS_PERSON else _AdminUser()
     reply: asyncio.Future[Any] = hass.loop.create_future()
-    handler(hass, _InProcessConnection(reply), msg)
+    handler(hass, _InProcessConnection(reply, user), msg)
     try:
-        return await asyncio.wait_for(reply, _TIMEOUTS[command])
+        return await asyncio.wait_for(reply, _TIMEOUTS[operation])
     except TimeoutError as exc:
-        raise HacsError(f"HACS did not answer {command} in time.") from exc
+        raise HacsError(f"{backend.name} did not answer {command} in time.") from exc
 
 
 def _clean(text: Any, limit: int = 300) -> str:
@@ -154,7 +252,7 @@ def _summary(repo: dict[str, Any]) -> dict[str, Any]:
 
 async def _all_repositories(hass: HomeAssistant, category: str | None) -> list[dict[str, Any]]:
     fields = {"categories": [category]} if category else {}
-    result = await _call(hass, _LIST, **fields)
+    result = await _call(hass, "list", **fields)
     return [r for r in result or [] if isinstance(r, dict)]
 
 
@@ -162,14 +260,33 @@ async def _resolve(hass: HomeAssistant, ref: str) -> dict[str, Any]:
     """The repository named by id or ``owner/repo`` (case-insensitive)."""
     ref = str(ref or "").strip()
     if not ref:
-        raise HacsError("Name the repository by its id or owner/repo, from hacs search.")
+        raise HacsError("Name the repository by its id or owner/repo, from a search.")
     for repo in await _all_repositories(hass, None):
         if str(repo.get("id")) == ref or str(repo.get("full_name") or "").lower() == ref.lower():
             return repo
     raise HacsError(
-        f"HACS knows no repository '{_clean(ref, 120)}'. Search for it, or add it as a "
-        "custom repository first."
+        f"{_backend(hass).name} knows no repository '{_clean(ref, 120)}'. Search for it, "
+        "or add it as a custom repository first."
     )
+
+
+async def async_find_repository(hass: HomeAssistant, ref: str) -> dict[str, Any]:
+    """The repository named by id or ``owner/repo``, for a caller that must
+    check what it is before installing it (a recipe pinning an integration).
+
+    Raises :class:`HacsError` when no backend is loaded or it does not know
+    the repository. ``domain`` is the integration domain read from the
+    repository's manifest; empty for other categories, or when none was reported.
+    """
+    repo = await _resolve(hass, ref)
+    return {
+        "id": str(repo.get("id") or ""),
+        "full_name": _clean(repo.get("full_name"), 120),
+        "category": str(repo.get("category") or ""),
+        "domain": str(repo.get("domain") or ""),
+        "installed": bool(repo.get("installed")),
+        "installed_version": _clean(repo.get("installed_version"), 40),
+    }
 
 
 async def async_search(
@@ -201,10 +318,10 @@ async def async_search(
 
 
 async def async_info(hass: HomeAssistant, ref: str) -> dict[str, Any]:
-    """One repository's details, as HACS reports them."""
+    """One repository's details, as the backend reports them."""
     try:
         repo = await _resolve(hass, ref)
-        info = await _call(hass, _INFO, repository_id=str(repo["id"]))
+        info = await _call(hass, "info", repository_id=str(repo["id"]))
     except HacsError as exc:
         return {"error": str(exc)}
     info = info if isinstance(info, dict) else {}
@@ -236,14 +353,24 @@ def _needs_confirmation(hass: HomeAssistant, confirmed: bool) -> bool:
     return not confirmed and resolve_command_policy_options(hass).approval_required
 
 
+def _error(exc: HacsError, **extra: Any) -> dict[str, Any]:
+    return {"error": str(exc), **({"code": exc.code} if exc.code else {}), **extra}
+
+
 async def async_download(
-    hass: HomeAssistant, ref: str, version: str | None, *, confirmed: bool
+    hass: HomeAssistant,
+    ref: str,
+    version: str | None,
+    *,
+    confirmed: bool,
+    user_id: str | None = None,
 ) -> dict[str, Any]:
-    """Install a repository, or update it to ``version`` / its latest release."""
+    """Install a repository, or update it to ``version`` / its latest release,
+    as ``user_id`` (else the MCP caller)."""
     try:
         repo = await _resolve(hass, ref)
     except HacsError as exc:
-        return {"error": str(exc)}
+        return _error(exc)
     category = str(repo.get("category") or "")
     summary = _summary(repo)
     if _needs_confirmation(hass, confirmed):
@@ -259,14 +386,12 @@ async def async_download(
     if version:
         fields["version"] = str(version)
     try:
-        await _call(hass, _DOWNLOAD, **fields)
+        await _call(hass, "download", user_id=user_id, **fields)
     except HacsError as exc:
-        return {"error": str(exc), **summary}
+        return _error(exc, **summary)
     result: dict[str, Any] = {**summary, "installed": True}
     if category == "plugin":
-        result["note"] = (
-            "HACS registers the card as a dashboard resource; reload the browser to use it."
-        )
+        result["note"] = "It is registered as a dashboard resource; reload the browser to use it."
     elif category == "theme":
         result["note"] = "Select it under the user's profile, or set it with frontend.set_theme."
     else:
@@ -277,14 +402,14 @@ async def async_download(
 
 
 async def async_remove(hass: HomeAssistant, ref: str) -> dict[str, Any]:
-    """Uninstall a repository's files (HACS keeps knowing the repository)."""
+    """Uninstall a repository's files (the backend keeps knowing the repository)."""
     try:
         repo = await _resolve(hass, ref)
         if not repo.get("installed"):
             return {"error": f"{_clean(repo.get('full_name'), 120)} is not installed."}
-        await _call(hass, _REMOVE, repository=str(repo["id"]))
+        await _call(hass, "remove", repository=str(repo["id"]))
     except HacsError as exc:
-        return {"error": str(exc)}
+        return _error(exc)
     category = str(repo.get("category") or "")
     result: dict[str, Any] = {"removed": True, **_summary({**repo, "installed": False})}
     if category not in FRONTEND_CATEGORIES:
@@ -295,7 +420,7 @@ async def async_remove(hass: HomeAssistant, ref: str) -> dict[str, Any]:
 async def async_add_repository(
     hass: HomeAssistant, repository: str, category: str, *, confirmed: bool
 ) -> dict[str, Any]:
-    """Add a custom GitHub repository to HACS so it can be installed."""
+    """Add a custom GitHub repository so it can be installed."""
     repository = str(repository or "").strip()
     if (
         repository.count("/") != 1
@@ -311,14 +436,14 @@ async def async_add_repository(
             "requires_confirmation": True,
             "repository": _clean(repository, 120),
             "reason": (
-                "A custom repository is not reviewed by HACS: it trusts whoever controls "
+                "A custom repository is not reviewed: it trusts whoever controls "
                 f"{_clean(repository, 120)} on GitHub, and installing from it later is "
                 "another confirmation. Ask the user; once they agree, call again with "
                 "confirmed=true."
             ),
         }
     try:
-        await _call(hass, _ADD, repository=repository, category=category)
+        await _call(hass, "add", repository=repository, category=category)
     except HacsError as exc:
-        return {"error": str(exc)}
+        return _error(exc)
     return {"added": True, "repository": _clean(repository, 120), "category": category}

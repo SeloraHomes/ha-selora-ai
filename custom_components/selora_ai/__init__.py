@@ -6180,6 +6180,16 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     except Exception as exc:  # noqa: BLE001 — a served-file path is not worth failing setup
         _LOGGER.warning("Could not serve recipe card resources: %s", exc)
 
+    # Full screen, screen wake, idle return and fonts for recipe dashboards.
+    from .dashboard_display import async_setup_dashboard_display
+
+    try:
+        await async_setup_dashboard_display(hass)
+    except (OSError, ValueError, RuntimeError) as exc:
+        # A path already served (a reload) or a missing file: a dashboard
+        # nicety is not worth failing setup.
+        _LOGGER.warning("Could not set up the dashboard helper: %s", exc)
+
     # Register WebSocket API (centralized in the websocket package; imported
     # lazily here so that package loads only after this one has finished).
     from .websocket import async_register_websocket_commands
