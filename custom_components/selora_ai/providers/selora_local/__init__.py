@@ -28,6 +28,7 @@ from .automations.presence import _AutomationsPresenceMixin
 from .automations.time import _AutomationsTimeMixin
 from .calendar.events import _CalendarMixin
 from .calendar.todo import _CalendarTodoMixin
+from .commands.conditional_climate import _CommandsConditionalClimateMixin
 from .commands.cover_climate import _CommandsCoverClimateMixin
 from .commands.devices import _CommandsDevicesMixin
 from .commands.light import _CommandsLightMixin
@@ -125,6 +126,7 @@ class SeloraLocalProvider(
     _CommandsDevicesMixin,
     _CommandsLightMixin,
     _CommandsCoverClimateMixin,
+    _CommandsConditionalClimateMixin,
     _CommandsMediaMixin,
     _CommandsVacuumFanMixin,
     _AnswersStateMixin,

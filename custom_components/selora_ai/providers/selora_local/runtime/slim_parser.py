@@ -170,6 +170,7 @@ class _SlimParserMixin:
                 self._maybe_scene_envelope,  # scene activation
                 self._maybe_input_boolean_envelope,  # input_boolean command
                 self._maybe_cover_envelope,  # cover command
+                self._maybe_conditional_climate_envelope,  # one-shot "if it's above N, set to M" (before the automations)
                 self._maybe_climate_envelope,  # climate (thermostat) command
                 self._maybe_presence_automation_envelope,  # presence-duration automation
                 self._maybe_duration_automation_envelope,  # sustained-state ("for N minutes") automation
