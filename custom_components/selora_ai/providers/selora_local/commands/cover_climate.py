@@ -367,25 +367,27 @@ class _CommandsCoverClimateMixin:
                 cond_threshold = None
             if cond_threshold is not None:
                 cond_attrs = (target_state.attributes or {}) if target_state is not None else {}
-                measured: float | None = None
-                for key in ("current_temperature", "temperature", "target_temp_high"):
-                    mval = cond_attrs.get(key)
-                    if isinstance(mval, (int, float)):
-                        measured = float(mval)
-                        break
-                if measured is not None:
-                    direction = " ".join(cond.group("dir").lower().split())
-                    if direction in _SELORA_LOCAL_CLIMATE_CONDITION_ABOVE:
-                        holds = measured > cond_threshold
-                    else:
-                        holds = measured < cond_threshold
-                    if not holds:
-                        r_text = (
-                            f"{target_fname} is at {measured:g}°, which is not "
-                            f"{direction} {cond_threshold:g}°, so I left the "
-                            f"target temperature unchanged."
-                        )
-                        return json.dumps({"intent": "answer", "response": r_text})
+                # Only the room reading answers the condition; a setpoint is not a temperature reading.
+                mval = cond_attrs.get("current_temperature")
+                measured: float | None = (
+                    float(mval)
+                    if isinstance(mval, (int, float)) and not isinstance(mval, bool)
+                    else None
+                )
+                if measured is None:
+                    return None
+                direction = " ".join(cond.group("dir").lower().split())
+                if direction in _SELORA_LOCAL_CLIMATE_CONDITION_ABOVE:
+                    holds = measured > cond_threshold
+                else:
+                    holds = measured < cond_threshold
+                if not holds:
+                    r_text = (
+                        f"{target_fname} is at {measured:g}°, which is not "
+                        f"{direction} {cond_threshold:g}°, so I left the "
+                        f"target temperature unchanged."
+                    )
+                    return json.dumps({"intent": "answer", "response": r_text})
         # Normalise to a clean integer when there's no fractional part.
         out_temp: float | int = (
             int(temperature) if float(temperature).is_integer() else round(temperature, 1)

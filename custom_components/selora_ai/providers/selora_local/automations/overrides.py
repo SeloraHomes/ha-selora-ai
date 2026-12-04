@@ -7,6 +7,8 @@ import logging
 import re
 from typing import Any
 
+from ..commands.conditional_climate import is_one_shot_conditional
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -226,10 +228,24 @@ class _AutomationsMixin:
         if not self._MULTI_COND_ACTION_RE.search(msg):
             return None
 
+        # "If the guest room is above 23, set it to 22" asks about now. When the
+        # conditional-climate override could not answer it, the model does: a
+        # standing rule would change the thermostat later, which nobody asked for.
+        if is_one_shot_conditional(msg):
+            return None
+
         numeric_sensor = self._resolve_numeric_trigger_sensor(msg)
         if numeric_sensor is None:
             return None
 
+        # "set the target temperature to 22": the setpoint the action writes.
+        set_to_m = re.search(r"\bset\b[^.?!]*?\bto\s+(-?\d+(?:\.\d+)?)\b", msg)
+        # Only a "set … to N" that names a thermostat or temperature is a setpoint.
+        if set_to_m is not None and not re.search(
+            r"\b(?:temperature|temp|thermostat|set\s*point|heat(?:ing|er)?|climate)\b",
+            set_to_m.group(0),
+        ):
+            set_to_m = None
         # Map the action subject noun to a controllable domain.
         if re.search(r"\bfans?\b", msg):
             action_domain = "fan"
@@ -247,10 +263,16 @@ class _AutomationsMixin:
             action_domain = "media_player"
         elif re.search(r"\b(?:dehumidifier|humidifier|plug|outlet|switch)\b", msg):
             action_domain = "switch"
+        elif set_to_m is not None:
+            action_domain = "climate"
         else:
-            action_domain = "light"
+            # A guessed domain acts on a device nobody named; let the model answer.
+            return None
 
         room = next((w for w in self._PRESENCE_ROOM_WORDS if w in msg), "")
+        if set_to_m is not None:
+            # "…set the bedroom thermostat to 22": the room the action names picks the thermostat.
+            room = next((w for w in self._PRESENCE_ROOM_WORDS if w in set_to_m.group(0)), room)
         states = self._filtered_domain_states(action_domain)
         if not states:
             return None
@@ -269,12 +291,12 @@ class _AutomationsMixin:
         above_m = re.search(
             r"\b(?:above|over|warmer\s+than|hotter\s+than|higher\s+than|"
             r"more\s+than|greater\s+than|exceeds?|reaches?|rises?\s+above|"
-            r"goes?\s+above)\s+(\d+)",
+            r"goes?\s+above)\s+(-?\d+(?:\.\d+)?)",
             msg,
         )
         below_m = re.search(
             r"\b(?:below|under|cooler\s+than|colder\s+than|lower\s+than|"
-            r"less\s+than|drops?\s+below|falls?\s+below|goes?\s+below)\s+(\d+)",
+            r"less\s+than|drops?\s+below|falls?\s+below|goes?\s+below)\s+(-?\d+(?:\.\d+)?)",
             msg,
         )
         use_below = below_m is not None and above_m is None
@@ -298,10 +320,16 @@ class _AutomationsMixin:
         )
         if action_domain == "cover":
             service = f"cover.{'close_cover' if turn_off else 'open_cover'}"
+        elif action_domain == "climate" and set_to_m is not None:
+            service = "climate.set_temperature"
         elif action_domain == "climate":
             service = f"climate.turn_{'off' if turn_off else 'on'}"
         else:
             service = f"{action_domain}.turn_{'off' if turn_off else 'on'}"
+        action_data: dict[str, Any] = {}
+        if service == "climate.set_temperature" and set_to_m is not None:
+            setpoint = float(set_to_m.group(1))
+            action_data["temperature"] = int(setpoint) if setpoint.is_integer() else setpoint
 
         trigger: dict[str, Any] = {
             "trigger": "numeric_state",
@@ -311,10 +339,13 @@ class _AutomationsMixin:
         action = {
             "service": service,
             "target": {"entity_id": action_eid},
-            "data": {},
+            "data": action_data,
         }
         bound_label = f"{'below' if use_below else 'above'} {threshold:g}"
-        verb_label = "turn off" if turn_off else "turn on"
+        if "temperature" in action_data:
+            verb_label = f"set to {action_data['temperature']:g}°"
+        else:
+            verb_label = "turn off" if turn_off else "turn on"
         automation: dict[str, Any] = {
             "alias": "Numeric Threshold Rule"[:255],
             "description": (
