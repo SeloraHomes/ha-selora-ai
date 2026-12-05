@@ -154,14 +154,35 @@ window past its end, and the backend refuses the whole turn.
   when `_tool_loop_budget` knows the window: earlier conversation first, then
   results of rounds already answered, then the newest results shortened by
   `trim_result_to_chars` (which tells the model the list is incomplete). A call
-  keeps a placeholder result: backends refuse an unpaired call. If it still
-  overflows, the round becomes the final one and drops the schemas.
-- **An unknown window is learned from the refusal, once per turn.** A window set
-  in the Ollama app or `OLLAMA_CONTEXT_LENGTH` is invisible to `/api/show`;
-  llama.cpp's refusal states it (`context_size_from_error`), the provider keeps
-  it (`note_served_context_window`), and the round is retried fitted to it.
+  keeps a placeholder result: backends refuse an unpaired call.
+- **A smaller tool set comes before none** (`_tool_set_ladder`). The full schema
+  is ~28K estimated tokens and the system prompt ~18K, so a 32K window cannot
+  hold both. The round retries with the compact set (no `large_context_only`
+  tools: device control and the everyday reads) plus the tools the user's typed
+  message names ("area" or "room" keeps the area tools), then the named tools
+  with a few everyday ones, then the compact set; only if none fits does the
+  round become the final one and drop the schemas. Match against what the user
+  typed, never the current turn's message: that carries the home context, which
+  names every tool family. `_estimate_tool_tokens` sizes
+  history for the set the ladder will pick, or reserving the full schema leaves
+  no room for the conversation.
+- **The window is read before the turn** (`async_refresh_served_window`). A
+  window set in the Ollama app or `OLLAMA_CONTEXT_LENGTH` is invisible to
+  `/api/show`; `/api/ps` reports it as the running model's `context_length`.
+  `POST /api/generate` with no prompt and no options loads the model first,
+  every turn: a runner another client loaded with its own `num_ctx` is then
+  reloaded as the chat request would reload it, so `/api/ps` reports the window
+  that request gets. It must be known
+  up front: some Ollama releases do not refuse an oversized prompt but cut it
+  to half the window **from the front**, so the system prompt is lost and
+  nothing reports it.
+- **A refusal still teaches the window, once per turn.** llama.cpp's refusal
+  states it (`context_size_from_error`), the provider keeps it
+  (`note_served_context_window`), and the round is retried fitted to it.
   Guessing a size instead would either cut every big-window user to 8K or
-  overflow a small one.
+  overflow a small one. A second refusal is reported as "the window is too
+  small, raise it above N" (`_CANNED_CONTEXT_TOO_SMALL`): by then only a larger
+  window helps, and the raw refusal does not say so.
 
 ## Deterministic shortcuts are for the low-context model
 

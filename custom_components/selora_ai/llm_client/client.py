@@ -576,6 +576,24 @@ _CANNED_GREETING: dict[str, str] = {
 }
 
 
+# A refusal that still overflows once the turn has been fitted to the stated
+# window: nothing more can be given back, so the user is told what to change.
+_CANNED_CONTEXT_TOO_SMALL: dict[str, str] = {
+    "en": "{provider} is serving this model with a {window}-token context window, too small for Selora AI even with fewer tools. Raise the model's context length in {provider} above {window} tokens, then try again.",
+    "fr": "{provider} sert ce modèle avec une fenêtre de contexte de {window} jetons, trop petite pour Selora AI même avec moins d'outils. Augmentez la longueur de contexte du modèle dans {provider} au-delà de {window} jetons, puis réessayez.",
+    "de": "{provider} stellt dieses Modell mit einem Kontextfenster von {window} Tokens bereit, zu klein für Selora AI, selbst mit weniger Werkzeugen. Erhöhen Sie die Kontextlänge des Modells in {provider} auf mehr als {window} Tokens und versuchen Sie es erneut.",
+    "es": "{provider} sirve este modelo con una ventana de contexto de {window} tokens, demasiado pequeña para Selora AI incluso con menos herramientas. Aumente la longitud de contexto del modelo en {provider} por encima de {window} tokens y vuelva a intentarlo.",
+    "it": "{provider} serve questo modello con una finestra di contesto di {window} token, troppo piccola per Selora AI anche con meno strumenti. Aumenta la lunghezza del contesto del modello in {provider} oltre {window} token, poi riprova.",
+    "nl": "{provider} draait dit model met een contextvenster van {window} tokens, te klein voor Selora AI, zelfs met minder tools. Verhoog de contextlengte van het model in {provider} tot boven {window} tokens en probeer het opnieuw.",
+    "hu": "A(z) {provider} {window} tokenes kontextusablakkal futtatja ezt a modellt, ami kevesebb eszközzel is túl kicsi a Selora AI számára. Növelje a modell kontextushosszát a(z) {provider} beállításaiban {window} token fölé, majd próbálja újra.",
+    "zh": "{provider} 为此模型提供的上下文窗口为 {window} 个 token，即使减少工具也不足以运行 Selora AI。请在 {provider} 中将模型的上下文长度提高到 {window} 个 token 以上，然后重试。",
+    "pt": "O {provider} está a servir este modelo com uma janela de contexto de {window} tokens, demasiado pequena para o Selora AI mesmo com menos ferramentas. Aumente o comprimento de contexto do modelo no {provider} para mais de {window} tokens e tente novamente.",
+    "ja": "{provider} はこのモデルを {window} トークンのコンテキストウィンドウで提供しており、ツールを減らしても Selora AI には小さすぎます。{provider} でモデルのコンテキスト長を {window} トークンより大きくしてから、もう一度お試しください。",
+    "ko": "{provider}에서 이 모델을 {window}토큰 컨텍스트 창으로 제공하고 있어, 도구를 줄여도 Selora AI에는 너무 작습니다. {provider}에서 모델의 컨텍스트 길이를 {window}토큰보다 크게 늘린 후 다시 시도하세요.",
+    "ru": "{provider} обслуживает эту модель с контекстным окном {window} токенов — это слишком мало для Selora AI даже с меньшим набором инструментов. Увеличьте длину контекста модели в {provider} до значения больше {window} токенов и повторите попытку.",
+}
+
+
 def _canned(table: dict[str, str], language: str | None) -> str:
     base = (language or "en").lower().split("-")[0]
     return table.get(base, table["en"])
@@ -638,6 +656,99 @@ def _current_turn_index(messages: list[dict[str, Any]]) -> int:
         if messages[index].get("role") == "user":
             return index
     return 0
+
+
+def _tool_name(tool: dict[str, Any]) -> str | None:
+    """A formatted tool's name, whichever provider shape it is in."""
+    function = tool.get("function")
+    if isinstance(function, dict):
+        return function.get("name")
+    return tool.get("name")
+
+
+# Words in tool names that say what a tool does rather than what it acts on.
+# A message naming "area" wants the area tools; one saying "create" names no
+# subject at all, and matching it would pull in every create_* tool.
+_TOOL_NAME_VERBS = frozenset(
+    {
+        "accept", "add", "assign", "by", "check", "create", "delete", "discover",
+        "dismiss", "execute", "find", "fix", "for", "get", "ignore", "import",
+        "insert", "install", "list", "move", "remove", "rename", "restore",
+        "search", "set", "trigger", "update", "validate",
+    }
+)  # fmt: skip
+
+
+# What people call a tool's subject when it is not the tool's own word.
+_SUBJECT_SYNONYMS = {"room": "area"}
+
+# Everyday tools kept beside the named ones: a request that names a subject
+# may also ask about a device or give a command.
+_EVERYDAY_TOOLS = frozenset(
+    {"execute_command", "get_entity_state", "list_devices", "find_entities_by_area"}
+)
+
+
+def _singular(word: str) -> str:
+    if len(word) > 4 and word.endswith("ies"):
+        word = word[:-3] + "y"
+    elif len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        word = word[:-1]
+    return _SUBJECT_SYNONYMS.get(word, word)
+
+
+def _tools_named_in(tools: list[dict[str, Any]], text: str) -> list[dict[str, Any]]:
+    """The tools whose subject the message names ("area" -> the area tools).
+
+    English only, like the other need tokens: a message in another language
+    names nothing here and gets the compact set.
+    """
+    words = {_singular(w) for w in re.findall(r"[a-z]+", text.lower())}
+    named = []
+    for tool in tools:
+        subjects = {
+            _singular(part)
+            for part in (_tool_name(tool) or "").split("_")
+            if part not in _TOOL_NAME_VERBS
+        }
+        if subjects & words:
+            named.append(tool)
+    return named
+
+
+def _tool_set_ladder(
+    tools: list[dict[str, Any]] | None, user_message: str = ""
+) -> list[list[dict[str, Any]] | None]:
+    """The tool sets a round may be sent with, largest first.
+
+    The round's own set; then the compact set (without the
+    ``large_context_only`` tools: device control and the everyday reads) plus
+    the tools the user's message names, so "create an area" keeps the area
+    tools; then the named tools with the everyday ones (``_EVERYDAY_TOOLS``);
+    then the compact set. Ordered by what the request needs, not by size, and
+    every distinct set is tried: the first that fits is sent.
+    """
+    from ..tool_registry import CHAT_TOOLS  # noqa: PLC0415
+
+    if not tools:
+        return [tools]
+    large = {t.name for t in CHAT_TOOLS if t.large_context_only}
+    named_ids = {id(t) for t in _tools_named_in(tools, user_message)}
+    focused = [t for t in tools if _tool_name(t) not in large or id(t) in named_ids]
+    named = (
+        [t for t in tools if id(t) in named_ids or _tool_name(t) in _EVERYDAY_TOOLS]
+        if named_ids
+        else []
+    )
+    compact = [t for t in tools if _tool_name(t) not in large]
+    ladder: list[list[dict[str, Any]] | None] = [tools]
+    seen = [{id(t) for t in tools}]
+    for candidate in (focused, named, compact):
+        ids = {id(t) for t in candidate}
+        if candidate and ids not in seen:
+            ladder.append(candidate)
+            seen.append(ids)
+    return ladder
 
 
 class _FittedRound(NamedTuple):
@@ -1140,6 +1251,9 @@ class LLMClient:
                 # is a no-op wherever supports_tools is statically True —
                 # a method call per turn, not a request per turn.
                 await self._provider.async_refresh_tool_capability()
+                # The tool loop is sized to this window, and a backend that
+                # truncates instead of refusing never says it was wrong.
+                await self._provider.async_refresh_served_window()
                 if not self._provider.supports_tools:
                     # The model's chat template can't take a tool schema —
                     # an Ollama model without one rejects the whole request
@@ -1241,7 +1355,11 @@ class LLMClient:
                     attachments=attachments,
                     camera_names=await self._camera_names(tool_executor),
                     tool_tokens=(
-                        self._estimate_tool_tokens(intent_hint=cloud_intent_hint)
+                        self._estimate_tool_tokens(
+                            intent_hint=cloud_intent_hint,
+                            system_prompt=system_prompt,
+                            user_message=user_message,
+                        )
                         if tool_executor is not None
                         else 0
                     ),
@@ -1260,6 +1378,7 @@ class LLMClient:
                     tool_executor=tool_executor,
                     tools=tools,
                     language=language,
+                    user_message=user_message,
                 )
                 if not result_text:
                     is_config_issue = bool(
@@ -1480,6 +1599,23 @@ class LLMClient:
                 # tool-bearing turn, then withhold tools from a model whose
                 # template rejects them.
                 await self._provider.async_refresh_tool_capability()
+                # The tool loop is sized to this window, and a backend that
+                # truncates instead of refusing never says it was wrong. It
+                # may load a cold model first, which can outlast the stream's
+                # inactivity guard, so the stream is kept alive meanwhile.
+                refresh = asyncio.ensure_future(self._provider.async_refresh_served_window())
+                try:
+                    while True:
+                        with contextlib.suppress(TimeoutError):
+                            await asyncio.wait_for(asyncio.shield(refresh), STREAM_TOOL_KEEPALIVE_S)
+                        if refresh.done():
+                            break
+                        yield STREAM_KEEPALIVE
+                finally:
+                    if not refresh.done():
+                        refresh.cancel()
+                        with contextlib.suppress(asyncio.CancelledError):
+                            await refresh
                 if not self._provider.supports_tools:
                     _LOGGER.debug(
                         "%s reports no tool support — streaming this turn without tools",
@@ -1555,7 +1691,11 @@ class LLMClient:
                     attachments=attachments,
                     camera_names=await self._camera_names(tool_executor),
                     tool_tokens=(
-                        self._estimate_tool_tokens(intent_hint=cloud_intent_hint)
+                        self._estimate_tool_tokens(
+                            intent_hint=cloud_intent_hint,
+                            system_prompt=system_prompt,
+                            user_message=user_message,
+                        )
                         if tool_executor is not None
                         else 0
                     ),
@@ -1582,6 +1722,7 @@ class LLMClient:
                         tools=tools,
                         opening_search=opening,
                         language=language,
+                        user_message=user_message,
                         prose_budget=(
                             CHAT_HOWTO_BUDGET_CHARS
                             if _is_howto_request(user_message)
@@ -2069,6 +2210,7 @@ class LLMClient:
         final: bool,
         history_end: int,
         latest_from: int,
+        user_message: str = "",
     ) -> _FittedRound:
         """The system prompt and tools for this round, with ``messages`` fitted to the window.
 
@@ -2083,27 +2225,30 @@ class LLMClient:
         if budget is None:
             return _FittedRound(round_system, round_tools, final, history_end, latest_from)
         if not final:
-            # Tried on a copy: if the round cannot fit with its tools, the
-            # schemas go instead, and results trimmed for a fit that never
-            # came would be lost for nothing.
-            trial = copy.deepcopy(messages)
-            fit = fit_request(
-                trial,
-                system=round_system,
-                tools=round_tools,
-                budget=budget,
-                history_end=history_end,
-                latest_from=latest_from,
-            )
-            if fit.fits:
-                messages[:] = trial
-                return _FittedRound(
-                    round_system,
-                    round_tools,
-                    final,
-                    history_end - fit.dropped_messages,
-                    latest_from - fit.dropped_messages,
+            # Each tool set is tried on a copy: if the round cannot fit with
+            # it, a smaller one is tried, and results trimmed for a fit that
+            # never came would be lost for nothing. The compact set keeps
+            # device control and the everyday reads, so a small window loses
+            # the long tail of tools before it loses all of them.
+            for candidate in _tool_set_ladder(tools, user_message):
+                trial = copy.deepcopy(messages)
+                fit = fit_request(
+                    trial,
+                    system=round_system,
+                    tools=candidate,
+                    budget=budget,
+                    history_end=history_end,
+                    latest_from=latest_from,
                 )
+                if fit.fits:
+                    messages[:] = trial
+                    return _FittedRound(
+                        round_system,
+                        candidate,
+                        final,
+                        history_end - fit.dropped_messages,
+                        latest_from - fit.dropped_messages,
+                    )
             final = True
             round_tools = None
             round_system = system + _FINAL_ROUND_DIRECTIVE
@@ -2119,6 +2264,24 @@ class LLMClient:
         latest_from -= fit.dropped_messages
         return _FittedRound(round_system, round_tools, final, history_end, latest_from)
 
+    def _overflow_message(self, exc: BaseException, language: str | None) -> str | None:
+        """What to tell the user about a refusal the fit could not prevent, or ``None``.
+
+        Only for a context overflow: by then the turn has been fitted to the
+        window the backend stated, so what is left is the system prompt and
+        the user's message, and only a larger window helps. The raw refusal
+        ("request (N tokens) exceeds...") does not say that.
+        """
+        window = context_size_from_error(str(exc))
+        # Only where the request was fitted to a known window. Elsewhere (a
+        # cloud gateway passing the same refusal through) the turn was never
+        # shrunk, and a setting the user may not own is the wrong advice.
+        if window is None or self._tool_loop_budget() is None:
+            return None
+        # The product, not "Ollama (llama4)": the setting lives in the server.
+        provider = self._provider.provider_name.split(" (", 1)[0]
+        return _canned(_CANNED_CONTEXT_TOO_SMALL, language).format(provider=provider, window=window)
+
     def _learn_context_window(self, exc: BaseException) -> bool:
         """Whether ``exc`` was a context overflow the provider now has a size for."""
         size = context_size_from_error(str(exc))
@@ -2132,6 +2295,7 @@ class LLMClient:
         tools: list[dict[str, Any]],
         *,
         language: str | None = None,
+        user_message: str = "",
     ) -> tuple[str | None, str | None, list[ToolCallLog]]:
         """Send request with tools and execute a multi-turn tool loop.
 
@@ -2164,6 +2328,7 @@ class LLMClient:
                 final=_round == round_budget - 1,
                 history_end=history_end,
                 latest_from=latest_from,
+                user_message=user_message,
             )
             is_final_round = fitted.final
             round_tools = fitted.tools
@@ -2274,7 +2439,7 @@ class LLMClient:
                     overflow_retried = True
                     round_budget += 1
                     continue
-                return None, str(exc), tool_calls_log
+                return None, self._overflow_message(exc, language) or str(exc), tool_calls_log
             except Exception as exc:
                 # A malformed provider response (missing tool-call keys, a
                 # non-JSON 200 body, a flaky gateway) must NOT escape as an
@@ -2357,6 +2522,7 @@ class LLMClient:
         opening_search: dict[str, Any] | None = None,
         language: str | None = None,
         prose_budget: int = CHAT_PROSE_BUDGET_CHARS,
+        user_message: str = "",
     ) -> AsyncIterator[str]:
         """True streaming with inline tool-call detection.
 
@@ -2437,6 +2603,7 @@ class LLMClient:
                 final=_round == round_budget - 1,
                 history_end=history_end,
                 latest_from=latest_from,
+                user_message=user_message,
             )
             is_final_round = fitted.final
             round_tools = fitted.tools
@@ -2509,6 +2676,9 @@ class LLMClient:
                     overflow_retried = True
                     round_budget += 1
                     continue
+                overflow = self._overflow_message(exc, language)
+                if overflow is not None:
+                    raise ConnectionError(overflow) from exc
                 # Transient transport / provider errors propagate so the WS
                 # handler can surface them as a `{type: "error"}` event and
                 # skip persisting a fake assistant turn. Logged at the
@@ -2753,17 +2923,37 @@ class LLMClient:
     # Chat message building (shared between chat and stream)
     # ------------------------------------------------------------------
 
-    def _estimate_tool_tokens(self, *, intent_hint: str | None = None) -> int:
+    def _estimate_tool_tokens(
+        self,
+        *,
+        intent_hint: str | None = None,
+        system_prompt: str | None = None,
+        user_message: str = "",
+    ) -> int:
         """Estimated token cost of the tool schemas sent with a request.
 
         Tool definitions travel beside the messages rather than inside them,
         so nothing that measures the prompt strings sees them. On the
         OpenAI-compatible wire format the full chat toolset is a few
         thousand tokens — too large to leave out of a payload budget.
+
+        On a local backend with a known window, the set the tool loop will
+        actually send (``_tool_set_ladder``): the full one only if it fits
+        beside ``system_prompt`` and a tool result. Reserving for a set the
+        loop is going to replace would leave no room for the conversation.
         """
         tools = self._get_tools_for_provider(intent_hint=intent_hint)
         if not tools:
             return 0
+        ladder = _tool_set_ladder(tools, user_message)
+        budget = self._tool_loop_budget()
+        if budget is not None and system_prompt is not None:
+            fixed = estimate_tokens(system_prompt) + _TOOL_RESULT_RESERVE_TOKENS
+            for candidate in ladder:
+                cost = estimate_tokens(json.dumps(candidate))
+                if fixed + cost <= budget:
+                    return cost
+            return estimate_tokens(json.dumps(ladder[-1]))
         return estimate_tokens(json.dumps(tools))
 
     def _entity_line_cap(

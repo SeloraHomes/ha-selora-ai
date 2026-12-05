@@ -274,9 +274,128 @@ async def test_a_second_refusal_is_not_retried(hass) -> None:
     try:
         await _run_stream(client, _opening_messages())
     except ConnectionError as exc:
-        assert "exceeds the available context size" in str(exc)
+        # Told what to change, in place of the raw refusal; the setting lives
+        # in Ollama, so the model name stays out of it.
+        message = str(exc)
+        assert "32768-token context window" in message
+        assert "in Ollama above 32768 tokens" in message
+        assert "llama4" not in message
+        assert "exceeds the available context size" in str(exc.__cause__)
     else:  # pragma: no cover
         raise AssertionError("the second refusal must surface")
+
+
+async def test_the_non_streaming_loop_says_what_to_change_too(hass) -> None:
+    client = _ollama_client(hass, window=None)
+    client._provider.raw_request = AsyncMock(side_effect=ConnectionError(OVERFLOW))
+
+    text, error, _log = await client._send_request_with_tools(
+        system="system prompt",
+        messages=_opening_messages(),
+        tool_executor=_executor(),
+        tools=TOOLS,
+        language="fr",
+    )
+
+    assert text is None
+    assert error is not None
+    assert "32768 jetons" in error
+
+
+async def test_another_error_is_passed_through(hass) -> None:
+    client = _ollama_client(hass, window=None)
+    client._provider.raw_request = AsyncMock(side_effect=ConnectionError("HTTP 404: no model"))
+
+    _text, error, _log = await client._send_request_with_tools(
+        system="system prompt", messages=_opening_messages(), tool_executor=_executor(), tools=TOOLS
+    )
+
+    assert error == "HTTP 404: no model"
+
+
+async def test_an_unfitted_provider_keeps_the_raw_refusal(hass) -> None:
+    """A cloud gateway passing a llama.cpp refusal through was never fitted."""
+    client = LLMClient(hass, create_provider("openrouter", hass, api_key="k", model="m"))
+    client._provider.raw_request = AsyncMock(side_effect=ConnectionError(OVERFLOW))
+
+    _text, error, _log = await client._send_request_with_tools(
+        system="system prompt", messages=_opening_messages(), tool_executor=_executor(), tools=TOOLS
+    )
+
+    assert error == OVERFLOW
+
+
+def test_the_message_reads_in_every_language() -> None:
+    from custom_components.selora_ai.llm_client.client import (  # noqa: PLC0415
+        _CANNED_CONTEXT_TOO_SMALL,
+        _CANNED_NOT_CONFIGURED,
+    )
+
+    assert set(_CANNED_CONTEXT_TOO_SMALL) == set(_CANNED_NOT_CONFIGURED)
+    for language, text in _CANNED_CONTEXT_TOO_SMALL.items():
+        assert text.count("{window}") == 2, language
+        assert "{provider}" in text, language
+        text.format(provider="Ollama", window=8192)
+
+
+# ── A smaller tool set before none ──────────────────────────────────
+
+
+def _chat_tools(client: LLMClient) -> list[dict[str, Any]]:
+    return client._get_tools_for_provider(panel_available=True)
+
+
+def _names(tools: list[dict[str, Any]] | None) -> set[str]:
+    return {t["function"]["name"] for t in tools or []}
+
+
+async def test_a_round_too_big_for_its_tools_gets_the_compact_set(hass) -> None:
+    """A 32K window cannot carry the full schema beside the prompt; dropping
+    every tool would leave a model that cannot turn on a light."""
+    client = _ollama_client(hass, window=WINDOW)
+    tools = _chat_tools(client)
+    system = "s" * 40_000  # the size of the real chat system prompt
+    messages = [{"role": "user", "content": "turn on the kitchen light"}]
+    assert estimate_request_tokens(system, messages, tools) > WINDOW
+
+    fitted = client._fit_tool_round(
+        system, messages, tools, final=False, history_end=0, latest_from=1
+    )
+
+    assert not fitted.final
+    assert fitted.tools
+    assert len(fitted.tools) < len(tools)
+    assert {"execute_command", "get_entity_state"} <= _names(fitted.tools)
+    assert estimate_request_tokens(fitted.system, messages, fitted.tools) <= (
+        WINDOW - TOOL_RESPONSE_HEADROOM_TOKENS
+    )
+
+
+async def test_a_round_that_fits_keeps_every_tool(hass) -> None:
+    client = _ollama_client(hass, window=131072)
+    tools = _chat_tools(client)
+    messages = [{"role": "user", "content": "turn on the kitchen light"}]
+
+    fitted = client._fit_tool_round(
+        "s" * 40_000, messages, tools, final=False, history_end=0, latest_from=1
+    )
+
+    assert fitted.tools == tools
+
+
+async def test_the_conversation_is_sized_for_the_set_that_will_be_sent(hass) -> None:
+    """Reserving the full schema on a window that will get the compact set
+    would leave no room for history."""
+    system = "s" * 40_000
+    small = _ollama_client(hass, window=WINDOW)
+    large = _ollama_client(hass, window=131072)
+
+    compact = small._estimate_tool_tokens(system_prompt=system)
+    full = large._estimate_tool_tokens(system_prompt=system)
+
+    assert compact < full
+    assert full == small._estimate_tool_tokens()
+    assert small._history_token_budget(tool_tokens=compact) > 1
 
 
 async def test_a_cloud_turn_is_not_fitted(hass) -> None:
@@ -390,3 +509,125 @@ def test_results_survive_when_dropping_the_schemas_is_enough(hass) -> None:
     assert fitted.final
     assert fitted.tools is None
     assert json.loads(messages[-1]["content"]) == _inventory()
+
+
+async def test_the_tools_a_message_names_survive_the_compact_set(hass) -> None:
+    """ "Create an area" on a small window must keep the area tools: the
+    compact set alone has none, and the model then has no way to do it."""
+    client = _ollama_client(hass, window=WINDOW)
+    tools = _chat_tools(client)
+    system = "s" * 70_000  # too large for the full schema beside it
+    messages = [{"role": "user", "content": "Create an area called Office"}]
+
+    fitted = client._fit_tool_round(
+        system,
+        messages,
+        tools,
+        final=False,
+        history_end=0,
+        latest_from=1,
+        user_message="Create an area called Office",
+    )
+
+    names = _names(fitted.tools)
+    assert {"create_area", "list_areas", "execute_command"} <= names
+    assert len(fitted.tools) < len(tools)
+
+
+async def test_a_command_gets_no_registry_tools(hass) -> None:
+    client = _ollama_client(hass, window=WINDOW)
+    tools = _chat_tools(client)
+    messages = [{"role": "user", "content": "turn on the kitchen light"}]
+
+    fitted = client._fit_tool_round(
+        "s" * 70_000,
+        messages,
+        tools,
+        final=False,
+        history_end=0,
+        latest_from=1,
+        user_message="turn on the kitchen light",
+    )
+
+    assert "create_area" not in _names(fitted.tools)
+    assert "execute_command" in _names(fitted.tools)
+
+
+async def test_the_named_tools_alone_come_before_the_compact_set(hass) -> None:
+    """When the compact set plus the named tools is still too big, the
+    request is about the named ones: they go, not the device tools."""
+    client = _ollama_client(hass, window=WINDOW)
+    tools = _chat_tools(client)
+    messages = [{"role": "user", "content": "Create an area called Office"}]
+    system = "s" * 85_000  # leaves room for ~1-2K tokens of tools
+
+    fitted = client._fit_tool_round(
+        system,
+        messages,
+        tools,
+        final=False,
+        history_end=0,
+        latest_from=1,
+        user_message="Create an area called Office",
+    )
+
+    assert fitted.tools
+    assert "create_area" in _names(fitted.tools)
+    # Device control stays: the message may also give a command.
+    assert "execute_command" in _names(fitted.tools)
+    assert "list_groups" not in _names(fitted.tools)
+
+
+def test_every_distinct_set_is_tried_in_order_of_need() -> None:
+    """A large named set does not hide the smaller compact set behind it."""
+    from custom_components.selora_ai.llm_client.client import (  # noqa: PLC0415
+        _tool_set_ladder,
+    )
+
+    def tool(name: str, size: int) -> dict[str, Any]:
+        return {"type": "function", "function": {"name": name, "description": "d" * size}}
+
+    tools = [
+        tool("create_dashboard", 5000),
+        tool("update_dashboard", 5000),
+        tool("execute_command", 100),
+        tool("list_groups", 100),
+    ]
+    ladder = _tool_set_ladder(tools, "change my dashboard")
+    names = [{t["function"]["name"] for t in c or []} for c in ladder]
+
+    assert names[0] == {t["function"]["name"] for t in tools}
+    # Named with the everyday tools, before the compact set, which is still last.
+    assert names[-2] == {"create_dashboard", "update_dashboard", "execute_command"}
+    assert names[-1] == {"execute_command", "list_groups"}
+
+
+def test_people_call_an_area_a_room() -> None:
+    from custom_components.selora_ai.llm_client.client import _tools_named_in  # noqa: PLC0415
+
+    tools = [{"type": "function", "function": {"name": "create_area"}}]
+    assert _tools_named_in(tools, "Create a room called Office")
+    entity = [{"type": "function", "function": {"name": "update_entity"}}]
+    assert _tools_named_in(entity, "rename these entities")
+
+
+async def test_the_home_context_does_not_pick_tools(hass) -> None:
+    """The current turn's message carries the home context (areas, devices,
+    automations); only what the user typed may name tools."""
+    client = _ollama_client(hass, window=WINDOW)
+    tools = _chat_tools(client)
+    context = "Areas: Kitchen, Office. Devices and automations follow. " * 50
+    messages = [{"role": "user", "content": context + "turn on the kitchen light"}]
+
+    fitted = client._fit_tool_round(
+        "s" * 70_000,
+        messages,
+        tools,
+        final=False,
+        history_end=0,
+        latest_from=1,
+        user_message="turn on the kitchen light",
+    )
+
+    assert "create_area" not in _names(fitted.tools)
+    assert "execute_command" in _names(fitted.tools)

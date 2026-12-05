@@ -21,6 +21,7 @@ long.
 from __future__ import annotations
 
 # ruff: noqa: ANN001, ANN202
+import asyncio
 import json
 import time as _time
 from typing import Any
@@ -32,6 +33,7 @@ import pytest
 from custom_components.selora_ai.const import (
     DEFAULT_OLLAMA_HOST,
     HEALTH_CHECK_TIMEOUT,
+    STREAM_KEEPALIVE,
 )
 from custom_components.selora_ai.llm_client import LLMClient
 from custom_components.selora_ai.providers import OllamaProvider, create_provider
@@ -148,8 +150,13 @@ def clock(monkeypatch) -> _Clock:
 
 
 def _serve(provider: Any, monkeypatch, session: MagicMock) -> None:
-    """Point a provider's HTTP session at a fake."""
+    """Point a provider's HTTP session at a fake.
+
+    The fakes answer ``/api/show`` alone; the loaded-window read is its own
+    hook, covered in ``test_ollama_served_window.py``.
+    """
     monkeypatch.setattr(provider, "_get_session", lambda: session)
+    monkeypatch.setattr(provider, "async_refresh_served_window", AsyncMock())
 
 
 def _answering(
@@ -587,6 +594,25 @@ class TestChatToolGate:
 
 class TestStreamToolGate:
     """The streaming entry point carries its own copy of the gate."""
+
+    async def test_a_slow_window_read_keeps_the_stream_alive(self, hass, monkeypatch) -> None:
+        """Loading a cold model can outlast the stream's inactivity guard."""
+        provider, _ = _answering(hass, monkeypatch, _CAPS_WITH_TOOLS)
+        client = LLMClient(hass, provider)
+        _route_streams(client, provider, monkeypatch, expect="tools")
+        monkeypatch.setattr(
+            "custom_components.selora_ai.llm_client.client.STREAM_TOOL_KEEPALIVE_S", 0.01
+        )
+
+        async def _slow_load() -> None:
+            await asyncio.sleep(0.05)
+
+        monkeypatch.setattr(provider, "async_refresh_served_window", _slow_load)
+
+        chunks = await _stream(client)
+
+        assert chunks[-1] == _ANSWER
+        assert STREAM_KEEPALIVE in chunks[:-1]
 
     @pytest.mark.parametrize(("probe_body", "tools_expected"), _GATE_CASES)
     async def test_unprobed_model_is_asked_then_gated(
