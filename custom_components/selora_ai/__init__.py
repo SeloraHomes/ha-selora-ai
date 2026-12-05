@@ -347,6 +347,42 @@ def _empty_response_fallback(
     return _approval_phrase(_EMPTY_RESPONSE_BY_LANG, language)
 
 
+# A tile marker that names no entity renders nothing but its own raw text.
+_EMPTY_TILE_MARKER_RE = re.compile(r"[ \t]*\[\[(?:entity|entities):\s*\]\]")
+
+
+def _drop_empty_tile_markers(text: str) -> str:
+    """Remove ``[[entities:]]`` markers that list no entity.
+
+    A model told to show none of a status question's devices sometimes writes
+    the marker with nothing in it rather than leaving it out.
+    """
+    cleaned = _EMPTY_TILE_MARKER_RE.sub("", text)
+    return cleaned.strip() if cleaned != text else text
+
+
+def _no_match_answer(
+    response_text: str,
+    intent_type: str,
+    parsed: dict[str, Any],
+    user_message: str,
+    entities: list[EntitySnapshot],
+    language: str | None,
+) -> str:
+    """Answer a status question nothing matches when the model said nothing.
+
+    "Which lights are on?" in a home with none on has a known answer, so a
+    reply left empty (once an empty marker is dropped) says so instead of
+    falling back to "no response".
+    """
+    if response_text.strip() or intent_type != "answer" or _carries_payload(intent_type, parsed):
+        return response_text
+    detected = detect_state_filter(user_message)
+    if detected is None or matching_entity_ids(entities, *detected):
+        return response_text
+    return _approval_phrase(_NONE_MATCH_BY_LANG, language)
+
+
 class _StreamTooLarge(Exception):
     """Accumulated streaming response exceeded ``STREAM_MAX_BYTES``."""
 
@@ -3023,6 +3059,15 @@ async def _handle_websocket_chat(
             hass, intent_type, result, session_id
         )
 
+    response_text = _no_match_answer(
+        _drop_empty_tile_markers(response_text),
+        intent_type,
+        result,
+        user_message,
+        entities,
+        msg.get("language") or hass.config.language,
+    )
+
     # Scenes are NOT created immediately — they are stored as proposals with
     # scene_status="pending" so the user reviews/accepts before the YAML is
     # written. This matches the streaming chat handler so both endpoints have
@@ -4337,6 +4382,14 @@ async def _handle_websocket_chat_stream(
         # the stream guard and surface as "error" events.
         # Not when the model said nothing is left after running tools: that is
         # an answer, and the steps it ran are what the bubble shows.
+        response_text = _no_match_answer(
+            _drop_empty_tile_markers(response_text),
+            intent_type,
+            parsed,
+            user_message,
+            entities,
+            msg.get("language") or hass.config.language,
+        )
         if not said_nothing_left:
             response_text = _empty_response_fallback(
                 intent_type, response_text, parsed, msg.get("language") or hass.config.language
@@ -4902,6 +4955,10 @@ from .llm_client.command_policy import (  # noqa: E402, PLC0415
     entities_in_tool_log as _entities_in_tool_log,
 )
 from .llm_client.command_policy import past_verb_for as _past_verb_for  # noqa: E402, PLC0415
+from .llm_client.state_filter import (  # noqa: E402, PLC0415
+    detect_state_filter,
+    matching_entity_ids,
+)
 
 # Localized footer / empty / error strings for the persisted approval
 # result message. Keys mirror the locales supported elsewhere; missing
@@ -5049,6 +5106,23 @@ _EMPTY_RESPONSE_BY_LANG: dict[str, str] = {
     "ru": "На этот раз я не получил ответа. Пожалуйста, попробуйте снова или переформулируйте, если это повторяется.",
 }
 
+
+# Reply to a status question nothing in the home matches ("Which lights are
+# on?" with every light off), for when the model left its answer empty.
+_NONE_MATCH_BY_LANG: dict[str, str] = {
+    "en": "None right now.",
+    "fr": "Aucun pour le moment.",
+    "de": "Im Moment keine.",
+    "es": "Ninguno en este momento.",
+    "it": "Nessuno al momento.",
+    "nl": "Op dit moment geen.",
+    "hu": "Jelenleg egy sem.",
+    "zh": "目前没有。",
+    "pt": "Nenhum neste momento.",
+    "ja": "今は該当するものはありません。",
+    "ko": "지금은 없습니다.",
+    "ru": "Сейчас ни одного.",
+}
 
 # Shown when a command/delayed_command is suppressed because a scene or
 # automation is being refined. Replaces the model's original command

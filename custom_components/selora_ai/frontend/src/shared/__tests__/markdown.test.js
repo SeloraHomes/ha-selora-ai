@@ -183,6 +183,14 @@ describe("stripAutomationBlock", () => {
 // renderMarkdown
 // ---------------------------------------------------------------------------
 describe("renderMarkdown", () => {
+  it("hides a tile marker that names no entity", () => {
+    for (const marker of ["[[entities:]]", "[[entities: ]]", "[[entity:]]"]) {
+      const result = renderMarkdown(`None are on.\n${marker}`);
+      expect(result).toContain("None are on.");
+      expect(result).not.toContain("[[");
+    }
+  });
+
   it("returns empty string for falsy input", () => {
     expect(renderMarkdown(null)).toBe("");
     expect(renderMarkdown("")).toBe("");
@@ -393,8 +401,8 @@ describe("renderMarkdown", () => {
   });
 
   it("ignores malformed entity-grid placeholders", () => {
-    // Empty list and bad ids must fall through unchanged.
-    expect(renderMarkdown("[[entities:]]")).toContain("[[entities:]]");
+    // Bad ids fall through unchanged; an empty list renders nothing.
+    expect(renderMarkdown("[[entities:]]")).not.toContain("selora-entity-grid");
     expect(renderMarkdown("[[entities:not-an-id]]")).toContain(
       "[[entities:not-an-id]]",
     );
