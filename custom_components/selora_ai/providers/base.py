@@ -547,6 +547,14 @@ class LLMProvider(ABC):
         and mutable — and must keep it cached and non-raising.
         """
 
+    async def async_refresh_served_window(self) -> None:  # noqa: B027 — deliberate no-op hook
+        """Refresh ``context_window`` from the running server, before a tool turn.
+
+        For a backend whose window can change behind a fixed configuration
+        and that does not reliably refuse an oversized request. No-op by
+        default; an override must not raise.
+        """
+
     # -- HTTP plumbing (abstract) ------------------------------------------
 
     @abstractmethod

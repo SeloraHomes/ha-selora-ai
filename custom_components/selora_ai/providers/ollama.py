@@ -75,6 +75,18 @@ _CONTEXT_LENGTH_SUFFIX = ".context_length"
 # Modelfile PARAMETER name that sets the served window.
 _NUM_CTX_PARAMETER = "num_ctx"
 
+# The running models, each with the window it was loaded with
+# (``context_length``) — the only report of a window set by
+# OLLAMA_CONTEXT_LENGTH or the Ollama app. ``POST /api/generate`` with no
+# prompt loads a model without generating, with the options the chat request
+# will carry, so the window can be read before the first request rather than
+# after it.
+_PS_PATH = "/api/ps"
+_GENERATE_PATH = "/api/generate"
+# Loading a model from disk takes seconds, a large one on a slow disk far
+# longer. The chat request that follows would wait for the same load.
+_LOAD_TIMEOUT_S = 120.0
+
 
 def modelfile_num_ctx(parameters: str) -> int | None:
     """Parse ``num_ctx`` out of a Modelfile PARAMETER block.
@@ -140,6 +152,12 @@ class OllamaProvider(OpenAICompatibleProvider):
         # small says so in its next refusal.
         self._stated_context_window: int | None = None
         self._stated_context_at: float = 0.0
+        # The window the running model was loaded with (``/api/ps``), read
+        # before every tool-bearing turn. Ollama does not always refuse an
+        # oversized prompt: some releases cut it to half the window from the
+        # FRONT, losing the system prompt without a word, so the window has
+        # to be known before the request rather than learned from it.
+        self._loaded_context_window: int | None = None
 
     @property
     def provider_type(self) -> str:
@@ -182,7 +200,9 @@ class OllamaProvider(OpenAICompatibleProvider):
             time.monotonic() - self._stated_context_at >= CONTEXT_WINDOW_PROBE_TTL_S
         ):
             stated = None
-        known = [w for w in (self._context_window, stated) if w is not None]
+        known = [
+            w for w in (self._context_window, stated, self._loaded_context_window) if w is not None
+        ]
         return min(known) if known else None
 
     def note_served_context_window(self, tokens: int) -> bool:
@@ -262,6 +282,70 @@ class OllamaProvider(OpenAICompatibleProvider):
         tool TTL, which is the shorter and more urgent of the two.
         """
         await self._async_probe_show(want_context=False)
+
+    async def async_refresh_served_window(self) -> None:
+        """Read the window the model is loaded with for this integration's requests.
+
+        The model is loaded first, with the same (default) options the chat
+        request carries: if another client loaded it with its own
+        ``num_ctx``, Ollama reloads it for ours, exactly as the chat request
+        would, so ``/api/ps`` then reports the window that request gets.
+        Already loaded that way, the load returns at once.
+
+        Never raises, and a failed read keeps the last value: a window that
+        was right a turn ago beats none.
+        """
+        session = self._get_session()
+        # Best effort: a proxy that blocks /api/generate may still pass
+        # /api/ps, and a runner already loaded beats an unknown window.
+        try:
+            async with session.post(
+                f"{self._host}{_GENERATE_PATH}",
+                headers=self._get_headers(),
+                timeout=aiohttp.ClientTimeout(total=_LOAD_TIMEOUT_S),
+                data=self._encode_body({"model": self._model}),
+            ) as resp:
+                if resp.status != 200:
+                    _LOGGER.debug("Ollama model load returned HTTP %s", resp.status)
+        except (aiohttp.ClientError, TimeoutError) as exc:
+            _LOGGER.debug("Ollama model load failed (%s)", exc)
+        try:
+            window = await self._read_loaded_window(session)
+        except (aiohttp.ClientError, TimeoutError, ValueError) as exc:
+            _LOGGER.debug("Ollama loaded-window probe failed (%s)", exc)
+            return
+        if window is None:
+            return
+        if window != self._loaded_context_window:
+            _LOGGER.debug("Ollama loaded model '%s' with a %d-token window", self._model, window)
+        self._loaded_context_window = window
+
+    async def _read_loaded_window(self, session: aiohttp.ClientSession) -> int | None:
+        """The ``context_length`` ``/api/ps`` reports for this model, if it is running."""
+        async with session.get(
+            f"{self._host}{_PS_PATH}",
+            headers=self._get_headers(),
+            timeout=aiohttp.ClientTimeout(total=HEALTH_CHECK_TIMEOUT),
+        ) as resp:
+            if resp.status != 200:
+                return None
+            data = await resp.json()
+        models = data.get("models") if isinstance(data, dict) else None
+        if not isinstance(models, list):
+            return None
+        # Ollama lists a model pulled without a tag under ``:latest``.
+        names = {self._model}
+        if ":" not in self._model.rpartition("/")[2]:
+            names.add(f"{self._model}:latest")
+        for entry in models:
+            if not isinstance(entry, dict):
+                continue
+            if not names & {entry.get("name"), entry.get("model")}:
+                continue
+            length = entry.get("context_length")
+            if isinstance(length, int) and not isinstance(length, bool) and length > 0:
+                return length
+        return None
 
     async def _async_probe_show(self, *, want_context: bool) -> None:
         """Run ``POST /api/show`` once and update whichever answer is due.
