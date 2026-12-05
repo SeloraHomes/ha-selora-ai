@@ -245,3 +245,13 @@ the four MCP tools it stands for would cost several times that.
 - **Adding a chat tool moves its MCP definition to `_DERIVED_MCP_TOOLS`** —
   `reload_integration` was hand-written for MCP and is now derived, so the two
   cannot drift (see "Adding a delete tool").
+
+## Thinking models on Ollama answer without thinking
+
+A model that lists `thinking` in `/api/show` (qwen3, deepseek-r1, ...) is sent
+`reasoning_effort: "none"` (`OllamaProvider.build_payload`; the native `think`
+flag is ignored on `/v1/chat/completions`). On local hardware its reasoning
+runs hundreds of tokens a round before the answer starts, none of it reaches
+the user, a tool turn pays it every round, and the panel's stream guard reads
+the silence as a stall. The capability is read before any request, tools or
+not (`_ensure_capabilities`), at most once a minute from the request path.

@@ -815,6 +815,7 @@ class OpenAIChatPayload(TypedDict, total=False):
     tools: list[dict[str, Any]]
     tool_choice: Any  # "auto" | "required" | "none" | {"type":"function",...}
     stream: bool
+    reasoning_effort: str
     stream_options: dict[str, Any]
     # Two spellings of the output cap; exactly one is present per request.
     # Which one depends on the backing model, not the endpoint — see
