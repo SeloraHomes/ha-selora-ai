@@ -168,6 +168,8 @@
     "panel_quota_dismiss": "Elvetés",
     "panel_llm_switched_selora_cloud": "Átváltva a Selora Cloud-ra.",
     "panel_llm_invalid_key": "Érvénytelen API-kulcs, vagy a szolgáltató nem érhető el.",
+    "panel_llm_model_missing": "A(z) {host} nem rendelkezik a(z) {model} modellel. Töltse le ott (Ollama esetén: ollama pull {model}), majd mentse újra.",
+    "panel_llm_unreachable": "A(z) {host} nem érhető el. Ellenőrizze, hogy a kiszolgáló fut-e, és hogy a Home Assistant eléri-e ezt a címet.",
     "panel_llm_settings_saved": "LLM-beállítások mentve.",
     "panel_advanced_settings_saved": "Speciális beállítások mentve.",
     "panel_linking_failed": "Az összekapcsolás sikertelen.",

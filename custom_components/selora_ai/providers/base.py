@@ -645,6 +645,10 @@ class LLMProvider(ABC):
     async def health_check(self) -> bool:
         """Verify the LLM backend is reachable and configured."""
 
+    #: Set by ``health_check`` when the server answered but does not have the
+    #: configured model, so the settings page can say which one to install.
+    missing_model: str | None = None
+
     # -- Payload repair ----------------------------------------------------
 
     def prepare_payload(self, payload: dict[str, Any]) -> dict[str, Any]:

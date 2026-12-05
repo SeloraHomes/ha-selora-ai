@@ -123,6 +123,8 @@ from ..next_prompt import next_prompt_available, next_prompt_enabled
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from ..providers.base import LLMProvider
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -685,6 +687,36 @@ def _saved_selora_local_backend(hass: HomeAssistant) -> str | None:
     )
 
 
+# Providers reached at an address the user typed: a failed check there is
+# almost always the address or the server, not a key.
+_LOCAL_PROVIDERS = frozenset({LLM_PROVIDER_OLLAMA, LLM_PROVIDER_SELORA_LOCAL})
+
+
+def _failed_check(provider: str, llm_provider: LLMProvider, host: str) -> dict[str, Any]:
+    """Why a provider check failed, as a code the panel words in the user's
+    language (``error`` stays the English text for other callers)."""
+    if model := llm_provider.missing_model:
+        return {
+            "valid": False,
+            "error_code": "model_missing",
+            "model": model,
+            "host": host,
+            "error": f"{host} does not have the model {model}.",
+        }
+    if provider in _LOCAL_PROVIDERS:
+        return {
+            "valid": False,
+            "error_code": "unreachable",
+            "host": host,
+            "error": f"Could not reach {host}.",
+        }
+    return {
+        "valid": False,
+        "error_code": "invalid_key",
+        "error": "API key invalid or provider unreachable.",
+    }
+
+
 @websocket_api.async_response
 @decorators.websocket_command(
     {
@@ -755,10 +787,7 @@ async def _handle_websocket_validate_llm_key(
                 result["selora_local_backend"] = backend
             connection.send_result(msg["id"], result)
         else:
-            connection.send_result(
-                msg["id"],
-                {"valid": False, "error": "API key invalid or provider unreachable."},
-            )
+            connection.send_result(msg["id"], _failed_check(provider, llm_provider, host))
     except Exception as exc:
         connection.send_result(
             msg["id"],

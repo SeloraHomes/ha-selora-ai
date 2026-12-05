@@ -148,6 +148,8 @@
     "panel_quota_dismiss": "閉じる",
     "panel_llm_switched_selora_cloud": "Selora Cloud に切り替えました。",
     "panel_llm_invalid_key": "API キーが無効か、プロバイダーに到達できません。",
+    "panel_llm_model_missing": "{host} にモデル {model} がありません。そちらでダウンロードしてから（Ollama の場合: ollama pull {model}）、もう一度保存してください。",
+    "panel_llm_unreachable": "{host} に接続できませんでした。サーバーが起動していて、Home Assistant からそのアドレスに接続できることを確認してください。",
     "panel_llm_settings_saved": "LLM 設定を保存しました。",
     "panel_advanced_settings_saved": "詳細設定を保存しました。",
     "panel_linking_failed": "連携に失敗しました。",

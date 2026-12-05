@@ -168,6 +168,8 @@
     "panel_quota_dismiss": "Sluiten",
     "panel_llm_switched_selora_cloud": "Overgeschakeld naar Selora Cloud.",
     "panel_llm_invalid_key": "Ongeldige API-sleutel of provider niet bereikbaar.",
+    "panel_llm_model_missing": "{host} heeft het model {model} niet. Download het daar (bij Ollama: ollama pull {model}) en sla daarna opnieuw op.",
+    "panel_llm_unreachable": "Kan {host} niet bereiken. Controleer of de server draait en of Home Assistant dat adres kan bereiken.",
     "panel_llm_settings_saved": "LLM-instellingen opgeslagen.",
     "panel_advanced_settings_saved": "Geavanceerde instellingen opgeslagen.",
     "panel_linking_failed": "Koppelen mislukt.",

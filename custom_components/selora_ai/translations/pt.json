@@ -148,6 +148,8 @@
     "panel_quota_dismiss": "Dispensar",
     "panel_llm_switched_selora_cloud": "Mudou para o Selora Cloud.",
     "panel_llm_invalid_key": "Chave de API inválida ou fornecedor inacessível.",
+    "panel_llm_model_missing": "{host} não tem o modelo {model}. Transfira-o nesse servidor (no Ollama: ollama pull {model}) e guarde novamente.",
+    "panel_llm_unreachable": "Não foi possível contactar {host}. Verifique se o servidor está em execução e se o Home Assistant consegue chegar a esse endereço.",
     "panel_llm_settings_saved": "Definições de LLM guardadas.",
     "panel_advanced_settings_saved": "Definições avançadas guardadas.",
     "panel_linking_failed": "A associação falhou.",

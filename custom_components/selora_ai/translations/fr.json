@@ -148,6 +148,8 @@
     "panel_quota_dismiss": "Ignorer",
     "panel_llm_switched_selora_cloud": "Basculé vers Selora Cloud.",
     "panel_llm_invalid_key": "Clé API invalide ou fournisseur injoignable.",
+    "panel_llm_model_missing": "{host} n'a pas le modèle {model}. Téléchargez-le sur ce serveur (pour Ollama : ollama pull {model}), puis enregistrez de nouveau.",
+    "panel_llm_unreachable": "Impossible de joindre {host}. Vérifiez que le serveur est démarré et que Home Assistant peut atteindre cette adresse.",
     "panel_llm_settings_saved": "Paramètres LLM enregistrés.",
     "panel_advanced_settings_saved": "Paramètres avancés enregistrés.",
     "panel_linking_failed": "Échec de la liaison.",
