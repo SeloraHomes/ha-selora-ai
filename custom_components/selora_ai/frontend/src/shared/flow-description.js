@@ -72,6 +72,8 @@ const PHRASES = {
     when_template_met: "When a template condition is met",
     when_event: (n) => `When ${n} happens`,
     when_event_generic: "When an event happens",
+    when_health_raised: "When a Selora AI health issue is raised",
+    when_health_cleared: "When a Selora AI health issue clears",
     when_device_triggered: (t) => `When a device ${t}`,
     when_named_device: (name, ty) => `When ${name} ${ty}`,
     cond_named_device: (name, ty) => `${name} ${ty}`,
@@ -122,8 +124,19 @@ const PHRASES = {
     notify_target: (tgt, q) => `Notify ${tgt}: "${q}"`,
     notify_via: (tgt) => `Notify via ${tgt}`,
     send_notification: "Send a notification",
+    notify_with: (l) => `Notify with ${l}`,
+    notify_target_with: (tgt, l) => `Notify ${tgt} with ${l}`,
+    notify_dynamic: "Send a notification with a computed message",
+    notify_target_dynamic: (tgt) => `Notify ${tgt} with a computed message`,
+    ref_event_field: (f) => `the event's ${f}`,
+    ref_new_state: "the new state",
+    ref_old_state: "the previous state",
+    ref_entity_name: "the entity's name",
+    ref_state_of: (e) => `the state of ${e}`,
     say_quoted: (q) => `Say: "${q}"`,
     say_quoted_on: (q, tgt) => `Say "${q}" on ${tgt}`,
+    say_with: (l) => `Say ${l}`,
+    say_with_on: (l, tgt) => `Say ${l} on ${tgt}`,
     tts_on: (tgt) => `Speak on ${tgt}`,
     tts: "Text-to-speech",
     action_turn_on: "Turn on",
@@ -212,6 +225,8 @@ const PHRASES = {
     when_template_met: "Quand une condition modèle est vraie",
     when_event: (n) => `Quand ${n} se produit`,
     when_event_generic: "Quand un événement se produit",
+    when_health_raised: "Quand un problème de santé Selora AI apparaît",
+    when_health_cleared: "Quand un problème de santé Selora AI est résolu",
     when_device_triggered: (t) => `Quand un appareil ${t}`,
     when_named_device: (name, ty) => `Quand ${name} ${ty}`,
     cond_named_device: (name, ty) => `${name} ${ty}`,
@@ -263,8 +278,19 @@ const PHRASES = {
     notify_target: (tgt, q) => `Notifier ${tgt} : « ${q} »`,
     notify_via: (tgt) => `Notifier via ${tgt}`,
     send_notification: "Envoyer une notification",
+    notify_with: (l) => `Notifier avec ${l}`,
+    notify_target_with: (tgt, l) => `Notifier ${tgt} avec ${l}`,
+    notify_dynamic: "Envoyer une notification au message calculé",
+    notify_target_dynamic: (tgt) => `Notifier ${tgt} avec un message calculé`,
+    ref_event_field: (f) => `le champ « ${f} » de l'événement`,
+    ref_new_state: "le nouvel état",
+    ref_old_state: "l'état précédent",
+    ref_entity_name: "le nom de l'entité",
+    ref_state_of: (e) => `l'état de ${e}`,
     say_quoted: (q) => `Dire : « ${q} »`,
     say_quoted_on: (q, tgt) => `Dire « ${q} » sur ${tgt}`,
+    say_with: (l) => `Dire ${l}`,
+    say_with_on: (l, tgt) => `Dire ${l} sur ${tgt}`,
     tts_on: (tgt) => `Parler sur ${tgt}`,
     tts: "Synthèse vocale",
     action_turn_on: "Allumer",
@@ -352,6 +378,8 @@ const PHRASES = {
     when_template_met: "Wenn eine Template-Bedingung erfüllt ist",
     when_event: (n) => `Wenn ${n} eintritt`,
     when_event_generic: "Wenn ein Ereignis eintritt",
+    when_health_raised: "Wenn ein Selora AI-Gesundheitsproblem auftritt",
+    when_health_cleared: "Wenn ein Selora AI-Gesundheitsproblem behoben ist",
     when_device_triggered: (t) => `Wenn ein Gerät ${t}`,
     when_named_device: (name, ty) => `Wenn ${name} ${ty}`,
     cond_named_device: (name, ty) => `${name} ${ty}`,
@@ -402,8 +430,20 @@ const PHRASES = {
     notify_target: (tgt, q) => `${tgt} benachrichtigen: „${q}“`,
     notify_via: (tgt) => `Benachrichtigen über ${tgt}`,
     send_notification: "Eine Benachrichtigung senden",
+    notify_with: (l) => `Benachrichtigen mit ${l}`,
+    notify_target_with: (tgt, l) => `${tgt} benachrichtigen mit ${l}`,
+    notify_dynamic: "Eine Benachrichtigung mit berechnetem Text senden",
+    notify_target_dynamic: (tgt) =>
+      `${tgt} mit berechnetem Text benachrichtigen`,
+    ref_event_field: (f) => `dem Feld „${f}“ des Ereignisses`,
+    ref_new_state: "dem neuen Zustand",
+    ref_old_state: "dem vorherigen Zustand",
+    ref_entity_name: "dem Namen der Entität",
+    ref_state_of: (e) => `dem Zustand von ${e}`,
     say_quoted: (q) => `Sagen: „${q}“`,
     say_quoted_on: (q, tgt) => `„${q}“ auf ${tgt} sagen`,
+    say_with: (l) => `Ansage mit ${l}`,
+    say_with_on: (l, tgt) => `Ansage mit ${l} auf ${tgt}`,
     tts_on: (tgt) => `Auf ${tgt} sprechen`,
     tts: "Sprachausgabe",
     action_turn_on: "Einschalten",
@@ -492,6 +532,8 @@ const PHRASES = {
     when_template_met: "Cuando se cumpla una condición de plantilla",
     when_event: (n) => `Cuando ocurra ${n}`,
     when_event_generic: "Cuando ocurra un evento",
+    when_health_raised: "Cuando se detecte un problema de salud de Selora AI",
+    when_health_cleared: "Cuando se resuelva un problema de salud de Selora AI",
     when_device_triggered: (t) => `Cuando un dispositivo ${t}`,
     when_named_device: (name, ty) => `Cuando ${name} ${ty}`,
     cond_named_device: (name, ty) => `${name} ${ty}`,
@@ -543,8 +585,20 @@ const PHRASES = {
     notify_target: (tgt, q) => `Notificar a ${tgt}: «${q}»`,
     notify_via: (tgt) => `Notificar vía ${tgt}`,
     send_notification: "Enviar una notificación",
+    notify_with: (l) => `Notificar con ${l}`,
+    notify_target_with: (tgt, l) => `Notificar a ${tgt} con ${l}`,
+    notify_dynamic: "Enviar una notificación con un mensaje calculado",
+    notify_target_dynamic: (tgt) =>
+      `Notificar a ${tgt} con un mensaje calculado`,
+    ref_event_field: (f) => `el campo «${f}» del evento`,
+    ref_new_state: "el nuevo estado",
+    ref_old_state: "el estado anterior",
+    ref_entity_name: "el nombre de la entidad",
+    ref_state_of: (e) => `el estado de ${e}`,
     say_quoted: (q) => `Decir: «${q}»`,
     say_quoted_on: (q, tgt) => `Decir «${q}» en ${tgt}`,
+    say_with: (l) => `Decir ${l}`,
+    say_with_on: (l, tgt) => `Decir ${l} en ${tgt}`,
     tts_on: (tgt) => `Hablar en ${tgt}`,
     tts: "Síntesis de voz",
     action_turn_on: "Encender",
@@ -632,6 +686,10 @@ const PHRASES = {
     when_template_met: "Quando una condizione del modello è soddisfatta",
     when_event: (n) => `Quando ${n} si verifica`,
     when_event_generic: "Quando si verifica un evento",
+    when_health_raised:
+      "Quando viene rilevato un problema di salute di Selora AI",
+    when_health_cleared:
+      "Quando un problema di salute di Selora AI viene risolto",
     when_device_triggered: (t) => `Quando un dispositivo ${t}`,
     when_named_device: (name, ty) => `Quando ${name} ${ty}`,
     cond_named_device: (name, ty) => `${name} ${ty}`,
@@ -683,8 +741,20 @@ const PHRASES = {
     notify_target: (tgt, q) => `Notifica a ${tgt}: «${q}»`,
     notify_via: (tgt) => `Notifica tramite ${tgt}`,
     send_notification: "Invia una notifica",
+    notify_with: (l) => `Notifica con ${l}`,
+    notify_target_with: (tgt, l) => `Notifica a ${tgt} con ${l}`,
+    notify_dynamic: "Invia una notifica con un messaggio calcolato",
+    notify_target_dynamic: (tgt) =>
+      `Notifica a ${tgt} con un messaggio calcolato`,
+    ref_event_field: (f) => `il campo «${f}» dell'evento`,
+    ref_new_state: "il nuovo stato",
+    ref_old_state: "lo stato precedente",
+    ref_entity_name: "il nome dell'entità",
+    ref_state_of: (e) => `lo stato di ${e}`,
     say_quoted: (q) => `Dire: «${q}»`,
     say_quoted_on: (q, tgt) => `Dire «${q}» su ${tgt}`,
+    say_with: (l) => `Dire ${l}`,
+    say_with_on: (l, tgt) => `Dire ${l} su ${tgt}`,
     tts_on: (tgt) => `Parla su ${tgt}`,
     tts: "Sintesi vocale",
     action_turn_on: "Accendi",
@@ -775,6 +845,9 @@ const PHRASES = {
     when_template_met: "Wanneer aan een sjabloonvoorwaarde wordt voldaan",
     when_event: (n) => `Wanneer ${n} gebeurt`,
     when_event_generic: "Wanneer een gebeurtenis plaatsvindt",
+    when_health_raised: "Wanneer een Selora AI-gezondheidsprobleem optreedt",
+    when_health_cleared:
+      "Wanneer een Selora AI-gezondheidsprobleem is opgelost",
     when_device_triggered: (t) => `Wanneer een apparaat ${t}`,
     when_named_device: (name, ty) => `Wanneer ${name} ${ty}`,
     cond_named_device: (name, ty) => `${name} ${ty}`,
@@ -825,8 +898,19 @@ const PHRASES = {
     notify_target: (tgt, q) => `${tgt} melden: „${q}”`,
     notify_via: (tgt) => `Melden via ${tgt}`,
     send_notification: "Een melding sturen",
+    notify_with: (l) => `Melden met ${l}`,
+    notify_target_with: (tgt, l) => `${tgt} melden met ${l}`,
+    notify_dynamic: "Een melding sturen met een berekend bericht",
+    notify_target_dynamic: (tgt) => `${tgt} melden met een berekend bericht`,
+    ref_event_field: (f) => `het veld „${f}” van de gebeurtenis`,
+    ref_new_state: "de nieuwe status",
+    ref_old_state: "de vorige status",
+    ref_entity_name: "de naam van de entiteit",
+    ref_state_of: (e) => `de status van ${e}`,
     say_quoted: (q) => `Zeggen: „${q}”`,
     say_quoted_on: (q, tgt) => `„${q}” zeggen op ${tgt}`,
+    say_with: (l) => `Zeggen: ${l}`,
+    say_with_on: (l, tgt) => `Zeggen op ${tgt}: ${l}`,
     tts_on: (tgt) => `Spreken op ${tgt}`,
     tts: "Tekst-naar-spraak",
     action_turn_on: "Aanzetten",
@@ -915,6 +999,8 @@ const PHRASES = {
     when_template_met: "Amikor egy sablonfeltétel teljesül",
     when_event: (n) => `Amikor ${n} történik`,
     when_event_generic: "Amikor egy esemény történik",
+    when_health_raised: "Amikor Selora AI állapotprobléma jelentkezik",
+    when_health_cleared: "Amikor egy Selora AI állapotprobléma megszűnik",
     when_device_triggered: (t) => `Amikor egy eszköz ${t}`,
     when_named_device: (name, ty) => `Amikor ${name} ${ty}`,
     cond_named_device: (name, ty) => `${name} ${ty}`,
@@ -966,8 +1052,19 @@ const PHRASES = {
     notify_target: (tgt, q) => `${tgt} értesítése: „${q}”`,
     notify_via: (tgt) => `Értesítés ${tgt} útján`,
     send_notification: "Értesítés küldése",
+    notify_with: (l) => `Értesítés: ${l}`,
+    notify_target_with: (tgt, l) => `${tgt} értesítése: ${l}`,
+    notify_dynamic: "Értesítés küldése számított üzenettel",
+    notify_target_dynamic: (tgt) => `${tgt} értesítése számított üzenettel`,
+    ref_event_field: (f) => `az esemény „${f}” mezője`,
+    ref_new_state: "az új állapot",
+    ref_old_state: "az előző állapot",
+    ref_entity_name: "az entitás neve",
+    ref_state_of: (e) => `${e} állapota`,
     say_quoted: (q) => `Mondás: „${q}”`,
     say_quoted_on: (q, tgt) => `„${q}” bemondása itt: ${tgt}`,
+    say_with: (l) => `Bemondás: ${l}`,
+    say_with_on: (l, tgt) => `Bemondás itt: ${tgt}: ${l}`,
     tts_on: (tgt) => `Felolvasás itt: ${tgt}`,
     tts: "Szövegfelolvasás",
     action_turn_on: "Bekapcsolás",
@@ -1089,6 +1186,108 @@ function _mobileAppDevice(hass, svcName) {
       return { deviceId: id, name: dev.name_by_user || dev.name };
   }
   return null;
+}
+
+// Filters that only reshape a value, so `{{ trigger.event.data.title | trim }}`
+// still names the title.
+const _COSMETIC_FILTER =
+  /^\s*(?:trim|title|upper|lower|capitalize|string|default\([^()]*\))\s*$/;
+
+function _templateRefExpr(expr) {
+  const [head, ...filters] = String(expr).split("|");
+  if (!filters.every((f) => _COSMETIC_FILTER.test(f))) return null;
+  return head.trim();
+}
+
+// What one template expression reads, in words: the trigger fields a
+// notification quotes, and `states('…')`. Anything else is not guessed at.
+function _templateRefLabel(hass, expr, t) {
+  const e = _templateRefExpr(expr);
+  if (!e) return null;
+  let m = e.match(/^trigger\.event\.data(?:\.(\w+)|\[['"](\w+)['"]\])$/);
+  if (m) return t("ref_event_field", humanizeToken(m[1] || m[2]).toLowerCase());
+  if (e === "trigger.to_state.state") return t("ref_new_state");
+  if (e === "trigger.from_state.state") return t("ref_old_state");
+  if (
+    /^trigger\.(?:to_state|from_state)\.(?:name|attributes\.friendly_name)$/.test(
+      e,
+    )
+  )
+    return t("ref_entity_name");
+  m = e.match(/^states\(\s*['"]([\w.]+)['"]\s*\)$/);
+  if (m) return t("ref_state_of", fmtEntity(hass, m[1]));
+  return null;
+}
+
+// The short stand-in for a template inside literal text: "Door [name] opened".
+function _templatePlaceholder(hass, expr) {
+  const e = _templateRefExpr(expr);
+  const m = e && e.match(/^states\(\s*['"]([\w.]+)['"]\s*\)$/);
+  if (m) return `[${fmtEntity(hass, m[1])}]`;
+  if (e && /^[\w.]+$/.test(e))
+    return `[${humanizeToken(e.split(".").pop()).toLowerCase()}]`;
+  return "…";
+}
+
+// Our own bus events (const.py EVENT_HEALTH_ISSUE_*), named as the homeowner
+// knows them instead of "When selora ai health issue raised happens".
+const _KNOWN_EVENT_KEYS = new Map([
+  ["selora_ai_health_issue_raised", "when_health_raised"],
+  ["selora_ai_health_issue_cleared", "when_health_cleared"],
+]);
+
+const _TEMPLATE_RE = /\{\{-?([\s\S]*?)-?\}\}/g;
+
+// How a text field that may hold Jinja reads in a flow chip. Quoting the raw
+// `{{ trigger.event.data.title }}` showed the template, not what it sends:
+//   {kind: "text", text}  plain text, or literal text with each template as a
+//                         short placeholder;
+//   {kind: "ref", label}  the whole text is one template we can name;
+//   {kind: "dynamic"}     the whole text is computed in a way we can't name.
+function _describeTextField(hass, value, t) {
+  if (value == null || value === "") return null;
+  const s = String(value);
+  if (!/\{\{|\{%/.test(s)) return { kind: "text", text: s };
+  if (s.includes("{%")) return { kind: "dynamic" };
+  const literal = s.replace(_TEMPLATE_RE, "").trim();
+  if (!literal) {
+    const parts = [...s.matchAll(_TEMPLATE_RE)];
+    const label =
+      parts.length === 1 ? _templateRefLabel(hass, parts[0][1], t) : null;
+    return label ? { kind: "ref", label } : { kind: "dynamic" };
+  }
+  const text = s
+    .replace(_TEMPLATE_RE, (_, inner) => _templatePlaceholder(hass, inner))
+    .replace(/\s+/g, " ")
+    .trim();
+  return { kind: "text", text };
+}
+
+function _truncate(text, max) {
+  return max && text.length > max ? text.slice(0, max - 3) + "…" : text;
+}
+
+// A notification's chip: the title if it says something, else the message.
+function _notifyLabel(hass, t, target, data, msgMax) {
+  const fields = [
+    _describeTextField(hass, data?.title, t),
+    _describeTextField(hass, data?.message, t),
+  ];
+  const idx = fields.findIndex((f) => f && f.kind !== "dynamic");
+  if (idx >= 0) {
+    const f = fields[idx];
+    if (f.kind === "ref")
+      return target
+        ? t("notify_target_with", target, f.label)
+        : t("notify_with", f.label);
+    const quoted = idx === 1 ? _truncate(f.text, msgMax) : f.text;
+    return target
+      ? t("notify_target", target, quoted)
+      : t("notify_quoted", quoted);
+  }
+  if (fields.some(Boolean))
+    return target ? t("notify_target_dynamic", target) : t("notify_dynamic");
+  return target ? t("notify_via", target) : t("send_notification");
 }
 
 // Who a notify action reaches, or null when the service names no one in
@@ -1650,10 +1849,10 @@ export function describeFlowItem(hass, item, ctx) {
         .map(([k, v]) => [k, _literalDataValue(v)])
         .filter(([, v]) => v != null)
         .map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`);
-      const label = t(
-        "when_event",
-        humanizeToken(item.event_type).toLowerCase(),
-      );
+      const known = _KNOWN_EVENT_KEYS.get(item.event_type);
+      const label = known
+        ? t(known)
+        : t("when_event", humanizeToken(item.event_type).toLowerCase());
       return filters.length ? `${label} (${filters.join(", ")})` : label;
     }
     return t("when_event_generic");
@@ -1833,37 +2032,26 @@ export function describeFlowItem(hass, item, ctx) {
       svcStr === "notify.persistent_notification" ||
       domain === "persistent_notification"
     ) {
-      const title = item.data?.title;
-      const msg = item.data?.message;
-      if (title) return t("notify_quoted", title);
-      if (msg) {
-        const short = msg.length > 60 ? msg.slice(0, 57) + "…" : msg;
-        return t("notify_quoted", short);
-      }
-      return t("send_notification");
+      return _notifyLabel(hass, t, null, item.data, 60);
     }
     if (domain === "notify") {
       const target = _notifyTargetName(hass, item, svcName, lang);
-      const msg = item.data?.message;
-      const title = item.data?.title;
-      const quoted =
-        title || (msg && msg.length > 50 ? msg.slice(0, 47) + "…" : msg);
-      if (!target) {
-        return quoted ? t("notify_quoted", quoted) : t("send_notification");
-      }
-      if (quoted) return t("notify_target", target, quoted);
-      return t("notify_via", target);
+      return _notifyLabel(hass, t, target, item.data, 50);
     }
     if (domain === "tts") {
       const players = _ttsMediaPlayers(item);
       const where = players.length ? fmtEntities(hass, players, lang) : "";
-      const msg = item.data?.message;
-      if (msg) {
-        const short = msg.length > 50 ? msg.slice(0, 47) + "…" : msg;
+      const said = _describeTextField(hass, item.data?.message, t);
+      if (said?.kind === "text") {
+        const short = _truncate(said.text, 50);
         return where
           ? t("say_quoted_on", short, where)
           : t("say_quoted", short);
       }
+      if (said?.kind === "ref")
+        return where
+          ? t("say_with_on", said.label, where)
+          : t("say_with", said.label);
       return where ? t("tts_on", where) : t("tts");
     }
 
