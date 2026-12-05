@@ -157,6 +157,16 @@ function _renderProviderPicker(host) {
   `;
 }
 
+// Enter in one of the card's text fields saves, as the Save button does.
+// Not while an IME is composing (Enter picks the candidate there), and not
+// when the card shows no Save button.
+export function saveLlmOnEnter(host, e, canSave) {
+  if (e.key !== "Enter" || e.isComposing || !canSave) return;
+  if (e.target?.tagName !== "INPUT" || host._savingLlmConfig) return;
+  e.preventDefault();
+  host._saveLlmConfig();
+}
+
 export function renderSettings(host) {
   if (!host._config) {
     return html`
@@ -204,7 +214,15 @@ export function renderSettings(host) {
             style="--mdc-icon-size:16px;flex-shrink:0;opacity:0.4;"
           ></ha-icon>
         </a>
-        <div class="section-card settings-section">
+        <div
+          class="section-card settings-section"
+          @keydown=${(e) =>
+            saveLlmOnEnter(
+              host,
+              e,
+              !(isSeloraCloud && !host._config.aigateway_linked),
+            )}
+        >
           <div class="section-card-header section-card-header--with-action">
             <h3>${host._t("settings_llm_provider_heading", "LLM Provider")}</h3>
             ${_renderUsageHeaderLink(host)}
