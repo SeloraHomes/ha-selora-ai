@@ -19,7 +19,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from custom_components.selora_ai.const import CHAT_ATTACHMENT_MAX_COUNT
+from custom_components.selora_ai.const import CHAT_ATTACHMENT_MAX_COUNT, MAX_TOOL_RESULT_CHARS
 from custom_components.selora_ai.llm_client import LLMClient
 from custom_components.selora_ai.llm_client.context_budget import (
     ASSUMED_CONTEXT_WINDOW,
@@ -35,6 +35,7 @@ from custom_components.selora_ai.llm_client.context_budget import (
     estimate_tokens,
     fit_lines_to_tokens,
     response_headroom,
+    tokens_for_chars,
     trim_entities_to_budget,
 )
 from custom_components.selora_ai.llm_client.intent import _CLOUD_MAX_ENTITIES
@@ -291,13 +292,14 @@ def test_history_budget_reserves_tool_schemas(
     Reserving in one place and not the other only moves the overflow:
     whatever the entity block declines to spend, history takes. A
     tool-bearing request also declares the larger completion allowance,
-    so the ceiling drops by the schemas AND by the extra headroom.
+    so the ceiling drops by the schemas AND by the extra headroom, and keeps
+    room for the first round of tool results.
     """
     client = _ollama_client(hass)
     monkeypatch.setattr(type(client._provider), "context_window", 40_960, raising=False)
     assert client._history_token_budget() == 40_960 - RESPONSE_HEADROOM_TOKENS
     assert client._history_token_budget(tool_tokens=4_000) == (
-        40_960 - TOOL_RESPONSE_HEADROOM_TOKENS - 4_000
+        40_960 - TOOL_RESPONSE_HEADROOM_TOKENS - 4_000 - tokens_for_chars(MAX_TOOL_RESULT_CHARS)
     )
 
 

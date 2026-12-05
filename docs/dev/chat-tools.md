@@ -140,6 +140,29 @@ non-streaming by `strip_leaked_tool_markup` and mid-stream by `MarkupLeakGuard`
   `_LEAK_RETRY_DIRECTIVE`, and `continue` — bounded by `_MAX_LEAK_RETRIES` (2)
   independently of the round budget.
 
+## Every tool round fits the window
+
+The opening request is sized by `context_budget`; the rounds after it grow by
+one tool result each (up to `MAX_TOOL_RESULT_CHARS`, ~4.5K tokens) for up to
+`MAX_TOOL_CALL_ROUNDS`. On a large home a few inventory reads take a 32K Ollama
+window past its end, and the backend refuses the whole turn.
+
+- **The opening request keeps room for one result** (`_TOOL_RESULT_RESERVE_TOKENS`,
+  in both `_reserved_tokens` and `_history_token_budget`). Without it the entity
+  block and history fill a bounded window and the first round already overflows.
+- **Each later round goes through `_fit_tool_round`** (`llm_client/request_fit.py`)
+  when `_tool_loop_budget` knows the window: earlier conversation first, then
+  results of rounds already answered, then the newest results shortened by
+  `trim_result_to_chars` (which tells the model the list is incomplete). A call
+  keeps a placeholder result: backends refuse an unpaired call. If it still
+  overflows, the round becomes the final one and drops the schemas.
+- **An unknown window is learned from the refusal, once per turn.** A window set
+  in the Ollama app or `OLLAMA_CONTEXT_LENGTH` is invisible to `/api/show`;
+  llama.cpp's refusal states it (`context_size_from_error`), the provider keeps
+  it (`note_served_context_window`), and the round is retried fitted to it.
+  Guessing a size instead would either cut every big-window user to 8K or
+  overflow a small one.
+
 ## Deterministic shortcuts are for the low-context model
 
 `_pre_provider_short_circuit` answers some turns before the provider is

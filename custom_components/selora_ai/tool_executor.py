@@ -1525,6 +1525,17 @@ def _truncate_result(result: dict[str, Any]) -> dict[str, Any]:
     return trimmed
 
 
+def trim_result_to_chars(result: dict[str, Any], limit: int) -> dict[str, Any]:
+    """Drop list items from ``result`` until it serializes within ``limit`` chars.
+
+    The same semantic trim ``_truncate_result`` applies at
+    ``MAX_TOOL_RESULT_CHARS``, for a caller with a smaller limit of its own.
+    A result with no list left to shorten comes back over the limit; the
+    caller has to check. Nested lists are shortened in place.
+    """
+    return _semantic_trim(result, limit)
+
+
 def _semantic_trim(data: dict[str, Any], limit: int) -> dict[str, Any]:
     """Recursively trim list values in a dict until serialized size fits."""
     result = dict(data)

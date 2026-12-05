@@ -509,6 +509,16 @@ class LLMProvider(ABC):
         """
         return None
 
+    def note_served_context_window(self, tokens: int) -> bool:
+        """Record a window the backend stated when it refused a request.
+
+        Returns whether this provider took the number, i.e. whether a retry
+        can now be sized to it. The default takes nothing: only a provider
+        whose ``context_window`` can be unknown while its backend says the
+        real number in an error has a use for it.
+        """
+        return False
+
     async def async_refresh_capabilities(self) -> None:  # noqa: B027 — deliberate no-op hook
         """Refresh every dynamically discovered capability.
 

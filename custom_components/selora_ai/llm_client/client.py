@@ -13,11 +13,12 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 import contextlib
+import copy
 import dataclasses
 import json
 import logging
 import re
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
 import uuid
 
 from homeassistant.util import dt as dt_util
@@ -42,6 +43,7 @@ from ..const import (
     LLM_PROVIDER_SELORA_CLOUD,
     LLM_PROVIDER_SELORA_LOCAL,
     MAX_TOOL_CALL_ROUNDS,
+    MAX_TOOL_RESULT_CHARS,
     STREAM_KEEPALIVE,
     STREAM_RESET,
     STREAM_TOOL_CANCEL_GRACE_S,
@@ -78,11 +80,13 @@ from .command_policy import (
 from .context_budget import (
     ASSUMED_CONTEXT_WINDOW,
     BOUNDED_LOCAL_MIN_ENTITY_LINES,
+    TOOL_RESPONSE_HEADROOM_TOKENS,
     attachment_tokens,
     entity_budget,
     estimate_tokens,
     fit_lines_to_tokens,
     response_headroom,
+    tokens_for_chars,
     trim_entities_to_budget,
 )
 from .intent import (
@@ -121,6 +125,7 @@ from .prompts import (
     build_minimal_chat_messages,
     build_suggestions_system_prompt,
 )
+from .request_fit import context_size_from_error, fit_request
 from .sanitize import _format_entity_line, _format_untrusted_text, _sanitize_untrusted_text
 from .schedule_context import async_attach_schedule_data
 from .state_filter import ground_truth_block
@@ -620,6 +625,33 @@ _HISTORY_CONDENSATION_TOKENS = estimate_tokens(_HISTORY_CONDENSATION_NOTICE.form
 
 # Conservative token limits per provider (input only).  We leave room
 # for the response (max_tokens = 1024) and for tool definitions.
+# Room the opening request of a tool turn leaves for the first round of
+# results: one result at its largest. A bounded window filled to the brim by
+# the entity block and history overflows on the first tool round otherwise;
+# later rounds are fitted by ``request_fit``.
+_TOOL_RESULT_RESERVE_TOKENS = tokens_for_chars(MAX_TOOL_RESULT_CHARS)
+
+
+def _current_turn_index(messages: list[dict[str, Any]]) -> int:
+    """Index of the current turn's user message: everything before it is history."""
+    for index in range(len(messages) - 1, -1, -1):
+        if messages[index].get("role") == "user":
+            return index
+    return 0
+
+
+class _FittedRound(NamedTuple):
+    """One tool-loop round, fitted to the window (``LLMClient._fit_tool_round``)."""
+
+    system: str
+    tools: list[dict[str, Any]] | None
+    final: bool
+    # Index of the current turn's user message, after any history it dropped.
+    history_end: int
+    # Where the newest round's tool calls begin, after any history it dropped.
+    latest_from: int
+
+
 _PROVIDER_TOKEN_BUDGETS: dict[str, int] = {
     LLM_PROVIDER_ANTHROPIC: 180_000,  # Sonnet 4.6: 200K ctx
     LLM_PROVIDER_GEMINI: 90_000,  # Gemini 2.5 Flash: ~1M ctx but keep modest
@@ -760,6 +792,7 @@ class LLMClient:
             window
             - response_headroom(tool_tokens=tool_tokens)
             - tool_tokens
+            - (_TOOL_RESULT_RESERVE_TOKENS if tool_tokens > 0 else 0)
             - max(0, attachment_tokens),
         )
 
@@ -2008,6 +2041,89 @@ class LLMClient:
             and (frigate or t.name not in FRIGATE_TOOL_NAMES)
         ]
 
+    def _tool_loop_budget(self) -> int | None:
+        """Prompt tokens one tool-loop request may carry, or ``None``.
+
+        ``None`` is "not bounded here": a cloud provider, the low-context
+        local model (whose loop is sized elsewhere), or a local backend whose
+        window is still unknown — that one is learned from its first refusal
+        (``_learn_context_window``) rather than guessed. Every round declares
+        ``max_tokens=4096`` (``base.raw_request`` / ``raw_request_stream``)
+        and the backend counts the declared completion, so that much is held
+        back whatever the round is going to say.
+        """
+        provider = self._provider
+        if provider.is_low_context or not getattr(provider, "is_local", False):
+            return None
+        window = getattr(provider, "context_window", None)
+        if window is None:
+            return None
+        return max(1, window - TOOL_RESPONSE_HEADROOM_TOKENS)
+
+    def _fit_tool_round(
+        self,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        *,
+        final: bool,
+        history_end: int,
+        latest_from: int,
+    ) -> _FittedRound:
+        """The system prompt and tools for this round, with ``messages`` fitted to the window.
+
+        A final round withholds the tools (see the loops). A round that still
+        overflows once ``fit_request`` has given back everything it may is
+        made final: the schemas are the last thing left to drop, and answering
+        from what the turn already holds beats a request the backend refuses.
+        """
+        round_tools = None if final else tools
+        round_system = system + _FINAL_ROUND_DIRECTIVE if final else system
+        budget = self._tool_loop_budget()
+        if budget is None:
+            return _FittedRound(round_system, round_tools, final, history_end, latest_from)
+        if not final:
+            # Tried on a copy: if the round cannot fit with its tools, the
+            # schemas go instead, and results trimmed for a fit that never
+            # came would be lost for nothing.
+            trial = copy.deepcopy(messages)
+            fit = fit_request(
+                trial,
+                system=round_system,
+                tools=round_tools,
+                budget=budget,
+                history_end=history_end,
+                latest_from=latest_from,
+            )
+            if fit.fits:
+                messages[:] = trial
+                return _FittedRound(
+                    round_system,
+                    round_tools,
+                    final,
+                    history_end - fit.dropped_messages,
+                    latest_from - fit.dropped_messages,
+                )
+            final = True
+            round_tools = None
+            round_system = system + _FINAL_ROUND_DIRECTIVE
+        fit = fit_request(
+            messages,
+            system=round_system,
+            tools=None,
+            budget=budget,
+            history_end=history_end,
+            latest_from=latest_from,
+        )
+        history_end -= fit.dropped_messages
+        latest_from -= fit.dropped_messages
+        return _FittedRound(round_system, round_tools, final, history_end, latest_from)
+
+    def _learn_context_window(self, exc: BaseException) -> bool:
+        """Whether ``exc`` was a context overflow the provider now has a size for."""
+        size = context_size_from_error(str(exc))
+        return size is not None and self._provider.note_served_context_window(size)
+
     async def _send_request_with_tools(
         self,
         system: str,
@@ -2028,8 +2144,12 @@ class LLMClient:
         # would push the retry onto the forced-final round — which withholds
         # tools, leaving the model told to re-issue a call it has no way to make.
         round_budget = MAX_TOOL_CALL_ROUNDS
+        # Once per turn: a refusal that states the window buys one retry.
+        overflow_retried = False
+        history_end = _current_turn_index(messages)
+        latest_from = len(messages)
 
-        for _round in range(MAX_TOOL_CALL_ROUNDS + _MAX_LEAK_RETRIES):
+        for _round in range(MAX_TOOL_CALL_ROUNDS + _MAX_LEAK_RETRIES + 1):
             if _round >= round_budget:
                 break
             # On the last permitted round, withhold tools so the model commits
@@ -2037,13 +2157,28 @@ class LLMClient:
             # round on another read and dead-ending below. Every provider omits
             # an empty/None tools list (``if tools:`` guard), so this forces a
             # text turn — which is exactly where automation YAML is parsed from.
-            is_final_round = _round == round_budget - 1
-            round_tools = None if is_final_round else tools
-            round_system = system + _FINAL_ROUND_DIRECTIVE if is_final_round else system
+            fitted = self._fit_tool_round(
+                system,
+                messages,
+                tools,
+                final=_round == round_budget - 1,
+                history_end=history_end,
+                latest_from=latest_from,
+            )
+            is_final_round = fitted.final
+            round_tools = fitted.tools
+            round_system = fitted.system
+            history_end = fitted.history_end
+            latest_from = fitted.latest_from
+            # Results appended from here on are the newest; the ones before
+            # it count as read only once the backend has taken this request
+            # (a refused one is retried with them still the newest).
+            round_start = len(messages)
             try:
                 response_data = await self._provider.raw_request(
                     round_system, messages, tools=round_tools
                 )
+                latest_from = round_start
 
                 requested_tools = self._provider.extract_tool_calls(response_data)
 
@@ -2133,6 +2268,12 @@ class LLMClient:
                     else:
                         non_write_tool_seen = True
             except ConnectionError as exc:
+                if not overflow_retried and self._learn_context_window(exc):
+                    # Refused before anything ran; the next round is the same
+                    # one again, fitted to the window the backend just stated.
+                    overflow_retried = True
+                    round_budget += 1
+                    continue
                 return None, str(exc), tool_calls_log
             except Exception as exc:
                 # A malformed provider response (missing tool-call keys, a
@@ -2243,6 +2384,10 @@ class LLMClient:
         # Once: the condensing round is itself capped by CHAT_CONDENSE_MAX_TOKENS,
         # and a second rewrite would only repeat the first.
         condensing = False
+        # Once per turn: a refusal that states the window buys one retry.
+        overflow_retried = False
+        history_end = _current_turn_index(messages)
+        latest_from = len(messages)
         if opening_search is not None:
             call: dict[str, Any] = {
                 "id": f"call_{uuid.uuid4().hex[:24]}",
@@ -2279,15 +2424,29 @@ class LLMClient:
                 "input": call["arguments"],
             }
             self._provider.append_streaming_tool_results(messages, [block], [call], [task.result()])
-        for _round in range(MAX_TOOL_CALL_ROUNDS + _MAX_LEAK_RETRIES + 1):
+        for _round in range(MAX_TOOL_CALL_ROUNDS + _MAX_LEAK_RETRIES + 2):
             if _round >= round_budget:
                 break
             # Final round withholds tools so the model streams a committed
             # answer (the terminal automation block) instead of requesting
             # another tool and exhausting into the dead-end message below.
-            is_final_round = _round == round_budget - 1
-            round_tools = None if is_final_round else tools
-            round_system = system + _FINAL_ROUND_DIRECTIVE if is_final_round else system
+            fitted = self._fit_tool_round(
+                system,
+                messages,
+                tools,
+                final=_round == round_budget - 1,
+                history_end=history_end,
+                latest_from=latest_from,
+            )
+            is_final_round = fitted.final
+            round_tools = fitted.tools
+            round_system = fitted.system
+            history_end = fitted.history_end
+            latest_from = fitted.latest_from
+            # Results appended from here on are the newest; the ones before
+            # it count as read only once the backend has taken this request
+            # (a refused one is retried with them still the newest).
+            round_start = len(messages)
             round_kwargs: dict[str, Any] = (
                 {"max_tokens": CHAT_CONDENSE_MAX_TOKENS} if condensing else {}
             )
@@ -2339,7 +2498,17 @@ class LLMClient:
                     streamed_text_parts.append(tail)
                     yield tail
 
-            except ConnectionError:
+            except ConnectionError as exc:
+                if (
+                    not overflow_retried
+                    and len(streamed_text_parts) == text_len_before
+                    and self._learn_context_window(exc)
+                ):
+                    # Refused before a token streamed; the next round is the
+                    # same one again, fitted to the window the backend stated.
+                    overflow_retried = True
+                    round_budget += 1
+                    continue
                 # Transient transport / provider errors propagate so the WS
                 # handler can surface them as a `{type: "error"}` event and
                 # skip persisting a fake assistant turn. Logged at the
@@ -2351,6 +2520,8 @@ class LLMClient:
                 # decide presentation. Wrap in ConnectionError so callers
                 # only need to catch one error class for transport issues.
                 raise ConnectionError("LLM stream failed unexpectedly") from exc
+
+            latest_from = round_start
 
             # A round the backend ended at its output cap is incomplete
             # whatever it looks like: the stream closes cleanly, so nothing
@@ -2673,12 +2844,14 @@ class LLMClient:
         ``tool_tokens`` and ``attachment_tokens`` are the two components
         that no string measurement can reach — schemas and base64 images
         travel beside the messages. Both have to be declared by the caller
-        or the budget under-counts the payload by their whole size.
+        or the budget under-counts the payload by their whole size. A request
+        with tools also keeps room for the first round of tool results.
         """
         return (
             estimate_tokens(system_prompt)
             + estimate_tokens(other_context)
             + tool_tokens
+            + (_TOOL_RESULT_RESERVE_TOKENS if tool_tokens > 0 else 0)
             + attachment_tokens
             + response_headroom(tool_tokens=tool_tokens)
         )
