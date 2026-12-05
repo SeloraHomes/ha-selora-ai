@@ -796,6 +796,64 @@ describe("Actions", () => {
     expect(result).toBe('Notify: "Front door unlocked"');
   });
 
+  it("names the field a templated notification sends instead of quoting Jinja", () => {
+    const result = describeFlowItem(mockHass, {
+      action: "notify.notify",
+      data: {
+        title: "{{ trigger.event.data.title }}",
+        message:
+          "{{ trigger.event.data.detail if trigger.id == 'raised' else 'clear_notification' }}",
+      },
+    });
+    expect(result).toBe("Notify with the event's title");
+  });
+
+  it("shows templates inside literal text as placeholders", () => {
+    const result = describeFlowItem(mockHass, {
+      action: "notify.notify",
+      data: { message: "{{ trigger.to_state.name | trim }} was left open" },
+    });
+    expect(result).toBe('Notify: "[name] was left open"');
+  });
+
+  it("falls back to a computed-message label for unnameable templates", () => {
+    const result = describeFlowItem(mockHass, {
+      action: "notify.notify",
+      data: {
+        message:
+          "{{ 'on' if is_state('sun.sun', 'above_horizon') else 'off' }}",
+      },
+    });
+    expect(result).toBe("Send a notification with a computed message");
+  });
+
+  it("names what a templated speech message says", () => {
+    const result = describeFlowItem(mockHass, {
+      action: "tts.speak",
+      target: { entity_id: "tts.cloud" },
+      data: {
+        media_player_entity_id: "media_player.kitchen",
+        message: "{{ states('sensor.outdoor_temperature') }}",
+      },
+    });
+    expect(result).toBe("Say the state of Outdoor Temperature on Kitchen");
+  });
+
+  it("names Selora health events in their trigger", () => {
+    expect(
+      describeFlowItem(mockHass, {
+        trigger: "event",
+        event_type: "selora_ai_health_issue_raised",
+      }),
+    ).toBe("When a Selora AI health issue is raised");
+    expect(
+      describeFlowItem(
+        { ...mockHass, language: "fr" },
+        { trigger: "event", event_type: "selora_ai_health_issue_cleared" },
+      ),
+    ).toBe("Quand un problème de santé Selora AI est résolu");
+  });
+
   it("names the notify entities a send_message action targets", () => {
     const hass = {
       ...mockHass,
