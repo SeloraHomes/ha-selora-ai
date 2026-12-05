@@ -19,8 +19,8 @@ from .. import (
     _find_llm,
     _require_admin,
     _require_session_owner,
+    _resolve_chat_pipeline,
     _resolve_llm_entry,
-    _resolve_llm_provider,
 )
 from ..const import (
     DOMAIN,
@@ -224,7 +224,7 @@ async def _handle_websocket_predict_next_prompt(
         connection.send_result(msg["id"], {"prompt": None})
         return
     config_data = {**entry.data, **entry.options}
-    provider = _resolve_llm_provider(config_data)
+    provider = _resolve_chat_pipeline(config_data)
     if not next_prompt_enabled(config_data, provider):
         _LOGGER.debug("Next prompt skipped: off for provider %s", provider)
         connection.send_result(msg["id"], {"prompt": None})

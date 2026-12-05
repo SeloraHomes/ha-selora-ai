@@ -10,7 +10,10 @@ at runtime and NEVER hardcoded, in priority order:
   2. the best ``selora-qwen:<tag>`` the Ollama host is holding, discovered via
      ``GET /api/tags`` — ``:latest`` if it is there, else the newest version
      tag (see ``tag_sort_key``);
-  3. the bare family name (Ollama resolves ``:latest``).
+  3. a release pulled straight from Hugging Face, which Ollama names after the
+     repo (``hf.co/selorahomes/Selora-AI-LLM-1.7B-ollama:<file>``) — the most
+     recently pulled one, the first ``/api/tags`` lists;
+  4. the bare family name (Ollama resolves ``:latest``).
 
 Kept out of the ~10k-line ``selora_local.py`` monolith: these are pure/free
 functions (unit-testable without constructing the provider). The provider holds
@@ -65,6 +68,13 @@ _LATEST_TAG = "latest"
 # provenance nothing here knows. They are left to the family fallback; an
 # operator who really wants such a tag names it in the config override.
 _HAS_DIGIT_RE = re.compile(r"\d")
+
+# The Ollama packages published on Hugging Face (``Selora-AI-LLM-1.7B-ollama``,
+# ``Selora-AI-LLM-14B-ollama``), as Ollama names them once pulled. Only the
+# ``-ollama`` repos: the others hold a base model and adapters for
+# llama-server, which Ollama cannot serve as one model. Case-insensitive
+# because Ollama keeps the case the user typed in ``ollama pull``.
+_HF_UNIFIED_RE = re.compile(r"^hf\.co/selorahomes/selora-ai-llm-[^/:]+-ollama:.+$", re.IGNORECASE)
 
 
 def _chunk_key(chunk: str) -> _ChunkKey:
@@ -138,20 +148,46 @@ def _is_addressable(name: object, prefix: str) -> bool:
     return bool(_HAS_DIGIT_RE.search(tag.partition("-")[0]))
 
 
+def is_unified_model_name(name: str | None) -> bool:
+    """Whether an Ollama model name is a release of the Selora AI Local model.
+
+    A ``selora-qwen:<tag>`` (bare ``selora-qwen`` is Ollama's ``:latest``) or a
+    Hugging Face ``-ollama`` pull. That model is trained on the Selora AI
+    Local prompt and answers in its JSON envelope, so whichever provider the
+    user picked for it, only that pipeline can talk to it.
+    """
+    if not isinstance(name, str):
+        return False
+    name = name.strip()
+    family = SELORA_LOCAL_OLLAMA_UNIFIED_MODEL_FAMILY
+    if name == family or name.startswith(f"{family}:"):
+        return True
+    # A name typed without a tag is Ollama's ``:latest`` of it.
+    tagged = name if ":" in name.rpartition("/")[2] else f"{name}:{_LATEST_TAG}"
+    return bool(_HF_UNIFIED_RE.match(tagged))
+
+
 def newest_unified_tag(tag_names: Iterable[str] | None) -> str | None:
     """The best self-routing ``selora-qwen:<tag>`` from a name list.
 
     ``:latest`` when the host holds it, else the newest version tag — see
     ``tag_sort_key`` for why that order. Ignores blanks, non-strings, tags with
-    no version in them, and the per-specialist models; returns ``None`` when
-    nothing is left, and the caller then falls back to the bare family. Ties
-    break on the name so the same host always yields the same answer.
+    no version in them, and the per-specialist models. With no such tag, the
+    first Hugging Face release in the list (``_HF_UNIFIED_RE``). Returns
+    ``None`` when nothing is left, and the caller then falls back to the bare
+    family. Ties break on the name so the same host always yields the same
+    answer.
     """
+    names = list(tag_names or ())
     prefix = f"{SELORA_LOCAL_OLLAMA_UNIFIED_MODEL_FAMILY}:"
-    unified = [name for name in (tag_names or ()) if _is_addressable(name, prefix)]
-    if not unified:
-        return None
-    return max(unified, key=lambda name: (tag_sort_key(name), name))
+    unified = [name for name in names if _is_addressable(name, prefix)]
+    if unified:
+        return max(unified, key=lambda name: (tag_sort_key(name), name))
+    # A Hugging Face pull carries no version in its tag (the tag is the GGUF
+    # file name), so there is nothing to order by; Ollama lists models most
+    # recently modified first, and the one pulled last is the one meant.
+    pulled = [name for name in names if isinstance(name, str) and _HF_UNIFIED_RE.match(name)]
+    return pulled[0] if pulled else None
 
 
 def _tag_names(payload: object) -> list[object]:
@@ -187,7 +223,7 @@ async def resolve_unified_model(
     """Resolve the ollama-unified model tag from the Ollama host.
 
     Queries ``GET /api/tags`` and returns the best ``selora-qwen:<tag>`` the
-    host is holding, falling back to the bare family (``:latest``) when the host
+    host is holding, or a Hugging Face release (``newest_unified_tag``), falling back to the bare family (``:latest``) when the host
     is unreachable or has no usable tag. Callers that hold an explicit override
     should use it directly and not call this.
     """

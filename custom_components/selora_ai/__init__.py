@@ -41,11 +41,14 @@ from homeassistant.helpers.event import async_call_later, async_track_time_inter
 import voluptuous as vol
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from .automation_store import AutomationStore
     from .device_manager import DeviceManager
     from .health_monitor import HealthMonitor
     from .llm_client import LLMClient
     from .pattern_store import PatternStore
+    from .providers.base import LLMProvider
     from .scene_store import SceneStore
     from .types import EntitySnapshot, FrigateResult, FrigateResultCamera, ImageAttachment
 
@@ -159,6 +162,7 @@ from .const import (
     SELORA_EXCLUDE_LABEL_NAME,
     SELORA_JWT_AUDIENCE_ALEXA,
     SELORA_JWT_SCOPE_PREFIX_ALEXA,
+    SELORA_LOCAL_BACKEND_OLLAMA_UNIFIED,
     SIGNAL_ACTIVITY_LOG,
     SIGNAL_DEVICES_UPDATED,
     SIGNAL_INSIGHTS_UPDATED,
@@ -1205,6 +1209,46 @@ def _resolve_llm_provider(entry_data: dict[str, Any]) -> str:
     if _aigateway_view(entry_data)["refresh_token"]:
         return LLM_PROVIDER_SELORA_CLOUD
     return DEFAULT_LLM_PROVIDER
+
+
+def _resolve_chat_pipeline(entry_data: Mapping[str, Any]) -> str:
+    """The provider whose pipeline talks to the configured model.
+
+    The configured provider, except for a Selora AI Local model pulled into
+    Ollama and chosen under the Ollama provider: that model is driven as
+    Selora AI Local (see ``is_unified_model_name``), and whatever depends on
+    what the model can do follows it.
+    """
+    from .providers.ollama_unified import is_unified_model_name  # noqa: PLC0415
+
+    provider = _resolve_llm_provider(dict(entry_data))
+    if provider == LLM_PROVIDER_OLLAMA and is_unified_model_name(
+        entry_data.get(CONF_OLLAMA_MODEL, DEFAULT_OLLAMA_MODEL)
+    ):
+        return LLM_PROVIDER_SELORA_LOCAL
+    return provider
+
+
+def _create_ollama_provider(hass: HomeAssistant, entry_data: Mapping[str, Any]) -> LLMProvider:
+    """The provider for an Ollama entry, chosen by the model it names.
+
+    The Selora AI Local model only understands its own small prompt: sent the
+    cloud prompt and the full tool schema it overflows the window Ollama
+    serves, so it gets that pipeline, on the Ollama runtime.
+    """
+    from .providers import create_provider  # noqa: PLC0415
+
+    host = entry_data.get(CONF_OLLAMA_HOST, DEFAULT_OLLAMA_HOST)
+    model = entry_data.get(CONF_OLLAMA_MODEL, DEFAULT_OLLAMA_MODEL)
+    if _resolve_chat_pipeline(entry_data) == LLM_PROVIDER_SELORA_LOCAL:
+        return create_provider(
+            LLM_PROVIDER_SELORA_LOCAL,
+            hass,
+            host=host,
+            selora_local_backend=SELORA_LOCAL_BACKEND_OLLAMA_UNIFIED,
+            selora_local_ollama_model=model,
+        )
+    return create_provider(LLM_PROVIDER_OLLAMA, hass, host=host, model=model)
 
 
 async def _resolve_or_create_session(
@@ -6472,12 +6516,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             household_profile=household_profile,
         )
     elif provider == LLM_PROVIDER_OLLAMA:
-        llm_provider = create_provider(
-            provider,
-            hass,
-            host=entry.data.get(CONF_OLLAMA_HOST, DEFAULT_OLLAMA_HOST),
-            model=entry.data.get(CONF_OLLAMA_MODEL, DEFAULT_OLLAMA_MODEL),
-        )
+        llm_provider = _create_ollama_provider(hass, entry.data)
         llm = LLMClient(
             hass,
             llm_provider,
