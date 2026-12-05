@@ -35,7 +35,7 @@ changes the shape of a line — only how many lines are emitted.
 
 from __future__ import annotations
 
-from math import ceil
+from math import ceil, floor
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -157,7 +157,17 @@ def estimate_tokens(text: str) -> int:
     """
     if not text:
         return 0
-    return ceil(len(text) / _CHARS_PER_TOKEN)
+    return tokens_for_chars(len(text))
+
+
+def tokens_for_chars(chars: int) -> int:
+    """Estimated tokens in ``chars`` characters of text, rounded up."""
+    return ceil(max(0, chars) / _CHARS_PER_TOKEN)
+
+
+def chars_for_tokens(tokens: int) -> int:
+    """Characters of text that estimate to at most ``tokens``, rounded down."""
+    return floor(max(0, tokens) * _CHARS_PER_TOKEN)
 
 
 def estimate_entity_line_tokens(line: str) -> int:

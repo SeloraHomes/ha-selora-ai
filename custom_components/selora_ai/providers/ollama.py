@@ -132,6 +132,14 @@ class OllamaProvider(OpenAICompatibleProvider):
         # uptime than the TTL and would suppress the first probe.
         self._context_window: int | None = None
         self._context_probe_at: float | None = None
+        # The window the server stated in a context-overflow refusal. The only
+        # source for a window set in the Ollama app or OLLAMA_CONTEXT_LENGTH,
+        # which /api/show never reports — so nothing reports a change to it
+        # either, and it is held for CONTEXT_WINDOW_PROBE_TTL_S only. Once
+        # it lapses the window is unknown again, and a server still that
+        # small says so in its next refusal.
+        self._stated_context_window: int | None = None
+        self._stated_context_at: float = 0.0
 
     @property
     def provider_type(self) -> str:
@@ -164,10 +172,32 @@ class OllamaProvider(OpenAICompatibleProvider):
 
     @property
     def context_window(self) -> int | None:
-        # Discovered from POST /api/show; None until a probe succeeds.
-        # See LLMProvider.context_window — None is "unknown", not
-        # "unlimited".
-        return self._context_window
+        # The Modelfile's num_ctx from POST /api/show and the window the
+        # server stated when it refused a request; the smaller when both are
+        # known, since a window over-reported is a refused turn. None until
+        # either is known — see LLMProvider.context_window: None is
+        # "unknown", not "unlimited".
+        stated = self._stated_context_window
+        if stated is not None and (
+            time.monotonic() - self._stated_context_at >= CONTEXT_WINDOW_PROBE_TTL_S
+        ):
+            stated = None
+        known = [w for w in (self._context_window, stated) if w is not None]
+        return min(known) if known else None
+
+    def note_served_context_window(self, tokens: int) -> bool:
+        if tokens <= 0:
+            return False
+        if tokens != self._stated_context_window:
+            _LOGGER.info(
+                "Ollama refused a request for model '%s' and stated a %d-token context "
+                "window; sizing requests to it",
+                self._model,
+                tokens,
+            )
+        self._stated_context_window = tokens
+        self._stated_context_at = time.monotonic()
+        return True
 
     async def async_refresh_capabilities(self) -> None:
         """Ask Ollama about the configured model's tools and context window.
@@ -347,6 +377,8 @@ class OllamaProvider(OpenAICompatibleProvider):
                     "served context window is unknown again",
                     self._model,
                 )
+                # The model changed, so a window stated for the old one is stale.
+                self._stated_context_window = None
             self._context_window = None
             return
         # Reported as configured, deliberately not clamped to ``trained``:
@@ -358,6 +390,11 @@ class OllamaProvider(OpenAICompatibleProvider):
 
         previous = self._context_window
         self._context_window = window
+        if previous != window:
+            # A changed num_ctx is a changed server; a window it stated in an
+            # earlier refusal no longer describes it, and keeping it would hold
+            # every request to the old size (context_window takes the smaller).
+            self._stated_context_window = None
         if previous != window and trained is not None and window < trained:
             _LOGGER.info(
                 "Ollama model '%s' is being served with a %d-token context window although it "
