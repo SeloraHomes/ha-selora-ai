@@ -19,6 +19,7 @@ retried request rather than a release.
 from __future__ import annotations
 
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -247,6 +248,9 @@ class TestRequestRetriesOnRepair:
             ]
         )
         monkeypatch.setattr(provider, "_get_session", lambda: session)
+        # These tests replay a fixed list of responses; the first-request
+        # capability probe (test_ollama_thinking.py) would consume one.
+        monkeypatch.setattr(provider, "_ensure_capabilities", AsyncMock())
 
         text, error = await provider.send_request("sys", _MESSAGES, max_tokens=777)
 
@@ -269,6 +273,9 @@ class TestRequestRetriesOnRepair:
             ]
         )
         monkeypatch.setattr(provider, "_get_session", lambda: session)
+        # These tests replay a fixed list of responses; the first-request
+        # capability probe (test_ollama_thinking.py) would consume one.
+        monkeypatch.setattr(provider, "_ensure_capabilities", AsyncMock())
 
         text, error = await provider.send_request("sys", _MESSAGES)
 
@@ -283,6 +290,9 @@ class TestRequestRetriesOnRepair:
         provider = OllamaProvider(hass, model="llama4")
         session = _RecordingSession([_FakeResponse(401, '{"error": {"message": "bad key"}}')])
         monkeypatch.setattr(provider, "_get_session", lambda: session)
+        # These tests replay a fixed list of responses; the first-request
+        # capability probe (test_ollama_thinking.py) would consume one.
+        monkeypatch.setattr(provider, "_ensure_capabilities", AsyncMock())
 
         _text, error = await provider.send_request("sys", _MESSAGES)
 
@@ -300,6 +310,9 @@ class TestRequestRetriesOnRepair:
         ok = _FakeResponse(200)
         session = _RecordingSession([_FakeResponse(400, _OPENAI_REJECTS_MAX_TOKENS), ok])
         monkeypatch.setattr(provider, "_get_session", lambda: session)
+        # These tests replay a fixed list of responses; the first-request
+        # capability probe (test_ollama_thinking.py) would consume one.
+        monkeypatch.setattr(provider, "_ensure_capabilities", AsyncMock())
 
         opened = [resp async for resp in provider.raw_request_stream("sys", _MESSAGES)]
 
@@ -317,6 +330,9 @@ class TestRequestRetriesOnRepair:
         monkeypatch.setattr(provider, "repair_payload", _boom)
         session = _RecordingSession([_FakeResponse(400, _OPENAI_REJECTS_MAX_TOKENS)])
         monkeypatch.setattr(provider, "_get_session", lambda: session)
+        # These tests replay a fixed list of responses; the first-request
+        # capability probe (test_ollama_thinking.py) would consume one.
+        monkeypatch.setattr(provider, "_ensure_capabilities", AsyncMock())
 
         _text, error = await provider.send_request("sys", _MESSAGES)
 

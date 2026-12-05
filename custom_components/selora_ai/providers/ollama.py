@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import aiohttp
 from homeassistant.core import HomeAssistant
@@ -17,6 +19,11 @@ from ..const import (
 )
 from .base import _positive_int
 from .openai_compat import OpenAICompatibleProvider
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+    from ..types import OpenAIChatPayload
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -48,6 +55,15 @@ _VISION_MODEL_HINTS = (
 # tool schema — authoritative, so a hand-maintained model list can't rot.
 _SHOW_PATH = "/api/show"
 _TOOLS_CAPABILITY = "tools"
+
+# A model that reasons before answering (qwen3, deepseek-r1, ...) lists this.
+# On local hardware its reasoning runs hundreds of tokens a round before the
+# first word of the answer, and none of it reaches the user, so chat turns
+# switch it off: ``reasoning_effort: "none"`` on /v1/chat/completions (the
+# native ``think`` flag is ignored there).
+_THINKING_CAPABILITY = "thinking"
+# How often the request path may ask /api/show (see _ensure_capabilities).
+_REQUEST_PROBE_INTERVAL_S = 60.0
 
 # How long a settled answer is trusted. Shorter than the cloud providers'
 # 900s because an Ollama model is mutable under a fixed name — `ollama pull
@@ -134,6 +150,11 @@ class OllamaProvider(OpenAICompatibleProvider):
         # 0.0 sentinel would read as "fetched recently" and suppress the
         # first probe.
         self._tools_capable: bool | None = None
+        # Read from the same /api/show answer; see _THINKING_CAPABILITY.
+        self._thinking_capable: bool = False
+        # When a request last asked for the capabilities (_ensure_capabilities).
+        self._request_probe_at: float | None = None
+        self._request_probe_lock = asyncio.Lock()
         self._capabilities_fetched_at: float | None = None
         # Served context window, discovered from POST /api/show by
         # async_refresh_capabilities. None = never asked or the probe
@@ -179,6 +200,80 @@ class OllamaProvider(OpenAICompatibleProvider):
     def supports_vision(self) -> bool:
         model = self._model.lower()
         return any(hint in model for hint in _VISION_MODEL_HINTS)
+
+    def build_payload(
+        self,
+        system: str,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+        stream: bool = False,
+        max_tokens: int = 1024,
+    ) -> OpenAIChatPayload:
+        payload = super().build_payload(
+            system, messages, tools=tools, stream=stream, max_tokens=max_tokens
+        )
+        if self._thinking_capable:
+            # Asked only of a model that says it thinks: the answer is the
+            # same, without a pause the stream guard reads as a stall.
+            payload["reasoning_effort"] = "none"
+        return payload
+
+    async def _ensure_capabilities(self) -> None:
+        """Make sure ``/api/show`` has been asked, within its TTL, before a request.
+
+        The per-turn probe runs only on tool-bearing chat turns; a request
+        without tools (an automation edit, a title, an analysis) would
+        otherwise go out before anything learned whether the model thinks,
+        or long after a model swapped under the same name. The probe is
+        TTL-cached, so this costs a request only when the answer is due; an
+        inconclusive one is not stamped, so the request path asks at most
+        once per ``_REQUEST_PROBE_INTERVAL_S`` and a metadata endpoint that
+        times out cannot delay every completion.
+        """
+        # Held across the probe: a request arriving while another's probe is
+        # in flight waits for its answer instead of going out without it.
+        async with self._request_probe_lock:
+            now = time.monotonic()
+            if (
+                self._request_probe_at is not None
+                and now - self._request_probe_at < _REQUEST_PROBE_INTERVAL_S
+            ):
+                return
+            self._request_probe_at = now
+            await self.async_refresh_tool_capability()
+
+    async def send_request(
+        self, system: str, messages: list[dict[str, Any]], **kwargs: Any
+    ) -> tuple[str | None, str | None]:
+        await self._ensure_capabilities()
+        return await super().send_request(system, messages, **kwargs)
+
+    async def raw_request(
+        self, system: str, messages: list[dict[str, Any]], **kwargs: Any
+    ) -> dict[str, Any]:
+        await self._ensure_capabilities()
+        return await super().raw_request(system, messages, **kwargs)
+
+    async def raw_request_stream(
+        self, system: str, messages: list[dict[str, Any]], **kwargs: Any
+    ) -> AsyncIterator[aiohttp.ClientResponse]:
+        await self._ensure_capabilities()
+        async with contextlib.aclosing(
+            super().raw_request_stream(system, messages, **kwargs)
+        ) as responses:
+            async for resp in responses:
+                yield resp
+
+    async def send_request_stream(
+        self, system: str, messages: list[dict[str, Any]], **kwargs: Any
+    ) -> AsyncIterator[str]:
+        await self._ensure_capabilities()
+        async with contextlib.aclosing(
+            super().send_request_stream(system, messages, **kwargs)
+        ) as chunks:
+            async for chunk in chunks:
+                yield chunk
 
     @property
     def supports_tools(self) -> bool:
@@ -423,6 +518,7 @@ class OllamaProvider(OpenAICompatibleProvider):
         raw = data.get("capabilities")
         capabilities = raw if isinstance(raw, list) else []
         self._tools_capable = _TOOLS_CAPABILITY in capabilities
+        self._thinking_capable = _THINKING_CAPABILITY in capabilities
         self._capabilities_fetched_at = now
 
     def _apply_context_window(self, data: dict[str, Any]) -> None:
