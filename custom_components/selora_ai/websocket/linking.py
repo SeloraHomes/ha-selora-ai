@@ -8,7 +8,7 @@ lazily at registration time, after the package has loaded).
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import websocket_api
 from homeassistant.components.websocket_api import decorators
@@ -21,6 +21,7 @@ from .. import (
     _find_llm,
     _mask_api_key,
     _require_admin,
+    _resolve_chat_pipeline,
     _resolve_llm_entry,
     _resolve_llm_provider,
 )
@@ -118,6 +119,9 @@ from ..const import (
 from ..frigate.client import normalize_frigate_url
 from ..helpers import sanitize_household_profile
 from ..next_prompt import next_prompt_available, next_prompt_enabled
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -252,9 +256,9 @@ async def _handle_websocket_get_config(
                 CONF_TELEMETRY_PROMPT_SEEN, DEFAULT_TELEMETRY_PROMPT_SEEN
             ),
             # Predicted next message in the composer (see next_prompt.py)
-            "next_prompt_available": next_prompt_available(_resolve_llm_provider(config_data)),
+            "next_prompt_available": next_prompt_available(_resolve_chat_pipeline(config_data)),
             "next_prompt_enabled": next_prompt_enabled(
-                config_data, _resolve_llm_provider(config_data)
+                config_data, _resolve_chat_pipeline(config_data)
             ),
             # Frigate: the integration's connection when it has one, else ours
             **_frigate_view(hass, config_data),
@@ -278,7 +282,7 @@ async def _handle_websocket_get_config(
             # 2000 chars and silently drop most of them at request time.
             "household_profile_max_chars": (
                 HOUSEHOLD_PROFILE_LOCAL_MAX_CHARS
-                if _resolve_llm_provider(config_data) == LLM_PROVIDER_SELORA_LOCAL
+                if _resolve_chat_pipeline(config_data) == LLM_PROVIDER_SELORA_LOCAL
                 else HOUSEHOLD_PROFILE_MAX_CHARS
             ),
         },
@@ -407,6 +411,8 @@ async def _handle_websocket_update_config(
     # Never store a null/empty provider — fall back to the existing value.
     if CONF_LLM_PROVIDER in new_data and not new_data[CONF_LLM_PROVIDER]:
         new_data[CONF_LLM_PROVIDER] = entry.data.get(CONF_LLM_PROVIDER) or DEFAULT_LLM_PROVIDER
+
+    await _detect_selora_local_runtime(hass, entry.data, new_data)
 
     # Only overwrite the stored API keys if the frontend sent a new non-empty value.
     # The frontend sends an empty string when the user hasn't touched the key field,
@@ -627,6 +633,58 @@ async def _handle_websocket_remove_exclude_label(
     connection.send_result(msg["id"], {"label_tagged": resolve_label_tagged_items(hass)})
 
 
+async def _detect_selora_local_runtime(
+    hass: HomeAssistant, old_data: Mapping[str, Any], new_data: dict[str, Any]
+) -> None:
+    """Save the runtime the Selora AI Local host is serving, when it may have changed.
+
+    The panel has no runtime field, so a save that moves to Selora AI Local
+    or changes its host would otherwise keep the old runtime (llama-server by
+    default) and address an Ollama daemon as if it were one. The panel sends
+    the runtime its connection check found; this covers a client that does
+    not. A runtime the client did send is kept.
+    """
+    from ..providers import detect_selora_local_backend
+
+    provider = new_data.get(CONF_LLM_PROVIDER, old_data.get(CONF_LLM_PROVIDER))
+    if provider != LLM_PROVIDER_SELORA_LOCAL or CONF_SELORA_LOCAL_BACKEND in new_data:
+        return
+    # A host sent empty is cleared, and the provider then uses the default.
+    host = (
+        new_data[CONF_SELORA_LOCAL_HOST]
+        if CONF_SELORA_LOCAL_HOST in new_data
+        else old_data.get(CONF_SELORA_LOCAL_HOST)
+    ) or DEFAULT_SELORA_LOCAL_HOST
+    # Only a save of the LLM settings themselves. Installs from before the
+    # runtime setting have none saved, and asking on every save would hold an
+    # unrelated one (a telemetry toggle) for the probe timeout while the host
+    # is down.
+    llm_settings_save = (
+        old_data.get(CONF_LLM_PROVIDER) != LLM_PROVIDER_SELORA_LOCAL
+        or CONF_SELORA_LOCAL_HOST in new_data
+    )
+    if llm_settings_save and (backend := await detect_selora_local_backend(hass, host)):
+        new_data[CONF_SELORA_LOCAL_BACKEND] = backend
+
+
+def _saved_selora_local_backend(hass: HomeAssistant) -> str | None:
+    """The runtime saved on an entry that is itself on Selora AI Local.
+
+    Only from such an entry: the domain holds device-onboarding entries and,
+    on a multi-entry install, entries for other providers, where the setting
+    is meaningless and would name the wrong runtime for the host at hand.
+    """
+    return next(
+        (
+            saved
+            for e in hass.config_entries.async_entries(DOMAIN)
+            if e.data.get(CONF_LLM_PROVIDER) == LLM_PROVIDER_SELORA_LOCAL
+            and (saved := e.data.get(CONF_SELORA_LOCAL_BACKEND))
+        ),
+        None,
+    )
+
+
 @websocket_api.async_response
 @decorators.websocket_command(
     {
@@ -646,7 +704,7 @@ async def _handle_websocket_validate_llm_key(
     if not _require_admin(connection, msg):
         return
 
-    from ..providers import create_provider
+    from ..providers import create_provider, detect_selora_local_backend
 
     provider = msg["provider"]
     api_key = msg.get("api_key", "")
@@ -667,29 +725,17 @@ async def _handle_websocket_validate_llm_key(
         model = model or DEFAULT_OLLAMA_MODEL
         host = host or DEFAULT_OLLAMA_HOST
     extra: dict[str, Any] = {}
+    backend: str | None = None
     if provider == LLM_PROVIDER_SELORA_LOCAL:
         host = host or DEFAULT_SELORA_LOCAL_HOST
         # The backend decides which route health_check probes:
         # llama-server answers /health, an Ollama daemon only /api/tags.
-        # Without it the provider falls back to the llama default, an
-        # Ollama host 404s, and a correct configuration always reports
-        # "provider unreachable". This form has no backend field, so
-        # take the one already saved on the entry.
-        #
-        # Only from an entry that is itself on this provider. The domain
-        # holds device-onboarding entries and, on a multi-entry install,
-        # entries for other providers; the setting is meaningless on
-        # those, and reading one would probe the wrong route for the host
-        # the form is actually testing.
-        backend = next(
-            (
-                saved
-                for e in hass.config_entries.async_entries(DOMAIN)
-                if e.data.get(CONF_LLM_PROVIDER) == LLM_PROVIDER_SELORA_LOCAL
-                and (saved := e.data.get(CONF_SELORA_LOCAL_BACKEND))
-            ),
-            None,
-        )
+        # This form has no backend field, so the host is asked which one it
+        # is; without that, a user moving to Selora AI Local from another
+        # provider has no runtime saved, the llama default probes /health,
+        # and a correct Ollama address always reports "provider unreachable".
+        # A host that cannot say keeps the runtime already saved.
+        backend = await detect_selora_local_backend(hass, host) or _saved_selora_local_backend(hass)
         if backend:
             extra["selora_local_backend"] = backend
 
@@ -704,7 +750,10 @@ async def _handle_websocket_validate_llm_key(
         )
         valid = await llm_provider.health_check()
         if valid:
-            connection.send_result(msg["id"], {"valid": True})
+            result: dict[str, Any] = {"valid": True}
+            if backend:
+                result["selora_local_backend"] = backend
+            connection.send_result(msg["id"], result)
         else:
             connection.send_result(
                 msg["id"],

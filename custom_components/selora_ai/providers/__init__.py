@@ -14,9 +14,16 @@ import contextlib
 import logging
 from typing import Any
 
+import aiohttp
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from ..const import DEFAULT_SELORA_LOCAL_HOST
+from ..const import (
+    DEFAULT_SELORA_LOCAL_HOST,
+    HEALTH_CHECK_TIMEOUT,
+    SELORA_LOCAL_BACKEND_LLAMA,
+    SELORA_LOCAL_BACKEND_OLLAMA_UNIFIED,
+)
 from .anthropic import AnthropicProvider
 from .base import LLMProvider
 from .gemini import GeminiProvider
@@ -36,6 +43,7 @@ __all__ = [
     "SeloraCloudProvider",
     "SeloraLocalProvider",
     "create_provider",
+    "detect_selora_local_backend",
     "discover_selora_local_host",
     "is_selora_local_available",
 ]
@@ -159,3 +167,32 @@ async def is_selora_local_available(
 ) -> bool:
     """Back-compat wrapper around :func:`discover_selora_local_host`."""
     return await discover_selora_local_host(hass, configured_host) is not None
+
+
+async def detect_selora_local_backend(hass: HomeAssistant, host: str) -> str | None:
+    """The runtime serving Selora AI Local at ``host``, or ``None``.
+
+    The two runtimes answer different routes: llama-server ``GET /health``,
+    an Ollama daemon ``GET /api/tags`` (its ``/health`` is a 404). Asking the
+    host means nobody has to know which one they installed, and a correct
+    Ollama address is never refused for failing the llama-server check.
+
+    ``None`` when neither answers, or when both do (a proxy answering every
+    path says nothing about what is behind it); the caller then keeps the
+    runtime it already had.
+    """
+    session = async_get_clientsession(hass)
+    timeout = aiohttp.ClientTimeout(total=HEALTH_CHECK_TIMEOUT)
+    base = host.rstrip("/")
+
+    async def _answers(path: str) -> bool:
+        try:
+            async with session.get(f"{base}{path}", timeout=timeout) as resp:
+                return resp.status == 200
+        except (aiohttp.ClientError, TimeoutError, ValueError):
+            return False
+
+    ollama, llama = await asyncio.gather(_answers("/api/tags"), _answers("/health"))
+    if ollama == llama:
+        return None
+    return SELORA_LOCAL_BACKEND_OLLAMA_UNIFIED if ollama else SELORA_LOCAL_BACKEND_LLAMA

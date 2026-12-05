@@ -11,7 +11,7 @@ configuration reported "provider unreachable".
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -46,13 +46,22 @@ _validate = _handle_websocket_validate_llm_key.__wrapped__
 _update_config = _handle_websocket_update_config.__wrapped__
 
 
-async def _run_validate(hass: HomeAssistant) -> dict[str, object]:
-    conn = MagicMock()
+_DETECT = "custom_components.selora_ai.providers.detect_selora_local_backend"
+
+
+async def _run_validate(
+    hass: HomeAssistant, *, detected: str | None = None, conn: MagicMock | None = None
+) -> dict[str, object]:
+    """``detected`` is what the host says it is; ``None`` is a host that cannot say."""
+    conn = conn or MagicMock()
     conn.user.is_admin = True
-    with patch(
-        "custom_components.selora_ai.providers.create_provider",
-        return_value=MagicMock(health_check=AsyncMock(return_value=True)),
-    ) as factory:
+    with (
+        patch(_DETECT, AsyncMock(return_value=detected)),
+        patch(
+            "custom_components.selora_ai.providers.create_provider",
+            return_value=MagicMock(health_check=AsyncMock(return_value=True)),
+        ) as factory,
+    ):
         await _validate(
             hass,
             conn,
@@ -106,12 +115,19 @@ async def test_the_factory_carries_both_settings_through(hass: HomeAssistant) ->
 # ── the write path ───────────────────────────────────────────────────
 
 
-async def _run_update_config(hass: HomeAssistant, config: dict[str, object]) -> None:
+async def _run_update_config(
+    hass: HomeAssistant, config: dict[str, object], *, detected: str | None = None
+) -> AsyncMock:
     conn = MagicMock()
     conn.user.is_admin = True
-    with patch.object(hass.config_entries, "async_reload", AsyncMock(return_value=True)):
+    detect = AsyncMock(return_value=detected)
+    with (
+        patch(_DETECT, detect),
+        patch.object(hass.config_entries, "async_reload", AsyncMock(return_value=True)),
+    ):
         await _update_config(hass, conn, {"id": 1, "config": config})
     conn.send_result.assert_called_once()
+    return detect
 
 
 @pytest.mark.asyncio
@@ -240,3 +256,123 @@ async def test_the_form_answer_is_stored_on_the_entry(hass: HomeAssistant) -> No
         )
 
     assert flow._llm_data[CONF_SELORA_LOCAL_BACKEND] == SELORA_LOCAL_BACKEND_OLLAMA_UNIFIED
+
+
+# ── the runtime, asked of the host ───────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_the_connection_test_asks_the_host_first(hass: HomeAssistant) -> None:
+    """Moving to Selora AI Local from another provider leaves no runtime
+    saved; an Ollama address must still pass the check."""
+    MockConfigEntry(domain=DOMAIN, data={CONF_LLM_PROVIDER: LLM_PROVIDER_OLLAMA}).add_to_hass(hass)
+    conn = MagicMock()
+
+    kwargs = await _run_validate(hass, detected=SELORA_LOCAL_BACKEND_OLLAMA_UNIFIED, conn=conn)
+
+    assert kwargs["selora_local_backend"] == SELORA_LOCAL_BACKEND_OLLAMA_UNIFIED
+    assert conn.send_result.call_args.args[1] == {
+        "valid": True,
+        "selora_local_backend": SELORA_LOCAL_BACKEND_OLLAMA_UNIFIED,
+    }
+
+
+@pytest.mark.asyncio
+async def test_moving_to_selora_local_saves_the_runtime_the_host_serves(
+    hass: HomeAssistant,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_LLM_PROVIDER: LLM_PROVIDER_OLLAMA})
+    entry.add_to_hass(hass)
+
+    await _run_update_config(
+        hass,
+        {
+            CONF_LLM_PROVIDER: LLM_PROVIDER_SELORA_LOCAL,
+            CONF_SELORA_LOCAL_HOST: "http://192.0.2.10:11434",
+        },
+        detected=SELORA_LOCAL_BACKEND_OLLAMA_UNIFIED,
+    )
+
+    assert entry.data[CONF_SELORA_LOCAL_BACKEND] == SELORA_LOCAL_BACKEND_OLLAMA_UNIFIED
+
+
+@pytest.mark.asyncio
+async def test_an_unrelated_save_does_not_ask_the_host(hass: HomeAssistant) -> None:
+    """A host that is down would hold every settings save for the probe timeout."""
+    MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            CONF_LLM_PROVIDER: LLM_PROVIDER_SELORA_LOCAL,
+            CONF_SELORA_LOCAL_HOST: "http://192.0.2.10:11434",
+            CONF_SELORA_LOCAL_BACKEND: SELORA_LOCAL_BACKEND_OLLAMA_UNIFIED,
+        },
+    ).add_to_hass(hass)
+
+    detect = await _run_update_config(hass, {CONF_LLM_PROVIDER: LLM_PROVIDER_SELORA_LOCAL})
+
+    detect.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_cleared_host_asks_the_default_one(hass: HomeAssistant) -> None:
+    """The provider falls back to the default host; the runtime must be its."""
+    from custom_components.selora_ai.const import DEFAULT_SELORA_LOCAL_HOST
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            CONF_LLM_PROVIDER: LLM_PROVIDER_SELORA_LOCAL,
+            CONF_SELORA_LOCAL_HOST: "http://192.0.2.10:11434",
+            CONF_SELORA_LOCAL_BACKEND: SELORA_LOCAL_BACKEND_OLLAMA_UNIFIED,
+        },
+    )
+    entry.add_to_hass(hass)
+
+    detect = await _run_update_config(
+        hass,
+        {CONF_LLM_PROVIDER: LLM_PROVIDER_SELORA_LOCAL, CONF_SELORA_LOCAL_HOST: ""},
+        detected=DEFAULT_SELORA_LOCAL_BACKEND,
+    )
+
+    assert detect.await_args.args[1] == DEFAULT_SELORA_LOCAL_HOST
+    assert entry.data[CONF_SELORA_LOCAL_BACKEND] == DEFAULT_SELORA_LOCAL_BACKEND
+
+
+@pytest.mark.parametrize(
+    ("tags", "health", "expected"),
+    [
+        (200, 404, SELORA_LOCAL_BACKEND_OLLAMA_UNIFIED),
+        (404, 200, DEFAULT_SELORA_LOCAL_BACKEND),
+        (404, 404, None),
+        # A proxy answering every path says nothing about what is behind it.
+        (200, 200, None),
+    ],
+)
+async def test_the_host_says_which_runtime_it_is(
+    hass: HomeAssistant, aioclient_mock: Any, tags: int, health: int, expected: str | None
+) -> None:
+    from custom_components.selora_ai.providers import detect_selora_local_backend
+
+    aioclient_mock.get("http://192.0.2.10:11434/api/tags", status=tags, json={"models": []})
+    aioclient_mock.get("http://192.0.2.10:11434/health", status=health)
+
+    assert await detect_selora_local_backend(hass, "http://192.0.2.10:11434/") == expected
+
+
+@pytest.mark.asyncio
+async def test_a_hub_without_a_saved_runtime_is_not_probed_on_other_saves(
+    hass: HomeAssistant,
+) -> None:
+    """Installs from before the setting have none saved; a telemetry toggle
+    must not wait on their host."""
+    MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            CONF_LLM_PROVIDER: LLM_PROVIDER_SELORA_LOCAL,
+            CONF_SELORA_LOCAL_HOST: "http://192.0.2.10:8080",
+        },
+    ).add_to_hass(hass)
+
+    detect = await _run_update_config(hass, {"telemetry_enabled": False})
+
+    detect.assert_not_awaited()

@@ -1385,6 +1385,11 @@ class SeloraAIPanel extends LitElement {
           validatePayload.model = this._config[`${provider}_model`];
         }
         const result = await this.hass.callWS(validatePayload);
+        // The check asked the host which runtime it serves (llama-server or
+        // Ollama); saving that answer keeps the saved runtime the one checked.
+        if (provider === "selora_local" && result.selora_local_backend) {
+          payload.selora_local_backend = result.selora_local_backend;
+        }
         if (!result.valid) {
           this._llmSaveStatus = {
             type: "error",

@@ -298,3 +298,32 @@ def test_nothing_in_this_change_writes_out_a_model_tag() -> None:
     for path in {*_changed_python_files(), *(Path(m.__file__) for m in _TAG_PATH_MODULES)}:
         for lineno, value in _code_strings(path):
             assert written_tag not in value, f"{path.name}:{lineno} {value!r}"
+
+
+# ── releases pulled from Hugging Face ────────────────────────────────
+
+HF_1_7B = "hf.co/selorahomes/Selora-AI-LLM-1.7B-ollama:selora-ollama.Q6_K.gguf"
+HF_14B = "hf.co/selorahomes/Selora-AI-LLM-14B-ollama:selora-ollama.Q4_K_M.gguf"
+
+
+def test_a_hugging_face_pull_is_served_when_no_family_tag_is_held() -> None:
+    """Ollama names a Hugging Face pull after the repo; without this the
+    provider asks for a bare family the host does not have."""
+    assert newest_unified_tag(["qwen3.5:latest", HF_1_7B]) == HF_1_7B
+
+
+def test_the_most_recently_pulled_release_wins() -> None:
+    """/api/tags lists models most recently modified first."""
+    assert newest_unified_tag([HF_14B, HF_1_7B]) == HF_14B
+    assert newest_unified_tag([HF_1_7B, HF_14B]) == HF_1_7B
+
+
+def test_a_family_tag_still_comes_first() -> None:
+    assert newest_unified_tag([HF_1_7B, tag("9.9.9")]) == tag("9.9.9")
+
+
+def test_only_the_ollama_packages_match() -> None:
+    """The other repos hold a base model and adapters for llama-server."""
+    assert newest_unified_tag(["hf.co/selorahomes/Selora-AI-LLM-1.7B:base.gguf"]) is None
+    assert newest_unified_tag(["hf.co/someone/Selora-AI-LLM-1.7B-ollama:x.gguf"]) is None
+    assert newest_unified_tag(["hf.co/selorahomes/selora-ai-llm-1.7b-ollama:x.gguf"]) is not None
