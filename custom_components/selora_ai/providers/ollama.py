@@ -596,6 +596,7 @@ class OllamaProvider(OpenAICompatibleProvider):
 
     async def health_check(self) -> bool:
         """Check Ollama is reachable and the model is pulled."""
+        self.missing_model = None
         try:
             session = self._get_session()
             async with session.get(
@@ -613,6 +614,7 @@ class OllamaProvider(OpenAICompatibleProvider):
                         self._model,
                         models,
                     )
+                    self.missing_model = self._model
                     return False
                 return True
         except Exception:

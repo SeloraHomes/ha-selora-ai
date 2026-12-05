@@ -26,6 +26,13 @@ export const sharedButtons = css`
   .btn:hover {
     opacity: 0.9;
   }
+  /* A spinner in a button takes the button's text colour: the accent arc of
+     the loose spinner vanishes on an accent button. */
+  .btn .spinner {
+    border-width: 2px;
+    border-color: color-mix(in srgb, currentColor 30%, transparent);
+    border-top-color: currentColor;
+  }
   .btn-primary,
   .btn-accent,
   .btn-warning {

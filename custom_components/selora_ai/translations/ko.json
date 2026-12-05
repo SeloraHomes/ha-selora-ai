@@ -148,6 +148,8 @@
     "panel_quota_dismiss": "닫기",
     "panel_llm_switched_selora_cloud": "Selora Cloud로 전환했습니다.",
     "panel_llm_invalid_key": "유효하지 않은 API 키이거나 제공자에 연결할 수 없습니다.",
+    "panel_llm_model_missing": "{host}에 {model} 모델이 없습니다. 해당 서버에서 다운로드한 뒤(Ollama: ollama pull {model}) 다시 저장하세요.",
+    "panel_llm_unreachable": "{host}에 연결할 수 없습니다. 서버가 실행 중이며 Home Assistant가 해당 주소에 접근할 수 있는지 확인하세요.",
     "panel_llm_settings_saved": "LLM 설정이 저장되었습니다.",
     "panel_advanced_settings_saved": "고급 설정이 저장되었습니다.",
     "panel_linking_failed": "연결에 실패했습니다.",

@@ -20,6 +20,7 @@ import {
   releasePanelContainer,
 } from "./shared/panel-container.js";
 import {
+  interpolate,
   localize as i18nLocalize,
   localizePlural as i18nLocalizePlural,
 } from "./shared/i18n.js";
@@ -1393,12 +1394,7 @@ class SeloraAIPanel extends LitElement {
         if (!result.valid) {
           this._llmSaveStatus = {
             type: "error",
-            message:
-              result.error ||
-              this._t(
-                "panel_llm_invalid_key",
-                "Invalid API key or provider unreachable.",
-              ),
+            message: this._llmCheckFailure(result),
           };
           return;
         }
@@ -2001,6 +1997,35 @@ class SeloraAIPanel extends LitElement {
     this._toast = "";
     this._toastType = "info";
     this.requestUpdate();
+  }
+
+  // Why a provider check failed, in the user's language.
+  _llmCheckFailure(result) {
+    if (result.error_code === "model_missing") {
+      return interpolate(
+        this._t(
+          "panel_llm_model_missing",
+          "{host} does not have the model {model}. Download it there (for Ollama: ollama pull {model}), then save again.",
+        ),
+        { host: result.host, model: result.model },
+      );
+    }
+    if (result.error_code === "unreachable") {
+      return interpolate(
+        this._t(
+          "panel_llm_unreachable",
+          "Could not reach {host}. Check that the server is running and that Home Assistant can reach that address.",
+        ),
+        { host: result.host },
+      );
+    }
+    return (
+      (result.error_code ? null : result.error) ||
+      this._t(
+        "panel_llm_invalid_key",
+        "Invalid API key or provider unreachable.",
+      )
+    );
   }
 
   _t(key, fallback) {

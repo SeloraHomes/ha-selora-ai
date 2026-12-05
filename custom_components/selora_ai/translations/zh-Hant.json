@@ -148,6 +148,8 @@
     "panel_quota_dismiss": "關閉",
     "panel_llm_switched_selora_cloud": "已切換至 Selora Cloud。",
     "panel_llm_invalid_key": "API 金鑰無效或供應商無法連線。",
+    "panel_llm_model_missing": "{host} 上沒有模型 {model}。請在該伺服器上下載（Ollama：ollama pull {model}），然後再次儲存。",
+    "panel_llm_unreachable": "無法連線至 {host}。請確認伺服器正在執行，且 Home Assistant 能存取該位址。",
     "panel_llm_settings_saved": "LLM 設定已儲存。",
     "panel_advanced_settings_saved": "進階設定已儲存。",
     "panel_linking_failed": "連結失敗。",

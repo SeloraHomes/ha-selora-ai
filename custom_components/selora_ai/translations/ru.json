@@ -148,6 +148,8 @@
     "panel_quota_dismiss": "Закрыть",
     "panel_llm_switched_selora_cloud": "Переключено на Selora Cloud.",
     "panel_llm_invalid_key": "Неверный API-ключ или провайдер недоступен.",
+    "panel_llm_model_missing": "На {host} нет модели {model}. Загрузите её там (для Ollama: ollama pull {model}) и сохраните снова.",
+    "panel_llm_unreachable": "Не удалось подключиться к {host}. Проверьте, что сервер запущен и Home Assistant может достучаться до этого адреса.",
     "panel_llm_settings_saved": "Настройки LLM сохранены.",
     "panel_advanced_settings_saved": "Расширенные настройки сохранены.",
     "panel_linking_failed": "Не удалось выполнить связывание.",
