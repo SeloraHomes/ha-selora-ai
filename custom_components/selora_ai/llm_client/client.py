@@ -545,6 +545,10 @@ def _pre_provider_short_circuit(
 # must carry its own translation. Missing locales fall through to the
 # English entry. Keep keys in sync with the locales we ship — adding a
 # locale here is enough; the lookup is locale-base only.
+# The analysis answers with a JSON array of automation objects
+# (``parse_suggestions`` checks each one's keys).
+_SUGGESTIONS_SCHEMA: dict[str, Any] = {"type": "array", "items": {"type": "object"}}
+
 _CANNED_NOT_CONFIGURED: dict[str, str] = {
     "en": "Please configure your LLM provider credentials in the Settings tab to start chatting.",
     "fr": "Veuillez configurer les identifiants de votre fournisseur LLM dans l'onglet Paramètres pour commencer à discuter.",
@@ -1049,12 +1053,19 @@ class LLMClient:
         *,
         max_tokens: int,
         timeout: float | None = None,
+        json_schema: dict[str, Any] | None = None,
     ) -> tuple[str | None, str | None]:
-        """``send_request_streamed`` without a usage scope — the caller owns it."""
+        """``send_request_streamed`` without a usage scope — the caller owns it.
+
+        ``json_schema`` is passed on only to a provider that can enforce it.
+        """
+        extra: dict[str, Any] = {}
+        if json_schema is not None and self._provider.supports_json_schema:
+            extra["json_schema"] = json_schema
         chunks: list[str] = []
         try:
             async for chunk in self._provider.send_request_stream(
-                system, messages, max_tokens=max_tokens, timeout=timeout
+                system, messages, max_tokens=max_tokens, timeout=timeout, **extra
             ):
                 chunks.append(chunk)
         except ConnectionError as exc:
@@ -1107,6 +1118,7 @@ class LLMClient:
                     max_tokens=ANALYSIS_OUTPUT_BASE_TOKENS
                     + ANALYSIS_OUTPUT_TOKENS_PER_SUGGESTION * self._max_suggestions,
                     timeout=ANALYSIS_LLM_TIMEOUT,
+                    json_schema=_SUGGESTIONS_SCHEMA,
                 )
             finally:
                 self._usage.flush("suggestions")

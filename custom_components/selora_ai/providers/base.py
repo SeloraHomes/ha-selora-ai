@@ -645,6 +645,15 @@ class LLMProvider(ABC):
     async def health_check(self) -> bool:
         """Verify the LLM backend is reachable and configured."""
 
+    #: Whether ``send_request_stream`` can constrain a reply to a JSON schema.
+    #: A small model asked for a JSON array can unbalance its brackets; a
+    #: server that decodes against the schema cannot.
+    supports_json_schema: bool = False
+
+    def json_schema_fields(self, schema: dict[str, Any]) -> dict[str, Any]:
+        """Request-body fields that constrain the reply to *schema*."""
+        return {}
+
     #: Set by ``health_check`` when the server answered but does not have the
     #: configured model, so the settings page can say which one to install.
     missing_model: str | None = None
@@ -946,17 +955,21 @@ class LLMProvider(ABC):
         *,
         max_tokens: int = 1024,
         timeout: float | None = None,
+        json_schema: dict[str, Any] | None = None,
     ) -> AsyncIterator[str]:
         """Async generator that yields text chunks from an SSE stream.
 
         ``timeout`` overrides the longest silence between chunks (seconds),
         for calls whose model may think for minutes before its first token.
+        ``json_schema`` constrains the reply to JSON of that shape; pass it
+        only when ``supports_json_schema``.
         """
         try:
             session = self._get_session()
-            payload = self.prepare_payload(
-                self.build_payload(system, messages, stream=True, max_tokens=max_tokens)
-            )
+            payload = self.build_payload(system, messages, stream=True, max_tokens=max_tokens)
+            if json_schema is not None:
+                payload = {**payload, **self.json_schema_fields(json_schema)}
+            payload = self.prepare_payload(payload)
 
             # See raw_request_stream above for why this uses connect +
             # sock_read instead of a wall-clock total.
