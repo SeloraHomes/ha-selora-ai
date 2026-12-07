@@ -245,6 +245,8 @@ because the obvious implementation shipped and broke something quietly.
 - `next-prompt.md` — the predicted next message in the panel composer.
 - `alexa-credential.md` — the OS-delivered Alexa voice credential.
 - `recipe-updates.md` — updating an installed recipe to a newer catalog version.
+- `recipe-notifications.md` — letting a recipe's installer choose which phones
+  get its pushes.
 - `dashboard-recipes.md` — recipes that install a whole dashboard drawn by a
   card shipped in the recipe archive.
 - `frigate.md` — adding cameras to Frigate: what the integration may write, credentials.

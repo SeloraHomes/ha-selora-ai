@@ -57,7 +57,15 @@ never "no problem".
 
 ## Automation
 
+An audit that finds several problems fires one event per issue at once, and
+each event fires only once. In the default `single` mode every event after the
+first is dropped while the first push is being sent, so the automation runs in
+`parallel`. A tap opens the page that fixes the problem: `url` on iOS,
+`clickAction` on Android.
+
 ```yaml
+mode: parallel
+max: 500
 triggers:
   - trigger: event
     event_type: selora_ai_health_issue_raised
@@ -73,4 +81,8 @@ actions:
         {{ trigger.event.data.detail if trigger.id == 'raised' else 'clear_notification' }}
       data:
         tag: "{{ trigger.event.data.issue_id }}"
+        url: >-
+          {{ trigger.event.data.link or (('/config/devices/device/' ~ trigger.event.data.device_id) if trigger.event.data.device_id else '/selora-ai/insights') }}
+        clickAction: >-
+          {{ trigger.event.data.link or (('/config/devices/device/' ~ trigger.event.data.device_id) if trigger.event.data.device_id else '/selora-ai/insights') }}
 ```
