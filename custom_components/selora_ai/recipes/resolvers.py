@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 import logging
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.const import CONF_MAC
+from homeassistant.const import CONF_MAC, CONF_WEBHOOK_ID
 from homeassistant.helpers import aiohttp_client
 from homeassistant.helpers import entity_registry as er
 
@@ -384,6 +384,97 @@ async def _resolve_samsung_tv_macs(hass: HomeAssistant, ctx: ResolverContext) ->
     return macs
 
 
+# ── Companion app phone resolver ───────────────────────────────────
+
+
+_MOBILE_APP = "mobile_app"
+
+
+def _push_enabled(app_data: Mapping[str, Any]) -> bool:
+    """mobile_app's own ``supports_push`` test: a cloud push URL and token,
+    or a local push channel. Repeated, not imported: importing mobile_app
+    pulls in cloud, alexa and camera."""
+    return (
+        "push_token" in app_data and "push_url" in app_data
+    ) or "push_websocket_channel" in app_data
+
+
+async def _resolve_mobile_app_notify_actions(
+    hass: HomeAssistant, ctx: ResolverContext
+) -> dict[str, str]:
+    """Each picked phone's own notify action, keyed by its notify entity:
+    ``{"notify.pixel_7": "notify.mobile_app_pixel_7"}``.
+
+    Pairs with a ``kind: notify`` / ``integration: mobile_app`` role. The
+    template walks the role and sends through each phone's action, not its
+    entity: ``notify.send_message`` carries only a title and a message, so
+    ``tag``, ``clear_notification`` and a tap's ``url`` / ``clickAction``
+    only reach the phone through ``notify.mobile_app_<device>``.
+
+    That name is the slug of the name the phone registered with, which
+    neither the entity id nor the friendly name keeps once renamed. It is
+    read from the legacy notify service's own target table in
+    ``hass.data["mobile_app"]`` (action name -> webhook id, the keys core's
+    ``util.get_notify_service`` reads), reached from the entity's config
+    entry. Reading rather than slugifying also catches two phones
+    registered under one name: they share one action, and only one of
+    them is its target.
+
+    Raises for any picked phone with no action of its own (push turned off
+    since, a shared name, the legacy platform not loaded): the template
+    looks every bound phone up in this mapping, and dropping one would
+    leave a phone the installer chose silent. Bound entities of the
+    recipe's other roles are not phones and drop out.
+    """
+    registry = er.async_get(hass)
+    phones = [
+        (entity_id, entry)
+        for entity_id in ctx.entity_ids
+        if (entry := registry.async_get(entity_id)) is not None
+        and entry.domain == "notify"
+        and entry.platform == _MOBILE_APP
+    ]
+    if not phones:
+        return {}
+
+    data = hass.data.get(_MOBILE_APP) or {}
+    registrations = data.get("config_entries") or {}
+    targets = getattr(data.get("notify"), "registered_targets", None) or {}
+    action_by_webhook = {webhook: name for name, webhook in targets.items()}
+
+    actions: dict[str, str] = {}
+    unreachable: list[str] = []
+    for entity_id, registry_entry in phones:
+        config_entry = (
+            hass.config_entries.async_get_entry(registry_entry.config_entry_id)
+            if registry_entry.config_entry_id
+            else None
+        )
+        webhook_id = config_entry.data.get(CONF_WEBHOOK_ID) if config_entry else None
+        registration = registrations.get(webhook_id)
+        service = action_by_webhook.get(webhook_id)
+        if (
+            registration is not None
+            and _push_enabled(registration.data.get("app_data") or {})
+            and service
+            and hass.services.has_service("notify", service)
+        ):
+            actions[entity_id] = f"notify.{service}"
+        else:
+            unreachable.append(config_entry.title if config_entry else entity_id)
+    if unreachable:
+        one = len(unreachable) == 1
+        it = "it" if one else "them"
+        raise ResolverError(
+            f"{', '.join(unreachable)} {'has' if one else 'have'} no notification "
+            f"action of {'its' if one else 'their'} own in Home Assistant. Check that "
+            "notifications are turned on in the Companion app, and if two phones "
+            f"share a name, rename one there. You can also leave {it} out of the "
+            "selection."
+        )
+    return actions
+
+
 # ── Registry ───────────────────────────────────────────────────────
 
 
@@ -397,6 +488,7 @@ RESOLVERS: dict[str, Resolver] = {
     "selora_home_health_sensor": _resolve_selora_home_health,
     "samsung_tv_mac": _resolve_samsung_tv_mac,
     "samsung_tv_macs": _resolve_samsung_tv_macs,
+    "mobile_app_notify_actions": _resolve_mobile_app_notify_actions,
 }
 
 

@@ -73,6 +73,11 @@ _VALID_KINDS: frozenset[str] = frozenset(
         # when the package consumes it as an automation trigger; templates
         # that read ``.state`` get a timestamp, not a value.
         "event",
+        # ``notify`` entities are message targets (a Companion app phone
+        # since core 2026.5). ``notify.send_message`` carries only a title
+        # and a message, so recipes that need a tap action or a tag pair
+        # the role with the ``mobile_app_notify_actions`` resolver.
+        "notify",
     }
 )
 
