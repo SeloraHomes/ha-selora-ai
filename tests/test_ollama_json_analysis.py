@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+import pytest
+
 from custom_components.selora_ai.llm_client import LLMClient
 from custom_components.selora_ai.providers import create_provider
 from custom_components.selora_ai.providers.ollama import OllamaProvider
@@ -89,3 +91,60 @@ async def test_a_provider_that_cannot_enforce_it_is_not_sent_it(hass: HomeAssist
     await client.analyze_home_data(_SNAPSHOT)
 
     assert "json_schema" not in seen
+
+
+async def test_an_ollama_that_refuses_the_schema_still_answers(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """An older Ollama may reject the schema: the analysis goes on without it,
+    and later requests no longer send it."""
+    from pytest_homeassistant_custom_component.test_util.aiohttp import (  # noqa: PLC0415
+        AiohttpClientMockResponse,
+    )
+
+    url = f"{HOST}/v1/chat/completions"
+
+    async def _answer(method: str, request_url: Any, data: Any) -> AiohttpClientMockResponse:
+        body = json.loads(data)
+        if "response_format" in body:
+            return AiohttpClientMockResponse(
+                method, request_url, status=400, json={"error": {"message": "invalid format"}}
+            )
+        return AiohttpClientMockResponse(method, request_url, text=_sse(json.dumps([_SUGGESTION])))
+
+    aioclient_mock.post(f"{HOST}/api/show", json={"capabilities": ["completion"]})
+    aioclient_mock.post(url, side_effect=_answer)
+    provider = OllamaProvider(hass, host=HOST, model="qwen3:1.7b")
+    client = LLMClient(hass, provider)
+
+    first = await client.analyze_home_data(_SNAPSHOT)
+    second = await client.analyze_home_data(_SNAPSHOT)
+
+    assert [s["alias"] for s in first] == [s["alias"] for s in second] == ["Sunset Alert"]
+    sent = [
+        "response_format" in json.loads(call[2])
+        for call in aioclient_mock.mock_calls
+        if "completions" in str(call[1])
+    ]
+    assert sent == [True, False, False]
+    assert provider.supports_json_schema is False
+    # The schema is the instance's to drop; a fresh provider asks again.
+    assert OllamaProvider(hass, host=HOST, model="qwen3:1.7b").supports_json_schema is True
+
+
+async def test_another_refusal_is_not_retried_without_the_schema(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Only a request that carried the schema is retried without it."""
+    aioclient_mock.post(f"{HOST}/api/show", json={"capabilities": ["completion"]})
+    aioclient_mock.post(
+        f"{HOST}/v1/chat/completions", status=400, json={"error": {"message": "bad request"}}
+    )
+    provider = OllamaProvider(hass, host=HOST, model="qwen3:1.7b")
+
+    with pytest.raises(ConnectionError):
+        _ = [c async for c in provider.send_request_stream("system", [])]
+
+    calls = [c for c in aioclient_mock.mock_calls if "completions" in str(c[1])]
+    assert len(calls) == 1
+    assert provider.supports_json_schema is True
