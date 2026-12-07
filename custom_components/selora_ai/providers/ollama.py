@@ -243,6 +243,7 @@ class OllamaProvider(OpenAICompatibleProvider):
             self._request_probe_at = now
             await self.async_refresh_tool_capability()
 
+    # Until the server refuses it: see ``repair_payload``.
     supports_json_schema = True
 
     def json_schema_fields(self, schema: dict[str, Any]) -> dict[str, Any]:
@@ -253,6 +254,29 @@ class OllamaProvider(OpenAICompatibleProvider):
                 "json_schema": {"name": "reply", "schema": schema},
             }
         }
+
+    def repair_payload(
+        self,
+        payload: dict[str, Any],
+        status: int,
+        body: str,
+    ) -> dict[str, Any] | None:
+        """Retry without the JSON schema an older Ollama refuses.
+
+        The schema only makes a small model's reply easier to read; refusing
+        the request over it would cost the reply itself. Once refused, it is
+        no longer sent, so later requests do not pay the retry.
+        """
+        repaired = super().repair_payload(payload, status, body)
+        if repaired is not None or status != 400 or "response_format" not in payload:
+            return repaired
+        self.supports_json_schema = False
+        _LOGGER.info(
+            "%s refused a JSON schema (%s); sending requests without one",
+            self.provider_name,
+            body[:120],
+        )
+        return {key: value for key, value in payload.items() if key != "response_format"}
 
     async def send_request(
         self, system: str, messages: list[dict[str, Any]], **kwargs: Any
