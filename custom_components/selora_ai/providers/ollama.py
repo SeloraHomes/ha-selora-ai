@@ -243,6 +243,17 @@ class OllamaProvider(OpenAICompatibleProvider):
             self._request_probe_at = now
             await self.async_refresh_tool_capability()
 
+    supports_json_schema = True
+
+    def json_schema_fields(self, schema: dict[str, Any]) -> dict[str, Any]:
+        """Ollama decodes against the schema, so the reply always parses."""
+        return {
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": "reply", "schema": schema},
+            }
+        }
+
     async def send_request(
         self, system: str, messages: list[dict[str, Any]], **kwargs: Any
     ) -> tuple[str | None, str | None]:
