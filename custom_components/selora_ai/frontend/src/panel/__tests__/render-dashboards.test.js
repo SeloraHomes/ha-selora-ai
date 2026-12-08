@@ -1,0 +1,132 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  dashboardSections,
+  readinessLine,
+  renderDashboardsPage,
+} from "../render-dashboards.js";
+
+function flatten(node) {
+  if (node == null || typeof node === "boolean") return "";
+  if (Array.isArray(node)) return node.map(flatten).join("");
+  if (typeof node === "object" && node.strings && "values" in node) {
+    let out = "";
+    node.strings.forEach((s, i) => {
+      out += s;
+      if (i < node.values.length) out += flatten(node.values[i]);
+    });
+    return out;
+  }
+  if (typeof node === "function") return "";
+  return String(node);
+}
+
+const TEAM = { kind: "integration", label: "Team Tracker", count: 0 };
+const PACKERS = {
+  slug: "packers-fan",
+  title: "Packers Fan",
+  tagline: "Game day in Lambeau green.",
+  kind: "dashboard",
+  released: "2026-12-01",
+  preview_url: "https://example.test/packers.webp",
+  readiness: { ready: true, needs: [{ ...TEAM, met: true }] },
+};
+const ENERGY = {
+  slug: "energy-wall",
+  title: "Energy Wall",
+  kind: "dashboard",
+  released: "2026-12-03",
+  readiness: {
+    ready: false,
+    needs: [{ kind: "device", label: "energy meters", count: 0, met: false }],
+  },
+};
+const LOCK = { slug: "auto-lock", title: "Auto Lock", category: "security" };
+
+function host({ installed = [] } = {}) {
+  return {
+    _t: (_key, fallback) => fallback,
+    _recipesCatalog: { recipes: [PACKERS, ENERGY, LOCK] },
+    _recipesList: { available: [], installed },
+    _recipeUpdateVersion: () => null,
+    _recipePreviews: {},
+  };
+}
+
+describe("dashboardSections", () => {
+  it("holds only dashboards, newest first, each once", () => {
+    const { mine, gallery } = dashboardSections(host());
+    expect(mine).toEqual([]);
+    expect(gallery.map((i) => i.entry.slug)).toEqual([
+      "energy-wall",
+      "packers-fan",
+    ]);
+  });
+
+  it("moves an installed dashboard to the home's own, with its address", () => {
+    const { mine, gallery } = dashboardSections(
+      host({
+        installed: [
+          { slug: "packers-fan", owned_dashboard: { url_path: "packers" } },
+        ],
+      }),
+    );
+    expect(mine.map((i) => [i.entry.slug, i.urlPath])).toEqual([
+      ["packers-fan", "packers"],
+    ]);
+    expect(gallery.map((i) => i.entry.slug)).toEqual(["energy-wall"]);
+  });
+
+  it("searches the gallery", () => {
+    const { gallery } = dashboardSections(host(), "lambeau");
+    expect(gallery.map((i) => i.entry.slug)).toEqual(["packers-fan"]);
+  });
+});
+
+describe("readinessLine", () => {
+  const t = { _t: (_k, f) => f };
+  it("says what a dashboard works with, or what it still needs", () => {
+    expect(readinessLine(t, PACKERS)).toEqual({
+      ok: true,
+      text: "Works with Team Tracker",
+    });
+    expect(readinessLine(t, ENERGY)).toEqual({
+      ok: false,
+      text: "Needs energy meters",
+    });
+    expect(readinessLine(t, { slug: "x" })).toBeNull();
+  });
+});
+
+describe("renderDashboardsPage", () => {
+  it("leads the gallery with each picture and opens a dashboard by its button", () => {
+    const navigate = vi.fn();
+    const page = renderDashboardsPage(
+      host({
+        installed: [
+          { slug: "packers-fan", owned_dashboard: { url_path: "packers" } },
+        ],
+      }),
+      { open: () => {}, navigate, actions: "", error: "" },
+    );
+    const text = flatten(page);
+    expect(text).toContain("Your dashboards");
+    expect(text).toContain("https://example.test/packers.webp");
+    expect(text).toContain("Needs energy meters");
+    expect(text).not.toContain("Auto Lock");
+  });
+
+  it("says when the home has every dashboard", () => {
+    const text = flatten(
+      renderDashboardsPage(
+        {
+          ...host({
+            installed: [{ slug: "packers-fan" }, { slug: "energy-wall" }],
+          }),
+        },
+        { open: () => {}, navigate: () => {}, actions: "", error: "" },
+      ),
+    );
+    expect(text).toContain("You have every dashboard in the catalog.");
+  });
+});

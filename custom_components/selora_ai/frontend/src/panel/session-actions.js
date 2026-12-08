@@ -3,6 +3,7 @@
 import { stripEntityMarkers } from "./chat-autocomplete.js";
 import { resetProposalDiffState } from "./render-proposal-diff.js";
 import { loadHomeSuggestions } from "./home-suggestions.js";
+import { isDashboardRecipe } from "./recipe-grid.js";
 
 const PANEL_PREFIX = "/selora-ai";
 const VALID_TABS = [
@@ -10,6 +11,7 @@ const VALID_TABS = [
   "automations",
   "scenes",
   "recipes",
+  "dashboards",
   "settings",
   "usage",
   "insights",
@@ -95,19 +97,25 @@ export function _setActiveTab(tab) {
 }
 
 // Jump from a recipe pill (on an automation/scene row) to the recipe that
-// installed it. Switches to the Recipes tab, closes the mobile sidebar, then
+// installed it. Switches to the Recipes tab (Dashboards for a recipe that
+// owns a dashboard), closes the mobile sidebar, then
 // routes through the deep-link opener so a recipe that's in the catalog but
 // not yet staged on disk still resolves.
 export function _openRecipeFromPill(slug) {
   if (!slug) return;
-  this._setActiveTab("recipes");
+  const known = [
+    ...(this._recipesList?.available || []),
+    ...(this._recipesCatalog?.recipes || []),
+  ].find((r) => r.slug === slug);
+  this._setActiveTab(isDashboardRecipe(known) ? "dashboards" : "recipes");
   this._showSidebar = false;
   this._recipesView = "list";
   this._openRecipeFromDeepLink?.(slug);
 }
 
 // URL helper for the recipes wizard. ``slug`` null →
-// ``/selora-ai/recipes``; otherwise → ``/selora-ai/recipes/<slug>``.
+// ``/selora-ai/recipes``; otherwise → ``/selora-ai/recipes/<slug>``
+// (``dashboards`` in place of ``recipes`` on the Dashboards page).
 //
 // We deliberately do NOT encode the current step in the URL. The
 // wizard's per-step state (typed inputs, picked device selections,
@@ -118,9 +126,10 @@ export function _openRecipeFromPill(slug) {
 // recipe is open. The ``step`` parameter is accepted for call-site
 // API compatibility and ignored.
 export function _setRecipeWizardUrl(slug) {
+  const page = this._activeTab === "dashboards" ? "dashboards" : "recipes";
   const target = slug
-    ? `${PANEL_PREFIX}/recipes/${encodeURIComponent(slug)}`
-    : `${PANEL_PREFIX}/recipes`;
+    ? `${PANEL_PREFIX}/${page}/${encodeURIComponent(slug)}`
+    : `${PANEL_PREFIX}/${page}`;
   const url = new URL(window.location);
   const slugChanged = url.pathname !== target;
   url.pathname = target;
@@ -177,11 +186,12 @@ export function _checkTabParam() {
   if (tab === "usage" && shouldLoad) this._loadUsageStats?.();
   // Same for /selora-ai/insights — load audit + health data on direct nav.
   if (tab === "insights" && shouldLoad) this._openInsights?.();
-  // Same story for /selora-ai/recipes — the user lands directly on the
+  // Same story for /selora-ai/recipes and /selora-ai/dashboards (one
+  // pipeline, two pages) — the user lands directly on the
   // tab without going through the click handler that calls
   // ``_loadRecipesList``. Without this they see an empty list until
   // they hit Refresh.
-  if (tab === "recipes") {
+  if (tab === "recipes" || tab === "dashboards") {
     if (shouldLoad) this._loadRecipesList?.();
     // /selora-ai/recipes/<slug>?step=N deep link: open the wizard
     // for that slug (if not already) and jump to the requested step

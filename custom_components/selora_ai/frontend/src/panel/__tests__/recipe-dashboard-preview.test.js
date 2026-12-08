@@ -50,6 +50,16 @@ describe("renderDashboardPreview", () => {
     expect(text).toContain("The Packers Fan dashboard");
   });
 
+  it("opens the installed dashboard from its picture", () => {
+    const open = vi.fn();
+    const picture = renderDashboardPreview(host(), "packers-fan", open);
+    expect(flatten(picture)).toContain(PICTURE);
+    const presses = handlers(picture);
+    expect(presses).toHaveLength(1);
+    presses[0]();
+    expect(open).toHaveBeenCalledWith("/packers-fan");
+  });
+
   it("shows nothing without a picture or an owned dashboard", () => {
     expect(renderDashboardPreview(host(null))).toBe("");
     expect(

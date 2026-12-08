@@ -10,6 +10,8 @@ import { usageStyles } from "./usage.css.js";
 import { insightsStyles } from "./insights.css.js";
 import { quickActionStyles } from "./quick-actions.css.js";
 import { fileAccessStyles } from "./file-access.css.js";
+import { recipeGridStyles } from "./recipes.css.js";
+import { dashboardsStyles } from "./dashboards.css.js";
 
 export {
   layoutStyles,
@@ -24,6 +26,8 @@ export {
   insightsStyles,
   quickActionStyles,
   fileAccessStyles,
+  recipeGridStyles,
+  dashboardsStyles,
 };
 
 export const allPanelStyles = [
@@ -39,4 +43,6 @@ export const allPanelStyles = [
   insightsStyles,
   quickActionStyles,
   fileAccessStyles,
+  recipeGridStyles,
+  dashboardsStyles,
 ];

@@ -313,8 +313,17 @@ class SeloraAIPanel extends LitElement {
       _recipesCatalogBusy: { type: Boolean },
       _recipesCatalogError: { type: String },
       _recipesCatalogSearch: { type: String },
-      // 1-based page for the paginated catalog list (below the featured strip).
+      // 1-based page of the Recipes grid.
       _catalogPage: { type: Number },
+      // The Recipes grid's filter chip: "all", "installed", "updates",
+      // "automations", "dashboards" or "category:<id>".
+      _recipesFilter: { type: String },
+      _dashboardsSearch: { type: String },
+      // Whether "Add from URL or file" is open.
+      _recipesAddOpen: { type: Boolean },
+      // {slug: data URL | ""} pictures of downloaded dashboard recipes,
+      // read from their archives for their cards ("" = none).
+      _recipePreviews: { type: Object },
       _recipeWizardSlug: { type: String },
       _recipeWizardDetail: { type: Object },
       _recipeWizardInputs: { type: Object },
@@ -649,6 +658,10 @@ class SeloraAIPanel extends LitElement {
     this._recipesCatalogError = null;
     this._recipesCatalogSearch = "";
     this._catalogPage = 1;
+    this._recipesFilter = "all";
+    this._dashboardsSearch = "";
+    this._recipesAddOpen = false;
+    this._recipePreviews = {};
     this._recipeWizardSlug = null;
     this._recipeWizardDetail = null;
     this._recipeWizardInputs = {};
@@ -3362,13 +3375,10 @@ class SeloraAIPanel extends LitElement {
       }
     }
     // The localStorage hydrate above is only for instant paint. The
-    // server applies the min-version gate per request, so a cached
-    // catalog must NOT be treated as authoritative — re-fetch on every
-    // open (the server's own TTL makes this cheap) so recipes that became
-    // incompatible (upgrade, or a recipe that newly declared a floor) are
-    // re-filtered out. Skip the network only when we already fetched this
-    // session; "Check for updates" (force) always fetches.
-    if (!force && this._recipesCatalogFetched) return;
+    // server applies the min-version gate and reads each recipe's
+    // readiness against this home per request, so re-fetch on every
+    // open (the server's own TTL makes this cheap): a device added since
+    // the last open changes what is ready.
     this._recipesCatalogBusy = true;
     try {
       const result = await this.hass.callWS({
@@ -3392,7 +3402,11 @@ class SeloraAIPanel extends LitElement {
         localStorage.setItem(
           cacheKey,
           JSON.stringify({
-            recipes: result.recipes || [],
+            // Readiness describes the home at this moment; the next
+            // open reads it fresh.
+            recipes: (result.recipes || []).map(
+              ({ readiness: _readiness, ...rest }) => rest,
+            ),
             installed_slugs: result.installed_slugs || [],
             generated_at: result.generated_at || "",
           }),
@@ -3408,28 +3422,6 @@ class SeloraAIPanel extends LitElement {
     } finally {
       this._recipesCatalogBusy = false;
     }
-  }
-
-  // Substring search across the catalog (title + tags + description).
-  // Pure render-time filter so we don't re-fetch on every keystroke.
-  _filteredCatalog() {
-    const cat = this._recipesCatalog;
-    if (!cat) return [];
-    const q = (this._recipesCatalogSearch || "").trim().toLowerCase();
-    if (!q) return cat.recipes;
-    return cat.recipes.filter((r) => {
-      const hay = [
-        r.title,
-        r.description,
-        r.category,
-        r.category_title,
-        ...(r.tags || []),
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(q);
-    });
   }
 
   _onRecipesCatalogSearch(value) {
@@ -4938,6 +4930,23 @@ class SeloraAIPanel extends LitElement {
               >
             </div>
             <div
+              class="tab ${this._activeTab === "dashboards" ? "active" : ""}"
+              @click=${() => {
+                this._setActiveTab("dashboards");
+                this._showSidebar = false;
+                this._recipesView = "list";
+                this._loadRecipesList();
+              }}
+            >
+              <span class="tab-inner"
+                ><ha-icon
+                  icon="mdi:view-dashboard-outline"
+                  class="tab-icon"
+                ></ha-icon
+                >${this._t("nav_dashboards", "Dashboards")}</span
+              >
+            </div>
+            <div
               class="tab ${this._activeTab === "insights" ? "active" : ""}"
               @click=${() => {
                 this._setActiveTab("insights");
@@ -5050,6 +5059,21 @@ class SeloraAIPanel extends LitElement {
                         >
                           <ha-icon icon="mdi:book-open-variant"></ha-icon>
                           Recipes
+                        </button>
+                        <button
+                          class="overflow-item ${
+                            this._activeTab === "dashboards" ? "active" : ""
+                          }"
+                          @click=${() => {
+                            this._showOverflowMenu = false;
+                            this._setActiveTab("dashboards");
+                            this._showSidebar = false;
+                            this._recipesView = "list";
+                            this._loadRecipesList();
+                          }}
+                        >
+                          <ha-icon icon="mdi:view-dashboard-outline"></ha-icon>
+                          ${this._t("nav_dashboards", "Dashboards")}
                         </button>
                         <button
                           class="overflow-item ${
@@ -5490,7 +5514,11 @@ class SeloraAIPanel extends LitElement {
           ${this._activeTab === "chat" ? this._renderChat() : ""}
           ${this._activeTab === "automations" ? this._renderAutomations() : ""}
           ${this._activeTab === "scenes" ? this._renderScenes() : ""}
-          ${this._activeTab === "recipes" ? this._renderRecipesV2() : ""}
+          ${
+            this._activeTab === "recipes" || this._activeTab === "dashboards"
+              ? this._renderRecipesV2()
+              : ""
+          }
           ${this._activeTab === "settings" ? this._renderSettings() : ""}
           ${this._activeTab === "usage" ? this._renderUsage() : ""}
           ${this._activeTab === "insights" ? this._renderInsights() : ""}

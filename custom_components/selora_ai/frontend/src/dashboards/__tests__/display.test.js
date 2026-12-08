@@ -5,6 +5,7 @@ import {
   escapeLeaves,
   fontUrls,
   isEditing,
+  recipeLink,
   returnTarget,
   wantsFullscreen,
 } from "../display.js";
@@ -64,6 +65,34 @@ describe("fontUrls", () => {
 
   it("never builds a URL from anything but a slug", () => {
     expect(fontUrls({ fonts: ["../../x", "a b"] }, "/f")).toEqual([]);
+  });
+});
+
+describe("recipeLink", () => {
+  const settings = { ...PACKERS, slug: "packers-fan", title: "Packers Fan" };
+  const admin = { isAdmin: true, editing: false };
+
+  it("leads an administrator back to the recipe", () => {
+    expect(recipeLink(settings, admin)).toEqual({
+      href: "/selora-ai/dashboards/packers-fan",
+      label: "Packers Fan recipe · Change devices →",
+    });
+  });
+
+  it("speaks the person's language", () => {
+    const strings = {
+      dashboard_helper_recipe_link: "Recette {title}",
+      dashboard_helper_change: "Changer d'appareils",
+    };
+    expect(recipeLink(settings, admin, strings).label).toBe(
+      "Recette Packers Fan · Changer d'appareils →",
+    );
+  });
+
+  it("shows nothing to someone who cannot change a recipe, or while editing", () => {
+    expect(recipeLink(settings, { isAdmin: false, editing: false })).toBe(null);
+    expect(recipeLink(settings, { isAdmin: true, editing: true })).toBe(null);
+    expect(recipeLink(null, admin)).toBe(null);
   });
 });
 

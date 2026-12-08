@@ -370,25 +370,40 @@ async def test_a_wall_tablet_learns_how_the_dashboard_shows(
     token = await hass.auth.async_create_refresh_token(tablet, CLIENT_ID)
     client = await hass_ws_client(hass, hass.auth.async_create_access_token(token))
 
-    await client.send_json({"id": 1, "type": "selora_ai/dashboards/display"})
+    await client.send_json({"id": 1, "type": "selora_ai/dashboards/display", "language": "fr"})
     reply = await client.receive_json()
 
     assert reply["success"], reply
-    assert reply["result"] == {
-        "dashboards": {
-            SLUG: {
-                "fullscreen": True,
-                "keep_awake": True,
-                "return_after": 5,
-                "fonts": ["barlow-condensed", "bebas-neue"],
-            }
-        },
-        "fonts_url": "/api/selora_ai/fonts",
+    result = reply["result"]
+    assert result["dashboards"] == {
+        SLUG: {
+            "fullscreen": True,
+            "keep_awake": True,
+            "return_after": 5,
+            "fonts": ["barlow-condensed", "bebas-neue"],
+            # For the link back to the recipe.
+            "slug": SLUG,
+            "title": "Packers Fan",
+        }
     }
+    assert result["fonts_url"] == "/api/selora_ai/fonts"
+    # The helper's words, in the person's language.
+    assert result["strings"]["dashboard_helper_full_screen"] == "Plein écran"
 
     assert (await async_uninstall(hass, SLUG)).ok
     await client.send_json({"id": 2, "type": "selora_ai/dashboards/display"})
     assert (await client.receive_json())["result"]["dashboards"] == {}
+
+
+def test_the_helper_speaks_any_language_it_has_and_english_otherwise() -> None:
+    assert (
+        dashboard_display.helper_strings("pt-BR")["dashboard_helper_full_screen"] == "Ecrã inteiro"
+    )
+    english = dashboard_display.helper_strings("xx")
+    assert english["dashboard_helper_full_screen"] == "Full screen"
+    # A language code never names another file.
+    assert dashboard_display.helper_strings("../strings") == english
+    assert all(english[key] for key in dashboard_display.HELPER_STRINGS)
 
 
 async def test_the_helper_is_added_to_every_page(hass: HomeAssistant, tmp_path: Path) -> None:
