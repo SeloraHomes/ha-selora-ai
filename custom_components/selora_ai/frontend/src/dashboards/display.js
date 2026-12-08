@@ -31,6 +31,22 @@ export function fontUrls(settings, fontsUrl, loaded = new Set()) {
     .map((id) => ({ id, href: `${fontsUrl}/${id}.css` }));
 }
 
+// The link at the bottom of a recipe's dashboard, back to its recipe in
+// Selora AI, or null. Administrators only (no one else can change a
+// recipe), and not while the dashboard is being edited.
+export function recipeLink(settings, { isAdmin, editing }, strings = {}) {
+  if (!settings?.slug || !isAdmin || editing) return null;
+  const title = settings.title || settings.slug;
+  const recipe = (
+    strings.dashboard_helper_recipe_link || "{title} recipe"
+  ).replace("{title}", title);
+  const change = strings.dashboard_helper_change || "Change devices";
+  return {
+    href: `/selora-ai/dashboards/${encodeURIComponent(settings.slug)}`,
+    label: `${recipe} · ${change} →`,
+  };
+}
+
 // Whether an Escape press is for full screen. Escape also closes Home
 // Assistant's dialogs and clears fields: a press from inside a dialog
 // (whose focus is there while it is open) or a text field is theirs.

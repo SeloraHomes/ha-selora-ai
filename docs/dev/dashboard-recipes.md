@@ -79,9 +79,33 @@ Two recipes shape this note:
     dashboard this is and that has not left it: never someone using Home
     Assistant on a desktop.
   - **The helper is on every page** (`frontend.add_extra_js_url`), so it is
-    small (no lit) and does nothing on a dashboard that asked for nothing.
-    Any signed-in person may read the settings: a wall tablet is rarely an
-    administrator.
+    small (no lit, no locale data: its few words come from the integration's
+    translations in the asker's language) and does nothing off a recipe
+    dashboard. Any signed-in person may read the settings: a wall tablet is
+    rarely an administrator.
+  - **Back to the recipe, for administrators.** The helper adds a link at
+    the bottom of every recipe dashboard to its recipe in Selora AI
+    (`/selora-ai/dashboards/<slug>`), where its devices change. Not "edit the
+    dashboard": the next Reconfigure rewrites the document. Hidden while
+    the dashboard is being edited.
+- **Dashboards have their own page; each recipe shows once.** A recipe that
+  owns a dashboard is listed under Dashboards, never Recipes, so it is chosen
+  by its picture and Recipes by the devices it works with. Same catalog,
+  wizard, updates and readiness; only the page differs, and a recipe opened
+  from Dashboards lives at `/selora-ai/dashboards/<slug>` and goes back there.
+  An installed dashboard leaves the gallery for "Your dashboards" (Open,
+  Manage), so it never shows twice; tabs that repeated a recipe up to three
+  times, drawn differently each time, were confusing. The gallery shows the
+  picture at full card width; the catalog marks a dashboard with
+  `kind: dashboard` and may give its picture as `preview_url`, kept only when
+  hosted beside the catalog (every browser opening the page loads it); a
+  downloaded one's picture comes from its archive. Recipes is one grid of
+  same-shaped cards that chips (Installed, Updates, each category) only narrow.
+- **A card's "Ready to install" is the wizard's own answer.** The catalog and
+  list responses carry `readiness`, computed by `recipes/readiness.py` from
+  the resolver's role matcher and the install's integration test, never
+  taken from the catalog. Only required roles count. A role that does not
+  parse leaves the card without a status rather than guessing.
 - **No font or asset hosts.** A recipe lists the bundled fonts it uses in
   `dashboard.uses.fonts` (`inter`, `barlow-condensed`, `bebas-neue`; served
   from `frontend/fonts/`). Any other font ships in the archive (the font

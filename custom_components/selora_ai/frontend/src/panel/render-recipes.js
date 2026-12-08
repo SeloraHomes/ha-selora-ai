@@ -2,7 +2,7 @@
 //
 // Three views, one host element, switched by ``host._recipesView``:
 //
-//   "list"      — Available + Installed cards.
+//   "list"      — one grid of recipes, narrowed by search and filters.
 //   "wizard"    — Inputs form, role-resolution preview, Install button.
 //   "result"    — Final outcome: success card or punch list.
 //
@@ -18,10 +18,23 @@ import {
   renderDashboardPreview,
   renderOwnedDashboardOutcome,
 } from "./recipe-dashboard-preview.js";
+import { renderDashboardsPage } from "./render-dashboards.js";
 import {
   renderMarketplacePanel,
   waitsOnMarketplace,
 } from "./recipe-marketplace.js";
+import {
+  catalogPending,
+  filterItems,
+  isDashboardRecipe,
+  paginate,
+  recipeFilters,
+  recipeItems,
+  renderFilterChips,
+  renderRecipeCard,
+  renderSkeletonCards,
+  sortItems,
+} from "./recipe-grid.js";
 
 const _ACCEPTED_SUFFIXES = [".tar.gz", ".tgz", ".zip"];
 
@@ -702,14 +715,6 @@ const _STYLE = html`
     .recipe-card-actions .btn ha-icon {
       --mdc-icon-size: 16px;
     }
-    /* Catalog (CDN-fetched recipes) — distinct visual treatment from
-       locally-bundled "Available" recipes so users can tell them
-       apart. Grid of cards with a search box at the top. */
-    .catalog-section {
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
     .icon-spin {
       animation: pi-spin 1s linear infinite;
     }
@@ -719,11 +724,6 @@ const _STYLE = html`
       color: var(--secondary-text-color);
       line-height: 1.6;
       max-width: 70ch;
-    }
-    .catalog-controls {
-      display: flex;
-      gap: 8px;
-      align-items: center;
     }
     .catalog-override-banner {
       display: flex;
@@ -761,24 +761,6 @@ const _STYLE = html`
     .catalog-error ha-icon {
       --mdc-icon-size: 18px;
     }
-    .catalog-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
-      gap: 16px;
-      align-items: stretch;
-    }
-    /* Featured strip: the prominent "highlighted" cards. With 2 items this
-       lays out 2-across on a wide panel and stacks on narrow. */
-    .catalog-grid-featured {
-      grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
-    }
-    .catalog-card-featured {
-      border-color: color-mix(
-        in srgb,
-        var(--selora-accent) 35%,
-        var(--divider-color)
-      );
-    }
     .catalog-pagination {
       display: flex;
       align-items: center;
@@ -791,197 +773,6 @@ const _STYLE = html`
       color: var(--secondary-text-color);
       min-width: 84px;
       text-align: center;
-    }
-    .catalog-card {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      padding: 20px;
-      border: 1px solid var(--divider-color);
-      border-radius: 14px;
-      background: var(--card-background-color);
-      transition:
-        border-color 140ms ease,
-        transform 140ms ease,
-        box-shadow 140ms ease;
-    }
-    .catalog-card:hover {
-      border-color: color-mix(in srgb, var(--selora-accent) 50%, transparent);
-      transform: translateY(-2px);
-      box-shadow: 0 6px 20px
-        color-mix(in srgb, var(--selora-accent) 10%, transparent);
-    }
-    /* The whole card is the click target (no Install button); clicking
-       opens the recipe's Overview. */
-    .catalog-card-clickable {
-      cursor: pointer;
-      text-align: left;
-    }
-    .catalog-card-clickable:focus-visible {
-      outline: 2px solid var(--selora-accent);
-      outline-offset: 2px;
-    }
-    /* While a catalog recipe's bundle downloads after a click. */
-    .catalog-card.is-staging {
-      cursor: progress;
-      opacity: 0.7;
-    }
-    .catalog-card-spinner {
-      --mdc-icon-size: 20px;
-      color: var(--selora-accent);
-      flex-shrink: 0;
-    }
-    .catalog-card-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-    /* Category + Installed pills sit together at the top of the card. */
-    .catalog-card-pills {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-    /* Footer strip of integration brand chips — logo + name, matching
-       the selorahomes.com integrations styling. The logo is an app-icon
-       tile with a thin white ring so a coloured mark reads on any theme;
-       the name gives the context a bare mark lacks. Wraps when a recipe
-       spans several integrations. */
-    .recipe-brands {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    .recipe-brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      padding: 5px 14px 5px 5px;
-      border-radius: 12px;
-      background: var(--secondary-background-color);
-      border: 1px solid var(--divider-color);
-    }
-    .recipe-brand-logo {
-      width: 34px;
-      height: 34px;
-      border-radius: 8px;
-      background: #fff;
-      padding: 2px;
-      box-sizing: border-box;
-      object-fit: contain;
-      flex-shrink: 0;
-    }
-    .recipe-brand-name {
-      font-size: 14px;
-      font-weight: 600;
-      color: var(--primary-text-color);
-    }
-    .catalog-card-title {
-      font-size: 17px;
-      font-weight: 700;
-      line-height: 1.25;
-      color: var(--primary-text-color);
-      margin-top: 2px;
-    }
-    .catalog-card-category {
-      flex-shrink: 0;
-      padding: 3px 9px;
-      border-radius: 999px;
-      background: color-mix(in srgb, #06b6d4 16%, transparent);
-      color: #06b6d4;
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-    }
-    .catalog-card-meta {
-      font-size: 11px;
-      color: var(--secondary-text-color);
-    }
-    .catalog-card-desc {
-      font-size: 13px;
-      color: var(--secondary-text-color);
-      line-height: 1.55;
-      display: -webkit-box;
-      -webkit-line-clamp: 3;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-    }
-    .catalog-card-tags {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-    }
-    .catalog-tag {
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: var(--secondary-background-color);
-      color: var(--secondary-text-color);
-      font-size: 11px;
-    }
-    /* The footer (brand strip + actions) is pinned to the card bottom as
-       one unit, so the logos sit directly above the buttons instead of
-       floating mid-card with a gap, and buttons still align across a
-       grid row. */
-    .catalog-card-footer {
-      margin-top: auto;
-      padding-top: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    /* Actions sit at the bottom, right-aligned; a catalog card's lone
-       Install stretches full-width via .catalog-install-btn, while an
-       installed card's Uninstall / Manage / Configure sit as a
-       natural-width row. */
-    .catalog-card-actions {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: flex-end;
-      gap: 8px;
-    }
-    .catalog-card-actions .btn {
-      min-width: 104px;
-      justify-content: center;
-    }
-    .catalog-install-btn {
-      flex: 1 1 100%;
-      width: 100%;
-      justify-content: center;
-    }
-    .catalog-installed-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: color-mix(
-        in srgb,
-        var(--success-color, #2e7d32) 16%,
-        transparent
-      );
-      color: var(--success-color, #2e7d32);
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-    }
-    .catalog-installed-badge ha-icon {
-      --mdc-icon-size: 12px;
-    }
-    /* An installed recipe the catalog has a newer version of: the info
-       colour, so it reads as "something to do" next to the green
-       Installed state it replaces. */
-    .catalog-installed-badge.is-update {
-      background: color-mix(
-        in srgb,
-        var(--info-color, #0288d1) 16%,
-        transparent
-      );
-      color: var(--info-color, #0288d1);
     }
     .recipe-installed-badge {
       display: inline-flex;
@@ -2208,11 +1999,10 @@ const _STYLE = html`
       gap: 10px;
       margin-left: auto;
     }
-    /* .wizard-back defaults to align-self: flex-start (for the result
-       view where it stands alone); center it here so it lines up with
-       the action buttons on the same row. */
-    .overview-actions .wizard-back {
-      align-self: center;
+    /* The way back sits at the top of a recipe's page, where a page's
+       way back always is. */
+    .wizard-back-top {
+      margin-bottom: 4px;
     }
     .overview-actions-hint {
       font-size: var(--selora-fs-sm);
@@ -3529,7 +3319,7 @@ function _renderInstallSourceCard(host) {
   };
 
   return html`
-    <details class="install-disclosure" ?open=${!!error}>
+    <details class="install-disclosure" open>
       <summary class="install-disclosure-summary">
         <ha-icon icon="mdi:package-variant-closed"></ha-icon>
         <span
@@ -3867,7 +3657,7 @@ function _renderInstalledDetails(host, record, description, opts = {}) {
                         <span class="recipe-details-role"
                           >${_humanizeRole(k)}:</span
                         >
-                        ${String(inputs[k])}
+                        ${settingValue(host, inputs[k])}
                       </div>`,
                   )}
                 </div>
@@ -3942,39 +3732,29 @@ function _humanizeRole(s) {
 function _renderListView(host) {
   const available = host._recipesList?.available || [];
   const installed = host._recipesList?.installed || [];
-  const availableBySlug = Object.fromEntries(available.map((m) => [m.slug, m]));
-  const installedSlugs = new Set(installed.map((r) => r.slug));
-  // Partition on-disk bundles + install records so nothing goes
-  // unreachable:
-  //  - installedAvailable: installed + bundle present → management card
-  //  - onlyInstalled:      installed but bundle went missing → repair card
-  //  - stagedLocal:        staged on disk, not installed, and not in the
-  //                        catalog (file/URL upload) → its own section,
-  //                        the only panel surface that can reopen them.
-  const onlyInstalled = installed.filter((r) => !availableBySlug[r.slug]);
-  const installedAvailable = available.filter((m) =>
-    installedSlugs.has(m.slug),
+  const onDisk = new Set(available.map((m) => m.slug));
+  // Installed, its files gone, and no catalog card to fetch them again
+  // from: only Uninstall works.
+  const listed = new Set(
+    (host._recipesCatalog?.recipes || []).map((e) => e.slug),
   );
-  // Local bundles present on disk but NOT installed and NOT in the
-  // catalog — i.e. side-loaded via "Install from a URL or file". They
-  // stay visible (with an Install button) under their own heading;
-  // catalog recipes already show in the browse grid, so exclude those
-  // to avoid a duplicate card.
-  const catalogBySlug = new Map(
-    (host._recipesCatalog?.recipes || []).map((r) => [r.slug, r]),
+  const orphaned = installed.filter(
+    (r) => !onDisk.has(r.slug) && !listed.has(r.slug),
   );
-  const catalogSlugs = new Set(catalogBySlug.keys());
-  const stagedLocal = available.filter(
-    (m) => !installedSlugs.has(m.slug) && !catalogSlugs.has(m.slug),
+  const items = recipeItems(host).filter((i) => !isDashboardRecipe(i.entry));
+  const counts = recipeFilters(items);
+  counts.installed += orphaned.length;
+  const filter = host._recipesFilter || "all";
+  const shown = sortItems(
+    filterItems(items, filter, host._recipesCatalogSearch),
   );
-  // A loaded manifest has no category; borrow the catalog entry's
-  // category_title (by slug) so an installed recipe keeps its category
-  // pill just like it had in the browse grid.
-  const withCategory = (m) => {
-    if (m.category_title) return m;
-    const cat = catalogBySlug.get(m.slug)?.category_title;
-    return cat ? { ...m, category_title: cat } : m;
-  };
+  const { items: pageItems, page, pages } = paginate(shown, host._catalogPage);
+  const showOrphans =
+    orphaned.length > 0 && (filter === "all" || filter === "installed");
+  const pending =
+    !pageItems.length &&
+    !(host._recipesCatalogSearch || "").trim() &&
+    catalogPending(host);
 
   return html`
     <div class="recipes-root">
@@ -3982,278 +3762,197 @@ function _renderListView(host) {
         <div class="recipes-h1">
           ${host._t("recipes_list_title", "Recipes")}
         </div>
-        <button
-          class="filter-row-action"
-          @click=${() => {
-            host._loadRecipesList();
-            host._loadRecipesCatalog(true);
-          }}
-          title=${host._t(
-            "recipes_list_check_updates_title",
-            "Check selorahomes.com for new and updated recipes",
-          )}
-          ?disabled=${host._recipesBusy || host._recipesCatalogBusy}
-        >
-          <ha-icon
-            class=${host._recipesCatalogBusy ? "icon-spin" : ""}
-            icon="mdi:refresh"
-          ></ha-icon>
-          ${
-            host._recipesCatalogBusy
-              ? host._t("recipes_list_checking", "Checking…")
-              : host._t(
-                  "recipes_list_check_updates_button",
-                  "Check for updates",
-                )
-          }
-        </button>
+        <div class="recipes-header-actions">
+          ${_renderAddButton(host)} ${_renderRefreshButton(host)}
+        </div>
       </div>
 
       <p class="recipes-intro">
         ${host._t(
           "recipes_list_intro",
-          "Recipes are ready-made automations you install in one step — a leak lockdown, a bedtime routine, a tornado alert. Selora checks each recipe against the devices in your home, then wires it up for you. Pick one below to get started.",
+          "Ready-made automations, checked against your devices and set up in one step.",
         )}
       </p>
 
-      ${_renderInstallSourceCard(host)} ${_renderCatalogSection(host)}
       ${
-        installedAvailable.length > 0
-          ? html`
-              <div class="recipes-section-title">
-                ${host._t("recipes_list_installed_section", "Installed recipes")}
-              </div>
-              <div class="catalog-grid">
-                ${installedAvailable.map((m) =>
-                  _renderCatalogCard(host, withCategory(m), true),
-                )}
-              </div>
-            `
+        host._recipesAddOpen || host._recipesInstallError
+          ? _renderInstallSourceCard(host)
           : ""
       }
+      ${_renderRecipesSearch(host)} ${_renderCatalogOverride(host)}
+      ${pending ? "" : renderFilterChips(host, counts)}
+      ${host._recipesCatalogError ? _renderCatalogError(host) : ""}
       ${
-        stagedLocal.length > 0
-          ? html`
-              <div class="recipes-section-title">
-                ${host._t("recipes_list_staged", "On this device")}
-              </div>
-              <div class="catalog-grid">
-                ${stagedLocal.map((m) =>
-                  _renderCatalogCard(host, withCategory(m), false),
+        pending
+          ? renderSkeletonCards(host, "recipe", 6)
+          : pageItems.length
+            ? html`<div class="recipe-grid">
+                ${pageItems.map((item) =>
+                  renderRecipeCard(host, item, (entry) =>
+                    _openRecipeCard(host, entry),
+                  ),
                 )}
-              </div>
-            `
-          : ""
-      }
-      ${
-        onlyInstalled.length > 0
-          ? html`
-              <div class="recipes-section-title">
-                ${host._t(
-                  "recipes_list_installed_missing_bundle",
-                  "Installed (bundle missing from disk)",
-                )}
-              </div>
-              <div style="display:flex;flex-direction:column;gap:10px;">
-                ${onlyInstalled.map(
-                  (rec) => html`
-                    <div class="recipe-card">
-                      <div class="recipe-card-body">
-                        <div class="recipe-card-title">
-                          ${rec.title}
-                          <span class="recipe-installed-badge"
-                            >${host._t(
-                              "recipes_card_installed_badge",
-                              "Installed",
-                            )}</span
-                          >
-                        </div>
-                        <div class="recipe-card-meta">
-                          v${rec.version} ·
-                          ${host._t("recipes_list_package_label", "package:")}
-                          ${rec.package_path}
-                        </div>
-                      </div>
-                      <div class="recipe-card-actions">
-                        <button
-                          class="btn btn-outline"
-                          @click=${() => host._uninstallRecipe(rec.slug)}
-                          ?disabled=${host._recipesBusy}
-                        >
-                          ${host._t("recipes_card_uninstall_button", "Uninstall")}
-                        </button>
-                      </div>
-                    </div>
-                  `,
-                )}
-              </div>
-            `
-          : ""
-      }
-    </div>
-  `;
-}
-
-// "Browse recipes" section sourced from the public catalog
-// (selorahomes.com/api/recipes.json). Updates ship without a
-// new integration release. Search box filters client-side.
-function _renderCatalogSection(host) {
-  const cat = host._recipesCatalog;
-  // "Installed" reflects actual install records (refreshed on
-  // install/uninstall), not on-disk presence — a staged-but-uninstalled
-  // bundle must not keep the catalog card flagged INSTALLED.
-  const installedSlugs = new Set(
-    (host._recipesList?.installed || []).map((r) => r.slug),
-  );
-  const filtered = host._filteredCatalog
-    ? host._filteredCatalog()
-    : cat?.recipes || [];
-  const currentOverride = catalogUrlOverride();
-  return html`
-    <div class="catalog-section">
-      <div class="filter-row">
-        <div class="filter-input-wrap" style="flex:1 1 260px;">
-          <ha-icon icon="mdi:magnify"></ha-icon>
-          <input
-            type="text"
-            placeholder=${host._t(
-              "recipes_catalog_search_placeholder",
-              "Search recipes…",
-            )}
-            .value=${host._recipesCatalogSearch || ""}
-            @input=${(e) => host._onRecipesCatalogSearch(e.target.value)}
-          />
-          ${
-            host._recipesCatalogSearch
-              ? html`<ha-icon
-                  icon="mdi:close-circle"
-                  style="--mdc-icon-size:16px;cursor:pointer;opacity:0.5;flex-shrink:0;"
-                  @click=${() => host._onRecipesCatalogSearch("")}
-                ></ha-icon>`
-              : ""
-          }
-        </div>
-      </div>
-      ${
-        currentOverride
-          ? html`<div class="catalog-override-banner">
-              <ha-icon icon="mdi:flask-outline"></ha-icon>
-              ${host._t(
-                "recipes_catalog_source_overridden",
-                "Catalog source overridden:",
-              )}
-              <code>${currentOverride}</code>
-            </div>`
-          : ""
-      }
-      ${
-        host._recipesCatalogError
-          ? html`<div class="catalog-error">
-              <ha-icon icon="mdi:cloud-off-outline"></ha-icon>
-              ${host._t(
-                "recipes_catalog_unreachable",
-                "Couldn't reach the recipes catalog:",
-              )}
-              ${host._recipesCatalogError}
-            </div>`
-          : !cat
-            ? html`<div class="catalog-loading">
-                ${
-                  host._recipesCatalogBusy
-                    ? host._t("recipes_catalog_fetching", "Fetching catalog…")
-                    : host._t(
-                        "recipes_catalog_will_load",
-                        "Catalog will load here.",
-                      )
-                }
               </div>`
-            : filtered.length === 0
-              ? (host._recipesCatalogSearch || "").trim()
-                ? html`<div class="catalog-loading">
-                    ${host._t(
-                      "recipes_catalog_no_matches_prefix",
-                      "No matches for",
-                    )}
-                    &ldquo;${host._recipesCatalogSearch}&rdquo;.
-                  </div>`
-                : html`<div class="catalog-loading">
-                    ${host._t(
-                      "recipes_catalog_empty",
-                      "No recipes in this catalog yet.",
-                    )}
-                  </div>`
-              : _renderCatalogResults(host, filtered, installedSlugs)
+            : showOrphans
+              ? ""
+              : _renderGridEmpty(host, filter)
+      }
+      ${pages > 1 ? _renderCatalogPagination(host, page, pages) : ""}
+      ${showOrphans ? _renderOrphanedRecords(host, orphaned) : ""}
+    </div>
+  `;
+}
+
+function _renderRecipesSearch(host) {
+  return html`
+    <div class="filter-input-wrap recipes-search">
+      <ha-icon icon="mdi:magnify"></ha-icon>
+      <input
+        type="text"
+        placeholder=${host._t("recipes_search_placeholder", "Search recipes")}
+        .value=${host._recipesCatalogSearch || ""}
+        @input=${(e) => host._onRecipesCatalogSearch(e.target.value)}
+      />
+      ${
+        host._recipesCatalogSearch
+          ? html`<ha-icon
+              icon="mdi:close-circle"
+              style="--mdc-icon-size:16px;cursor:pointer;opacity:0.5;flex-shrink:0;"
+              @click=${() => host._onRecipesCatalogSearch("")}
+            ></ha-icon>`
+          : ""
       }
     </div>
   `;
 }
 
-// How many catalog recipes show per page below the featured strip.
-const _CATALOG_PAGE_SIZE = 6;
-
-// Split the catalog into a featured strip (the 2 newest by release date) and a
-// paginated list of the rest. While a search is active there's no featured
-// strip — every match is just paginated.
-function _renderCatalogResults(host, filtered, installedSlugs) {
-  const searching = !!(host._recipesCatalogSearch || "").trim();
-
-  // Installed recipes are shown in their own section below (as their own
-  // cards), so keep them out of Featured / the browse grid entirely.
-  const browseable = filtered.filter((e) => !installedSlugs.has(e.slug));
-
-  let featured = [];
-  let rest = browseable;
-  if (!searching) {
-    const byDate = [...browseable].sort((a, b) =>
-      String(b.released || "").localeCompare(String(a.released || "")),
-    );
-    featured = byDate.slice(0, 2);
-    rest = byDate.slice(2);
-  }
-
-  const totalPages = Math.max(1, Math.ceil(rest.length / _CATALOG_PAGE_SIZE));
-  const page = Math.min(Math.max(1, host._catalogPage || 1), totalPages);
-  const start = (page - 1) * _CATALOG_PAGE_SIZE;
-  const pageItems = rest.slice(start, start + _CATALOG_PAGE_SIZE);
-
-  const card = (entry, isFeatured) =>
-    _renderCatalogCard(host, entry, false, isFeatured);
-
+// Beside "Check for updates", away from the search box: it adds a recipe
+// from elsewhere, it does not search.
+// Fetch the catalog again and reread what is on disk.
+function _renderRefreshButton(host) {
   return html`
-    ${
-      featured.length
-        ? html`
-            <div class="recipes-section-title">
-              ${host._t("recipes_catalog_featured", "Featured")}
-            </div>
-            <div class="catalog-grid catalog-grid-featured">
-              ${featured.map((e) => card(e, true))}
-            </div>
-          `
-        : ""
-    }
-    ${
-      rest.length
-        ? html`
-            ${
-              !searching
-                ? html`<div class="recipes-section-title">
-                    ${host._t("recipes_catalog_all", "Available recipes")}
-                  </div>`
-                : ""
-            }
-            <div class="catalog-grid">
-              ${pageItems.map((e) => card(e, false))}
-            </div>
-            ${
-              totalPages > 1
-                ? _renderCatalogPagination(host, page, totalPages)
-                : ""
-            }
-          `
-        : ""
-    }
+    <button
+      class="filter-row-action"
+      @click=${() => {
+        host._loadRecipesList();
+        host._loadRecipesCatalog(true);
+      }}
+      title=${host._t(
+        "recipes_list_check_updates_title",
+        "Check selorahomes.com for new and updated recipes",
+      )}
+      aria-label=${host._t(
+        "recipes_list_check_updates_button",
+        "Check for updates",
+      )}
+      ?disabled=${host._recipesBusy || host._recipesCatalogBusy}
+    >
+      <ha-icon
+        class=${host._recipesCatalogBusy ? "icon-spin" : ""}
+        icon="mdi:refresh"
+      ></ha-icon>
+      <span class="recipes-action-label"
+        >${
+          host._recipesCatalogBusy
+            ? host._t("recipes_list_checking", "Checking…")
+            : host._t("recipes_list_check_updates_button", "Check for updates")
+        }</span
+      >
+    </button>
   `;
+}
+
+function _renderAddButton(host) {
+  const label = host._t("recipes_add_button", "Add from URL or file");
+  return html`
+    <button
+      class="filter-row-action"
+      title=${label}
+      aria-label=${label}
+      aria-expanded=${host._recipesAddOpen ? "true" : "false"}
+      @click=${() => {
+        host._recipesAddOpen = !host._recipesAddOpen;
+      }}
+    >
+      <ha-icon icon="mdi:tray-arrow-up"></ha-icon>
+      <span class="recipes-action-label">${label}</span>
+    </button>
+  `;
+}
+
+// When the catalog source is overridden from the console, say so.
+function _renderCatalogOverride(host) {
+  const currentOverride = catalogUrlOverride();
+  if (!currentOverride) return "";
+  return html`<div class="catalog-override-banner">
+    <ha-icon icon="mdi:flask-outline"></ha-icon>
+    ${host._t("recipes_catalog_source_overridden", "Catalog source overridden:")}
+    <code>${currentOverride}</code>
+  </div>`;
+}
+
+function _renderGridEmpty(host, filter) {
+  let text;
+  if ((host._recipesCatalogSearch || "").trim()) {
+    text = host._t("recipes_grid_no_matches", "Nothing matches your search.");
+  } else if (filter === "installed") {
+    text = host._t("recipes_grid_none_installed", "No recipes installed yet.");
+  } else {
+    text = host._t("recipes_catalog_empty", "No recipes in this catalog yet.");
+  }
+  return html`<div class="catalog-loading">${text}</div>`;
+}
+
+function _renderOrphanedRecords(host, records) {
+  return html`
+    <div class="recipes-section-title">
+      ${host._t(
+        "recipes_list_installed_missing_bundle",
+        "Installed (bundle missing from disk)",
+      )}
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px;">
+      ${records.map(
+        (rec) => html`
+          <div class="recipe-card">
+            <div class="recipe-card-body">
+              <div class="recipe-card-title">
+                ${rec.title}
+                <span class="recipe-installed-badge"
+                  >${host._t("recipes_card_installed_badge", "Installed")}</span
+                >
+              </div>
+              <div class="recipe-card-meta">
+                v${rec.version} ·
+                ${host._t("recipes_list_package_label", "package:")}
+                ${rec.package_path}
+              </div>
+            </div>
+            <div class="recipe-card-actions">
+              <button
+                class="btn btn-outline"
+                @click=${() => host._uninstallRecipe(rec.slug)}
+                ?disabled=${host._recipesBusy}
+              >
+                ${host._t("recipes_card_uninstall_button", "Uninstall")}
+              </button>
+            </div>
+          </div>
+        `,
+      )}
+    </div>
+  `;
+}
+
+function _renderCatalogError(host) {
+  return html`<div class="catalog-error">
+    <ha-icon icon="mdi:cloud-off-outline"></ha-icon>
+    ${host._t(
+      "recipes_catalog_unreachable",
+      "Couldn't reach the recipes catalog:",
+    )}
+    ${host._recipesCatalogError}
+  </div>`;
 }
 
 function _renderCatalogPagination(host, page, totalPages) {
@@ -4282,156 +3981,49 @@ function _renderCatalogPagination(host, page, totalPages) {
   `;
 }
 
-// The integration brands a recipe touches, as {domain, title} pairs for
-// the footer strip. The backend resolves friendly titles from
-// KNOWN_INTEGRATIONS and sends ``integration_brands`` on both catalog
-// entries and loaded manifests. The fallback derives domains from older
-// payload shapes and labels each by its bare domain.
-function _recipeIntegrationBrands(entry) {
-  if (Array.isArray(entry.integration_brands)) return entry.integration_brands;
-  const domains = new Set();
-  for (const item of [...(entry.required || []), ...(entry.optional || [])]) {
-    if (item && item.integration) domains.add(item.integration);
-  }
-  for (const i of entry.integrations || []) {
-    if (i && i.domain) domains.add(i.domain);
-  }
-  for (const r of entry.roles || []) {
-    if (r && r.integration) domains.add(r.integration);
-  }
-  return [...domains].map((d) => ({ domain: d, title: d }));
-}
-
-// Footer strip of integration brand chips — logo + name, so a recipe
-// reads as "LG ThinQ" not a bare mark, and one that spans several
-// integrations shows them all. Sits above the card actions on both
-// catalog and installed cards, so the same recipe reads the same before
-// and after install. Logos load from the HA brand CDN; ``@error`` drops
-// any the CDN lacks, leaving the name label.
-function _renderRecipeBrandStrip(brands) {
-  if (!brands || !brands.length) return "";
-  return html`
-    <div class="recipe-brands">
-      ${brands.map(
-        (b) =>
-          html`<span class="recipe-brand" title=${b.reason || b.title}>
-            <img
-              class="recipe-brand-logo"
-              src=${`https://brands.home-assistant.io/_/${b.domain}/icon@2x.png`}
-              alt=""
-              loading="lazy"
-              @error=${(e) => {
-                e.target.style.display = "none";
-              }}
-            />
-            <span class="recipe-brand-name">${b.title}</span>
-          </span>`,
-      )}
-    </div>
-  `;
-}
-
-// One clickable card for every recipe — catalog, installed, or
-// side-loaded. There's no Install button: clicking the card opens the
-// recipe's Overview, which is where the install / uninstall / configure
-// decision is made. A catalog recipe not yet on disk is staged first
-// (``_installFromCatalogEntry`` downloads then opens the Overview; the
-// list-level busy spinner covers the fetch); anything already on disk
-// opens the Overview directly. ``installed`` surfaces the badge and
-// picks the direct-open path.
-function _renderCatalogCard(host, entry, installed, featured = false) {
-  const slug = entry.slug;
+// Opens a recipe's Overview, where installing, configuring and removing
+// are decided. A catalog recipe not yet on disk is downloaded first
+// (``_installFromCatalogEntry`` stages it, then opens the Overview),
+// installed or not; anything already on disk opens directly.
+function _openRecipeCard(host, entry) {
+  if (host._recipesBusy || host._recipesUrlBusy) return;
   const staged = (host._recipesList?.available || []).some(
-    (r) => r.slug === slug,
+    (r) => r.slug === entry.slug,
   );
-  const open = () => {
-    if (host._recipesBusy || host._recipesUrlBusy) return;
-    if (installed || staged) {
-      host._openRecipeWizard(slug);
-    } else {
-      host._installFromCatalogEntry(entry);
-    }
-  };
-  const meta = entry.released || entry.author || "";
-  const staging = host._recipesStagingSlug === slug;
-  return html`
-    <div
-      class="catalog-card catalog-card-clickable ${
-        featured ? "catalog-card-featured" : ""
-      } ${staging ? "is-staging" : ""}"
-      role="button"
-      tabindex="0"
-      aria-busy=${staging ? "true" : "false"}
-      @click=${open}
-      @keydown=${(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          open();
-        }
-      }}
-    >
-      <div class="catalog-card-top">
-        <div class="catalog-card-pills">
-          ${
-            entry.category_title
-              ? html`<span class="catalog-card-category"
-                  >${entry.category_title}</span
-                >`
-              : ""
-          }
-        </div>
-        ${
-          staging
-            ? html`<ha-icon
-                class="catalog-card-spinner icon-spin"
-                icon="mdi:loading"
-              ></ha-icon>`
-            : ""
-        }
-        ${
-          installed && host._recipeUpdateVersion(slug)
-            ? html`<span class="catalog-installed-badge is-update">
-                <ha-icon icon="mdi:arrow-up-circle"></ha-icon>
-                ${host._t("recipes_card_update_badge", "Update available")}
-              </span>`
-            : installed
-              ? html`<span class="catalog-installed-badge">
-                  <ha-icon icon="mdi:check"></ha-icon>
-                  ${host._t("recipes_card_installed_badge", "Installed")}
-                </span>`
-              : ""
-        }
-      </div>
-      <div class="catalog-card-title">${entry.title}</div>
-      <div class="catalog-card-meta">
-        v${entry.version}${meta ? ` · ${meta}` : ""}
-      </div>
-      ${
-        entry.description
-          ? html`<div class="catalog-card-desc">${entry.description}</div>`
-          : ""
-      }
-      ${
-        entry.tags?.length
-          ? html`<div class="catalog-card-tags">
-              ${entry.tags.map(
-                (t) => html`<span class="catalog-tag">${t}</span>`,
-              )}
-            </div>`
-          : ""
-      }
-      ${
-        _recipeIntegrationBrands(entry).length
-          ? html`<div class="catalog-card-footer">
-              ${_renderRecipeBrandStrip(_recipeIntegrationBrands(entry))}
-            </div>`
-          : ""
-      }
-    </div>
-  `;
+  // An installed recipe whose files are gone is downloaded again first:
+  // its page reads them.
+  if (staged) {
+    host._openRecipeWizard(entry.slug);
+  } else {
+    host._installFromCatalogEntry(entry);
+  }
+}
+
+// An installed recipe's setting as a person reads it. A ``mapping``
+// input (a value per entity, such as each TV's MAC address) lists each
+// entity by name; a list is joined.
+export function settingValue(host, value) {
+  if (Array.isArray(value)) return value.map(String).join(", ");
+  if (value && typeof value === "object") {
+    return Object.entries(value).map(
+      ([key, v]) =>
+        html`<div class="recipe-details-mapping">
+          ${host.hass?.states?.[key]?.attributes?.friendly_name || key} →
+          ${typeof v === "object" ? JSON.stringify(v) : String(v)}
+        </div>`,
+    );
+  }
+  return String(value);
 }
 
 // ── Wizard view ────────────────────────────────────────────────────
+
+// A recipe opened from the Dashboards page goes back there.
+function _backLabel(host) {
+  return host._activeTab === "dashboards"
+    ? host._t("recipes_back_to_dashboards", "Back to dashboards")
+    : host._t("recipes_back_to_recipes", "Back to recipes");
+}
 
 function _renderInputField(host, input) {
   const value =
@@ -5888,6 +5480,15 @@ function _renderWizardHero(host, manifest, opts) {
   return html`
     <div class="wizard-header">
       <div class="wizard-hero">
+        <button
+          class="wizard-back wizard-back-top"
+          type="button"
+          @click=${() => host._closeRecipeWizard()}
+        >
+          <ha-icon icon="mdi:arrow-left"></ha-icon>
+          ${_backLabel(host)}
+        </button>
+        <div class="wizard-hero-title">${manifest.title}</div>
         <div class="wizard-eyebrow">
           <ha-icon icon="mdi:book-open-page-variant-outline"></ha-icon>
           <span class="wizard-eyebrow-tag"
@@ -5909,7 +5510,6 @@ function _renderWizardHero(host, manifest, opts) {
               : ""
           }
         </div>
-        <div class="wizard-hero-title">${manifest.title}</div>
         ${
           manifest.tagline
             ? html`<div class="wizard-hero-tagline">${manifest.tagline}</div>`
@@ -5956,15 +5556,6 @@ function _renderWizardHero(host, manifest, opts) {
 
 function _renderStep1Overview(host) {
   const { manifest } = host._recipeWizardDetail;
-  // "← Back to recipes" — shares the action row with the primary
-  // buttons (left side) so installed and uninstalled overviews match.
-  const backLink = html`<button
-    class="wizard-back"
-    @click=${() => host._closeRecipeWizard()}
-  >
-    <ha-icon icon="mdi:arrow-left"></ha-icon>
-    ${host._t("recipes_back_to_recipes", "Back to recipes")}
-  </button>`;
   // Installed recipe → the Overview is its "manage" page: show what got
   // installed plus Uninstall / Reconfigure, rather than the setup CTA.
   const record = (host._recipesList?.installed || []).find(
@@ -5978,6 +5569,11 @@ function _renderStep1Overview(host) {
         : null;
     return html`
       <div class="step-pane">
+        ${renderDashboardPreview(
+          host,
+          record.owned_dashboard?.url_path,
+          _navigateInHA,
+        )}
         ${_renderInstalledDetails(host, record, null, { asCard: true })}
         ${
           notice
@@ -5990,7 +5586,6 @@ function _renderStep1Overview(host) {
             : ""
         }
         <div class="overview-actions">
-          ${backLink}
           <div class="overview-actions-group">
             ${
               manifest.binding_mode === "group"
@@ -6076,7 +5671,6 @@ function _renderStep1Overview(host) {
           : ""
       }
       <div class="overview-actions">
-        ${backLink}
         <div class="overview-actions-group">
           ${
             host._recipesBusy
@@ -6999,10 +6593,7 @@ function _renderResultView(host) {
           host._loadRecipesList();
         }}
       >
-        <ha-icon icon="mdi:arrow-left"></ha-icon> ${host._t(
-          "recipes_back_to_recipes",
-          "Back to recipes",
-        )}
+        <ha-icon icon="mdi:arrow-left"></ha-icon> ${_backLabel(host)}
       </button>
       ${
         result.ok
@@ -7394,7 +6985,14 @@ export function renderRecipesV2(host) {
   let body;
   if (host._recipesView === "wizard") body = _renderWizardView(host);
   else if (host._recipesView === "result") body = _renderResultView(host);
-  else body = _renderListView(host);
+  else if (host._activeTab === "dashboards") {
+    body = renderDashboardsPage(host, {
+      open: (entry) => _openRecipeCard(host, entry),
+      navigate: _navigateInHA,
+      actions: _renderRefreshButton(host),
+      error: host._recipesCatalogError ? _renderCatalogError(host) : "",
+    });
+  } else body = _renderListView(host);
   return html`
     <div class="scroll-view">${_STYLE} ${body}</div>
     ${_renderManageDevicesModal(host)} ${_renderUninstallModal(host)}

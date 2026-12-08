@@ -18,12 +18,28 @@ function _alt(host, title) {
   );
 }
 
-// Step 1: the picture above what the recipe creates. Nothing when the
-// recipe owns no dashboard or ships no picture.
-export function renderDashboardPreview(host) {
+// Step 1: the picture above what the recipe creates, or above what it
+// installed. Once installed (`urlPath` and `open` given) the picture
+// opens the dashboard. Nothing when the recipe owns no dashboard or
+// ships no picture.
+export function renderDashboardPreview(host, urlPath = "", open = null) {
   const detail = host._recipeWizardDetail;
   const owned = detail?.manifest?.owned_dashboard;
   if (!owned || !detail.preview) return "";
+  if (urlPath && open) {
+    return html`<button
+      class="dashboard-preview-link"
+      type="button"
+      title=${host._t("recipes_owned_dashboard_open", "Open dashboard")}
+      @click=${() => open(`/${urlPath}`)}
+    >
+      <img
+        class="dashboard-preview"
+        src=${detail.preview}
+        alt=${_alt(host, owned.title)}
+      />
+    </button>`;
+  }
   return html`
     <figure class="dashboard-preview-figure">
       <img

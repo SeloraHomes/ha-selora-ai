@@ -11,16 +11,21 @@
 // - brings this browser back to it after some idle minutes on another
 //   page, if it is the dashboard this browser shows full screen;
 // - adds the bundled fonts the dashboard lists to the page (a browser
-//   ignores `@font-face` inside a card's shadow root).
+//   ignores `@font-face` inside a card's shadow root);
+// - for administrators, adds a link at the bottom of every recipe's
+//   dashboard back to that recipe in Selora AI, where its devices change
+//   (editing the dashboard itself would be undone by the next Reconfigure).
 //
 // Everywhere else it does nothing: it asks the integration which
-// dashboards want what, and re-checks on every navigation.
+// dashboards want what, and re-checks on every navigation. Its words come
+// from the integration in the person's language.
 
 import {
   dashboardOf,
   escapeLeaves,
   fontUrls,
   isEditing,
+  recipeLink,
   returnTarget,
   wantsFullscreen,
 } from "./display.js";
@@ -116,6 +121,8 @@ const state = {
   wakeLock: null,
   lastInput: Date.now(),
   button: null,
+  link: null,
+  strings: {},
 };
 
 function hass() {
@@ -206,9 +213,59 @@ function paintButton(settings, on) {
   button.hidden = false;
   button.classList.toggle("below-toolbar", !on);
   button.innerHTML = on ? ICON_EXIT : ICON_ENTER;
-  const label = on ? "Show Home Assistant's menus" : "Full screen";
+  const label = on
+    ? state.strings.dashboard_helper_show_menus || "Show Home Assistant's menus"
+    : state.strings.dashboard_helper_full_screen || "Full screen";
   button.title = label;
   button.setAttribute("aria-label", label);
+}
+
+// ── Link back to the recipe ─────────────────────────────────────────
+
+const LINK_CSS = `
+  display: block;
+  padding: 18px 16px 28px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--secondary-text-color);
+  text-decoration: none;
+  opacity: 0.8;
+`;
+
+function paintLink(settings) {
+  const link = recipeLink(
+    settings,
+    {
+      isAdmin: Boolean(hass()?.user?.is_admin),
+      editing: isEditing(location.search),
+    },
+    state.strings,
+  );
+  const view = chromeRoots().toolbar?.getElementById?.("view");
+  clearTimeout(state.linkRetry);
+  if (!link || !view) {
+    state.link?.remove();
+    state.link = null;
+    // The dashboard renders after navigation: look again, for a while.
+    if (link && (state.linkTries = (state.linkTries || 0) + 1) <= 20) {
+      state.linkRetry = setTimeout(() => paintLink(settingsHere()), 250);
+    }
+    return;
+  }
+  state.linkTries = 0;
+  // The view re-renders on navigation: put the link back after it.
+  if (!state.link) {
+    state.link = document.createElement("a");
+    state.link.style.cssText = LINK_CSS;
+    state.link.addEventListener("click", (event) => {
+      event.preventDefault();
+      showChrome();
+      navigate(state.link.getAttribute("href"));
+    });
+  }
+  state.link.setAttribute("href", link.href);
+  state.link.textContent = link.label;
+  if (state.link.previousElementSibling !== view) view.after(state.link);
 }
 
 function onKey(event) {
@@ -301,6 +358,8 @@ function apply() {
     showChrome();
   }
   paintButton(settings, on);
+  state.linkTries = 0;
+  paintLink(settings);
   if (settings) loadFonts(settings);
   keepAwake(Boolean(settings?.keep_awake));
 }
@@ -311,9 +370,11 @@ async function refresh() {
   try {
     const answer = await connection.sendMessagePromise({
       type: "selora_ai/dashboards/display",
+      language: hass()?.language || "en",
     });
     state.dashboards = answer?.dashboards || {};
     state.fontsUrl = answer?.fonts_url || "";
+    state.strings = answer?.strings || {};
     state.fetchedAt = Date.now();
   } catch (e) {
     // An older integration without the command, or the connection

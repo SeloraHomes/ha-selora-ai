@@ -172,3 +172,43 @@ async def test_catalog_shows_all_when_up_to_date(hass: HomeAssistant) -> None:
     payload = await _run_catalog(hass, catalog, current="0.12.0")
     assert [r["slug"] for r in payload["recipes"]] == ["a", "b"]
     assert payload["hidden_incompatible"] == 0
+
+
+async def test_catalog_keeps_a_picture_only_beside_the_catalog(hass: HomeAssistant) -> None:
+    """Every browser opening the Recipes page loads the picture: a catalog
+    entry must not send them to another host."""
+    catalog = _catalog(
+        {"slug": "a", "title": "A", "kind": "dashboard", "preview_url": "/recipes/a/preview.webp"},
+        {
+            "slug": "b",
+            "title": "B",
+            "kind": "dashboard",
+            "preview_url": "https://tracker.example/b.png",
+        },
+        {"slug": "c", "title": "C", "kind": "dashboard", "preview_url": "javascript:alert(1)"},
+    )
+    payload = await _run_catalog(hass, catalog, current="1.5.0")
+    previews = {r["slug"]: r.get("preview_url") for r in payload["recipes"]}
+    assert previews == {
+        "a": "https://selorahomes.com/recipes/a/preview.webp",
+        "b": None,
+        "c": None,
+    }
+
+
+async def test_catalog_says_whether_this_home_is_ready(hass: HomeAssistant) -> None:
+    """The home is checked, never the catalog's own word for it."""
+    hass.states.async_set("lock.front", "locked")
+    catalog = _catalog(
+        {
+            "slug": "a",
+            "title": "A",
+            "roles": [{"id": "locks", "kind": "lock", "min_count": 1}],
+            "readiness": {"ready": False, "needs": []},
+        },
+        {"slug": "b", "title": "B", "roles": [{"id": "x", "kind": "spaceship"}]},
+    )
+    payload = await _run_catalog(hass, catalog, current="1.5.0")
+    ready = {r["slug"]: r.get("readiness") for r in payload["recipes"]}
+    assert ready["a"]["ready"] is True
+    assert ready["b"] is None

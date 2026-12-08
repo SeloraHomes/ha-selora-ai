@@ -23,7 +23,7 @@ import html
 import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from homeassistant.components import websocket_api
 from homeassistant.components.websocket_api import decorators
@@ -56,6 +56,7 @@ from .pipeline import (
     async_uninstall,
 )
 from .pipeline_items import derive_items
+from .readiness import catalog_readiness, readiness
 from .renderer import _group_object_id
 from .resolver import resolve
 from .resolvers import RESOLVERS, ResolverContext, ResolverError
@@ -82,6 +83,21 @@ def _role_summary(role: RoleSpec) -> dict[str, Any]:
         info = KNOWN_INTEGRATIONS.get(role.integration)
         data["integration_title"] = info.name if info else role.integration
     return data
+
+
+def _catalog_preview_url(base_url: str, raw: Any) -> str | None:
+    """A catalog entry's picture URL, kept only when it is hosted beside
+    the catalog. Every browser that opens the Recipes page loads it, so a
+    catalog entry must not point them at any other host."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    url = urljoin(base_url, raw.strip())
+    target, catalog = urlsplit(url), urlsplit(base_url)
+    if (target.scheme, target.netloc) != (catalog.scheme, catalog.netloc):
+        return None
+    if target.scheme not in ("https", "http"):
+        return None
+    return url
 
 
 def _integration_brands(items: list[tuple[str, str]]) -> list[dict[str, str]]:
@@ -298,7 +314,17 @@ async def _ws_recipes_list(
     if not _require_admin(connection, msg):
         return
     bundles = await async_list_bundles(hass)
-    available = [_manifest_summary(b.manifest) for b in bundles]
+    available = [
+        {
+            **_manifest_summary(b.manifest),
+            "readiness": readiness(
+                hass,
+                list(b.manifest.roles),
+                [i.domain for i in b.manifest.integrations],
+            ),
+        }
+        for b in bundles
+    ]
     records = await get_install_store(hass).async_list()
     installed = [asdict(r) for r in records]
     connection.send_result(
@@ -938,6 +964,14 @@ async def _ws_recipes_catalog(
         pkg = entry.get("package_url")
         if pkg:
             enriched["package_url"] = urljoin(base_url, str(pkg))
+        enriched.pop("preview_url", None)
+        preview = _catalog_preview_url(base_url, entry.get("preview_url"))
+        if preview:
+            enriched["preview_url"] = preview
+        enriched.pop("readiness", None)
+        ready = catalog_readiness(hass, entry)
+        if ready is not None:
+            enriched["readiness"] = ready
         recipes.append(enriched)
     if hidden:
         _LOGGER.debug(
