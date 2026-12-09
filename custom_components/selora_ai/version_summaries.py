@@ -204,7 +204,7 @@ async def _run(
     inflight: set[str] = hass.data.setdefault(DOMAIN, {}).setdefault(_INFLIGHT_KEY, set())
     try:
         await _generate(hass, store, automation_id, version_id)
-    except (HomeAssistantError, OSError, TimeoutError, ValueError) as exc:
+    except (HomeAssistantError, OSError, TimeoutError, ValueError, yaml.YAMLError) as exc:
         _LOGGER.debug("Version summary for %s failed: %s", version_id, exc)
     finally:
         inflight.discard(version_id)

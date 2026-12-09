@@ -196,3 +196,27 @@ async def test_the_prompt_leads_with_the_change_list(hass: HomeAssistant) -> Non
     content = sent["messages"][0]["content"]
     assert content.startswith("CHANGES:\n- conditions #1 weekday")
     assert "enabled" not in sent["system"]
+
+
+async def test_a_version_written_with_quoted_yaml_scalars_is_summarised(
+    hass: HomeAssistant,
+) -> None:
+    """Writing automations.yaml wraps "on" in ruamel's quoted scalar, in the
+    very dict the version keeps: a plain YAML dump of it raised, every edit,
+    until a restart reloaded the store from JSON."""
+    from ruamel.yaml.scalarstring import DoubleQuotedScalarString  # noqa: PLC0415
+
+    llm = _llm("Now runs when the pump turns on.")
+    store = await _store(hass)
+    after = _automation(["thu"])
+    after["triggers"] = [
+        {"trigger": "state", "entity_id": _PUMP, "to": DoubleQuotedScalarString("on")}
+    ]
+    with patch("custom_components.selora_ai.version_summaries._get_llm", return_value=llm):
+        await store.add_version("a1", "", _automation(["thu"]), "Created")
+        await store.add_version("a1", "", after, "Refined via chat")
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    _, second = await store.get_versions("a1")
+    assert second["summary"] == "Now runs when the pump turns on."
+    assert type(second["data"]["triggers"][0]["to"]) is str
