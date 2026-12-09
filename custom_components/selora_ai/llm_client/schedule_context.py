@@ -23,6 +23,8 @@ import voluptuous as vol
 from ..const import SCHEDULE_ENTITIES_OMITTED
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from homeassistant.core import HomeAssistant
 
     from ..types import EntitySnapshot
@@ -61,6 +63,7 @@ _REQUEST_START = re.compile(
     r"lock|unlock|dim|brighten|activate|deactivate|enable|disable|run|trigger)\b",
     re.IGNORECASE,
 )
+_LIST_WORD = re.compile(r"\blists?\b", re.IGNORECASE)
 _TODAY = re.compile(r"\b(?:today|tonight|this\s+(?:morning|afternoon|evening))\b", re.IGNORECASE)
 _TOMORROW = re.compile(r"\btomorrow\b", re.IGNORECASE)
 _YESTERDAY = re.compile(r"\byesterday\b", re.IGNORECASE)
@@ -76,9 +79,42 @@ MAX_TODO_ITEMS = 15
 _MAX_LISTS = 3
 
 
-def is_schedule_question(message: str) -> bool:
+def names_a_list(message: str, list_names: Iterable[str]) -> bool:
+    """Whether ``message`` asks about a list by its own name ("what's on the Costco list?").
+
+    ``TODO_TOPIC`` knows the generic words; a store or a person's name is
+    only a list's because the home has one called that.
+    """
+    if not _LIST_WORD.search(message):
+        return False
+    folded = message.casefold()
+    return any(
+        len(name) >= 3 and re.search(rf"\b{re.escape(name)}\b", folded)
+        for name in (str(n or "").strip().casefold() for n in list_names)
+    )
+
+
+def todo_list_names(hass: HomeAssistant | None, entities: list[EntitySnapshot]) -> list[str]:
+    """The names of the home's to-do lists, from the snapshot or, when it left them out, Home Assistant."""
+    names = [
+        str((e.get("attributes") or {}).get("friendly_name") or "")
+        for e in entities
+        if str(e.get("entity_id", "")).startswith("todo.")
+    ]
+    if not names and hass is not None:
+        names = [
+            str(s.attributes.get("friendly_name") or "") for s in hass.states.async_all("todo")
+        ]
+    return [n for n in names if n]
+
+
+def is_schedule_question(message: str, list_names: Iterable[str] = ()) -> bool:
     """A question about a calendar or a to-do list, which only the answer specialist can read."""
-    if not (CALENDAR_TOPIC.search(message) or TODO_TOPIC.search(message)):
+    if not (
+        CALENDAR_TOPIC.search(message)
+        or TODO_TOPIC.search(message)
+        or names_a_list(message, list_names)
+    ):
         return False
     question = _SOURCE_PREAMBLE.sub("", message.strip())
     if _REQUEST_START.match(question):
@@ -192,7 +228,8 @@ async def async_attach_schedule_data(
     Returns ``relevant`` unchanged for anything but a schedule question, so a
     command or automation keeps its targets inside the line cap.
     """
-    if not is_schedule_question(message):
+    list_names = todo_list_names(hass, entities)
+    if not is_schedule_question(message, list_names):
         return relevant
     picked: list[EntitySnapshot] = []
     if CALENDAR_TOPIC.search(message):
@@ -231,7 +268,7 @@ async def async_attach_schedule_data(
                 attrs["events_total"] = len(found)
             picked.append({**e, "attributes": attrs})
         _mark_omitted(picked, 0, omitted)
-    if TODO_TOPIC.search(message):
+    if TODO_TOPIC.search(message) or names_a_list(message, list_names):
         lists, omitted = _pick(hass, entities, "todo", message)
         first = len(picked)
         response = await _service(

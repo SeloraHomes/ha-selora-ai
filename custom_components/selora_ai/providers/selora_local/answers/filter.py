@@ -14,6 +14,7 @@ import re
 from types import SimpleNamespace
 from typing import Any
 
+from ....entity_wording import display_name
 from .state import (
     _COMMAND_VERB_RE,
     _NATURAL_STATE_BY_DOMAIN,
@@ -21,6 +22,7 @@ from .state import (
     _detect_state_filter_question,
     _has_scope_qualifier,
     _safe_fname_for_prose,
+    _scope_phrases,
 )
 
 
@@ -358,12 +360,34 @@ class _AnswersFilterMixin:
         # Gate on the per-turn snapshot, not the live ``_call_kind``.
         if self._chat_kind.get() != "chat_answer":
             return None
-        detected = _detect_state_filter_question(self._user_message_raw.get() or "")
+        prompt = self._user_message_raw.get() or ""
+        detected = _detect_state_filter_question(prompt)
+        scope_phrase = ""
+        scope_ids: set[str] | None = None
         if detected is None:
-            return None
+            # "How many lights are on upstairs?" is a count over the areas
+            # the registry puts on that floor, as deterministic as the
+            # whole-home one. Answered only when every qualifier resolves:
+            # one that does not ("in the den") would be counted over the
+            # wrong set.
+            phrases = _scope_phrases(prompt)
+            if not phrases:
+                return None
+            detected = _detect_state_filter_question(prompt, scoped=True)
+            if detected is None:
+                return None
+            scope_ids = set()
+            for phrase in phrases:
+                ids = self._area_ids_for_named_scope(phrase)
+                if not ids:
+                    return None
+                scope_ids |= ids
+            scope_phrase = f" {phrases[0]}"
         domain, target_state, label_plural, label_singular = detected
         # Use LIVE ``hass.states`` to compute the matching set — NOT a frozen baseline.
         states = self._filtered_domain_states(domain)
+        if scope_ids is not None:
+            states = [s for s in states if self._entity_area_id(s.entity_id) in scope_ids]
         accepted_states = _NATURAL_STATE_BY_DOMAIN.get(domain, {}).get(target_state, set())
         matched: list[tuple[str, str]] = []
         for state in states:
@@ -374,17 +398,23 @@ class _AnswersFilterMixin:
                 continue
             if live_state not in accepted_states:
                 continue
-            fname = (state.attributes or {}).get("friendly_name") or eid
-            matched.append((eid, _safe_fname_for_prose(str(fname))))
+            fname = display_name(
+                self._hass, eid, str((state.attributes or {}).get("friendly_name") or eid)
+            )
+            matched.append((eid, _safe_fname_for_prose(fname)))
         matched.sort(key=lambda p: p[0])
         ids = [eid for eid, _ in matched]
         marker = f"\n[[entities:{','.join(ids)}]]" if ids else ""
+        where = scope_phrase
         if not ids:
-            r_text = f"No {label_plural} are currently {target_state} — 0 of those match right now."
+            r_text = (
+                f"No {label_plural} are currently {target_state}{where} — "
+                "0 of those match right now."
+            )
         elif len(ids) == 1:
-            r_text = f"1 {label_singular} is {target_state}: {matched[0][1]}.{marker}"
+            r_text = f"1 {label_singular} is {target_state}{where}: {matched[0][1]}.{marker}"
         else:
             names = ", ".join(fname for _, fname in matched[:-1])
             names = f"{names}, and {matched[-1][1]}"
-            r_text = f"{len(ids)} {label_plural} are {target_state}: {names}.{marker}"
+            r_text = f"{len(ids)} {label_plural} are {target_state}{where}: {names}.{marker}"
         return _answer(r_text, ids)

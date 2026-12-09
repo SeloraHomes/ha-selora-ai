@@ -7,6 +7,9 @@ import logging
 import re
 from typing import Any
 
+from ....entity_wording import display_name
+from ....entity_wording import state_word as spoken_state
+
 _LOGGER = logging.getLogger(__name__)
 
 # Inventory / count question detection
@@ -45,9 +48,10 @@ _SELORA_LOCAL_MISSING_DOMAIN_CATEGORIES: tuple[
 )
 
 
-def _has_scope_qualifier(prompt: str) -> bool:
-    """True if ``prompt`` contains a scope qualifier (area / floor / adjective) that the deterministic override can't honour."""
+def _scope_phrases(prompt: str) -> list[str]:
+    """The scope qualifiers (area / floor / adjective) in ``prompt``, lower-cased: "upstairs", "in the kitchen"."""
     msg = prompt.lower()
+    phrases: list[str] = []
     for match in _SCOPE_QUALIFIER_RE.finditer(msg):
         tokens = match.group(0).split()
         # "in total" / "in all" / "in every <X>" — expand, not narrow.
@@ -60,18 +64,27 @@ def _has_scope_qualifier(prompt: str) -> bool:
             and tokens[1] in _BENIGN_INTERMEDIATE_AFTER_QUANTIFIER
         ):
             continue
-        return True
-    return False
+        phrases.append(match.group(0))
+    return phrases
+
+
+def _has_scope_qualifier(prompt: str) -> bool:
+    """True if ``prompt`` contains a scope qualifier (area / floor / adjective) that the deterministic override can't honour."""
+    return bool(_scope_phrases(prompt))
 
 
 def _detect_state_filter_question(
-    prompt: str,
+    prompt: str, *, scoped: bool = False
 ) -> tuple[str, str, str, str] | None:
-    """Return ``(domain, target_state, plural_label, singular_label)`` if ``prompt`` is a "what <category> are <state>?" question with a recognised category and state."""
+    """Return ``(domain, target_state, plural_label, singular_label)`` if ``prompt`` is a "what <category> are <state>?" question with a recognised category and state.
+
+    ``scoped`` accepts a question narrowed to an area or floor ("how many
+    lights are on upstairs?"), for a caller that resolves the scope itself.
+    """
     if not prompt:
         return None
     # Scope-qualified prompts ("what lights are on in the kitchen?") can't be answered from the whole-home state machine without over-counting.
-    if _has_scope_qualifier(prompt):
+    if not scoped and _has_scope_qualifier(prompt):
         return None
     m = _STATE_FILTER_QUESTION_RE.search(prompt.lower())
     if not m:
@@ -410,11 +423,18 @@ class _AnswersStateMixin:
             return None
         # The asked word maps to the natural live state for every domain in ``_STATE_WORD_TO_QUERY_DOMAINS`` (state literally equals the word), so fall back to ``{state_word}`` when a domain has no explicit translation table entry.
         accepted = _NATURAL_STATE_BY_DOMAIN.get(domain, {}).get(state_word) or {state_word}
-        fname = str((state.attributes or {}).get("friendly_name") or state.entity_id)
+        # A binary sensor is on or off whatever it senses; its device class
+        # says what that means (a door's "on" is open).
+        spoken = spoken_state(state.entity_id, live, (state.attributes or {}).get("device_class"))
+        fname = display_name(
+            self._hass,
+            state.entity_id,
+            str((state.attributes or {}).get("friendly_name") or state.entity_id),
+        )
         safe_fname = _safe_fname_for_prose(fname)
         marker = f"\n[[entities:{state.entity_id}]]"
-        if live in accepted:
+        if live in accepted or spoken == state_word:
             r_text = f"Yes, {safe_fname} is {state_word}.{marker}"
         else:
-            r_text = f"No, {safe_fname} is {live}.{marker}"
+            r_text = f"No, {safe_fname} is {spoken}.{marker}"
         return _answer(r_text, [state.entity_id])
