@@ -63,6 +63,9 @@ const _DOMAIN_ICON = {
   person: "mdi:account",
   device_tracker: "mdi:map-marker",
   zone: "mdi:map",
+  scene: "mdi:palette",
+  weather: "mdi:weather-partly-cloudy",
+  alarm_control_panel: "mdi:shield-home",
 };
 // device_class refinement — overrides the bare-domain icon when the
 // entity's role is more specific. Most useful for sensor /
@@ -3494,7 +3497,9 @@ function _renderInstalledDetails(host, record, description, opts = {}) {
       class="recipe-details ${asCard ? "recipe-details-card" : ""}"
       ?open=${asCard}
       @toggle=${(e) => {
-        if (e.target.open) host._loadRecipePackage?.(record.slug);
+        if (e.target.open && record.package_path) {
+          host._loadRecipePackage?.(record.slug);
+        }
       }}
     >
       <summary class="recipe-details-summary">
@@ -3536,46 +3541,51 @@ function _renderInstalledDetails(host, record, description, opts = {}) {
           }
         </div>
 
-        <div class="recipe-details-key">
-          ${host._t("recipes_details_where_key", "Where")}
-        </div>
-        <div class="recipe-details-val">
-          <span class="recipe-details-path">
-            <code>${record.package_path || "—"}</code>
-            ${
-              record.package_path
-                ? html`<button
-                    class="recipe-details-copy"
-                    title=${host._t(
-                      "recipes_details_copy_path_title",
-                      "Copy path",
-                    )}
-                    @click=${copyPath}
-                  >
-                    <ha-icon icon="mdi:content-copy"></ha-icon>
-                  </button>`
-                : ""
-            }
-          </span>
-          ${
-            pkg?.yaml
-              ? html`<details class="recipe-package-view">
-                  <summary class="recipe-details-summary">
-                    <ha-icon icon="mdi:chevron-down"></ha-icon>
-                    ${host._t(
-                      "recipes_details_view_package",
-                      "View package file",
-                    )}
-                  </summary>
-                  ${unsafeHTML(
-                    '<div class="yaml-preview">' +
-                      _highlightYaml(pkg.yaml) +
-                      "</div>",
-                  )}
-                </details>`
-              : ""
-          }
-        </div>
+        ${
+          // A recipe whose whole result is its dashboard writes no package.
+          record.package_path
+            ? html`<div class="recipe-details-key">
+                  ${host._t("recipes_details_where_key", "Where")}
+                </div>
+                <div class="recipe-details-val">
+                  <span class="recipe-details-path">
+                    <code>${record.package_path || "—"}</code>
+                    ${
+                      record.package_path
+                        ? html`<button
+                            class="recipe-details-copy"
+                            title=${host._t(
+                              "recipes_details_copy_path_title",
+                              "Copy path",
+                            )}
+                            @click=${copyPath}
+                          >
+                            <ha-icon icon="mdi:content-copy"></ha-icon>
+                          </button>`
+                        : ""
+                    }
+                  </span>
+                  ${
+                    pkg?.yaml
+                      ? html`<details class="recipe-package-view">
+                          <summary class="recipe-details-summary">
+                            <ha-icon icon="mdi:chevron-down"></ha-icon>
+                            ${host._t(
+                              "recipes_details_view_package",
+                              "View package file",
+                            )}
+                          </summary>
+                          ${unsafeHTML(
+                            '<div class="yaml-preview">' +
+                              _highlightYaml(pkg.yaml) +
+                              "</div>",
+                          )}
+                        </details>`
+                      : ""
+                  }
+                </div>`
+            : ""
+        }
 
         <div class="recipe-details-key">
           ${host._t("recipes_details_devices_key", "Devices")}
@@ -5189,6 +5199,9 @@ function _roleIconForKind(role) {
       person: "mdi:account",
       device_tracker: "mdi:crosshairs-gps",
       zone: "mdi:map-marker-radius",
+      scene: "mdi:palette-outline",
+      weather: "mdi:weather-partly-cloudy",
+      alarm_control_panel: "mdi:shield-home-outline",
     }[k] || "mdi:devices"
   );
 }

@@ -383,7 +383,21 @@ def update_package_groups(
     return target
 
 
-def remove_package(hass: HomeAssistant, slug: str) -> bool:
+def written_by(path: Path, slug: str) -> bool:
+    """Whether the package at ``path`` is ``slug``'s: its header names the
+    recipe that rendered it (``renderer._dump``). The file name cannot say,
+    since slugs differing by '-' and '_' share one."""
+    try:
+        with path.open(encoding="utf-8") as handle:
+            first = handle.readline()
+    except (OSError, UnicodeDecodeError) as exc:
+        # Unreadable is not someone else's: leaving it would keep a
+        # package running that its recipe reports removed.
+        raise PackagerError(f"could not read {path}: {exc}") from exc
+    return f"recipe '{slug}' v" in first
+
+
+def remove_package(hass: HomeAssistant, slug: str, *, recorded: bool = False) -> bool:
     """Delete the package file for ``slug``. Returns True when at least
     one matching file existed and was removed; False otherwise.
 
@@ -391,6 +405,11 @@ def remove_package(hass: HomeAssistant, slug: str) -> bool:
     installs (before the slug-to-filename normalisation was added) so
     re-installing a recipe doesn't leave HA logging "invalid slug"
     forever on the stale file.
+
+    ``recorded``: the recipe's install record says it wrote the file, which
+    is enough even when a hand edit took its header off. Otherwise only a
+    file whose header names ``slug`` goes (:func:`written_by`): slugs
+    differing by '-' and '_' share a file, which may be another recipe's.
     """
     removed = False
     candidates = {package_path(hass, slug)}
@@ -398,6 +417,9 @@ def remove_package(hass: HomeAssistant, slug: str) -> bool:
         candidates.add(selora_packages_dir(hass) / f"{slug}{PACKAGE_FILE_SUFFIX}")
     for target in candidates:
         if not target.is_file():
+            continue
+        if not recorded and not written_by(target, slug):
+            _LOGGER.info("Leaving %s: another recipe wrote it", target)
             continue
         try:
             target.unlink()

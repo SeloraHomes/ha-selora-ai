@@ -26,6 +26,8 @@ Design choices:
   ``${device:}`` exists for the custom cards that target a device rather
   than an entity — the toothbrush card is the first — since a recipe only
   ever binds entities and has no way to name a device id itself.
+  ``${roles:<id>}`` (every bound entity) belongs to dashboards a recipe
+  owns (``owned_dashboard``); the loader refuses it in a placed card.
 """
 
 from __future__ import annotations
@@ -43,6 +45,7 @@ from ..helpers import (
     is_auto_generated_dashboard,
     is_strategy_document,
 )
+from .manifest import PLACEHOLDER_RE
 from .resources import (
     RESOURCE_URL_BASE,
     async_drop_if_unshared,
@@ -66,7 +69,9 @@ _LOGGER = logging.getLogger(__name__)
 # remove our own cards without touching anything the user authored.
 CARD_TAG_KEY = "selora_recipe"
 
-_PLACEHOLDER = re.compile(r"\$\{(role|device|input):([a-zA-Z0-9_]+)\}")
+
+# What ``_substitute`` returns for a value its container should leave out.
+_DROP = object()
 
 # Sentinel install target meaning "the user chose not to add a card".
 SKIP_TARGET = "__skip__"
@@ -141,21 +146,42 @@ def _substitute(
     bindings: dict[str, list[str]],
     inputs: dict[str, Any],
     devices: dict[str, str] | None = None,
+    entities: dict[str, list[dict[str, str]]] | None = None,
+    *,
+    drop_unbound: bool = False,
 ) -> Any:
-    """Recursively resolve ``${role:x}`` / ``${device:x}`` / ``${input:x}``
-    placeholders in a card config. A whole-string placeholder
+    """Recursively resolve ``${role:x}`` / ``${roles:x}`` / ``${device:x}`` /
+    ``${input:x}`` placeholders in a card config. A whole-string placeholder
     (``"${input:bedtime}"``) yields the raw value (preserving non-string
     types); an embedded one (``"Tap ${role:button}"``) is string-interpolated.
+
+    ``${roles:x}`` is a whole value only: one ``{entity, name, room}`` item
+    per bound entity, from ``entities`` (built by the caller, which has
+    ``hass``), and ``[]`` for a role with nothing bound.
 
     An unresolvable placeholder becomes an empty string rather than being
     left as literal ``${...}`` text: a card carrying a visible placeholder
     reads as a bug to the homeowner, while an empty field is what every
-    other missing binding already looks like.
+    other missing binding already looks like. With ``drop_unbound`` (a
+    dashboard the recipe owns), a whole ``${role:x}`` or ``${device:x}``
+    that resolves to nothing removes the key or list item holding it
+    instead, so a card can tell "not in this home" from an empty value.
     """
     if isinstance(value, dict):
-        return {k: _substitute(v, bindings, inputs, devices) for k, v in value.items()}
+        out: dict[str, Any] = {}
+        for k, v in value.items():
+            resolved = _substitute(
+                v, bindings, inputs, devices, entities, drop_unbound=drop_unbound
+            )
+            if resolved is not _DROP:
+                out[k] = resolved
+        return out
     if isinstance(value, list):
-        return [_substitute(v, bindings, inputs, devices) for v in value]
+        items = (
+            _substitute(v, bindings, inputs, devices, entities, drop_unbound=drop_unbound)
+            for v in value
+        )
+        return [item for item in items if item is not _DROP]
     if not isinstance(value, str):
         return value
 
@@ -163,15 +189,27 @@ def _substitute(
         if kind == "role":
             ids = bindings.get(name) or []
             return ids[0] if ids else ""
+        if kind == "roles":
+            return [dict(item) for item in (entities or {}).get(name, [])]
         if kind == "device":
             return (devices or {}).get(name, "")
         return inputs.get(name, "")
 
-    full = _PLACEHOLDER.fullmatch(value)
+    full = PLACEHOLDER_RE.fullmatch(value)
     if full:
         # Sole placeholder → keep the resolved value's native type.
-        return resolve_one(full.group(1), full.group(2))
-    return _PLACEHOLDER.sub(lambda m: str(resolve_one(m.group(1), m.group(2))), value)
+        kind, name = full.group(1), full.group(2)
+        resolved = resolve_one(kind, name)
+        if drop_unbound and kind in ("role", "device") and resolved == "":
+            return _DROP
+        return resolved
+
+    def interpolate(match: re.Match[str]) -> str:
+        if match.group(1) == "roles":  # a list has no place inside a string
+            return ""
+        return str(resolve_one(match.group(1), match.group(2)))
+
+    return PLACEHOLDER_RE.sub(interpolate, value)
 
 
 def resolve_card(
