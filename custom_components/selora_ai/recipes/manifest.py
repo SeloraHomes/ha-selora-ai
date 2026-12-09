@@ -556,8 +556,9 @@ class OwnedDashboardSpec:
     it did not create.
 
     Attributes:
-        url_path: Where the dashboard lives (Home Assistant requires a
-            hyphen in it, checked at install with HA's own rules).
+        url_path: Where the dashboard lives, as Home Assistant's slug of
+            what the manifest asks (it requires a hyphen in it, checked at
+            install with HA's own rules).
         title / icon / show_in_sidebar / require_admin: The dashboard's
             settings, as Settings → Dashboards has them.
         views: The Lovelace views, verbatim except for the
@@ -1042,8 +1043,14 @@ def _coerce_owned_dashboard(data: dict[str, Any]) -> OwnedDashboardSpec:
     views = data.get("views")
     if not isinstance(views, list) or not all(isinstance(v, dict) for v in views):
         raise ManifestError("dashboard.views must be a list of mappings")
+    # Home Assistant creates the dashboard at the slug of what is asked, and
+    # the install records that: compared with the raw value, every update of
+    # a recipe asking for "packers_fan" would read as a move from /packers-fan.
+    from ..dashboard_manager import _dashboard_slug  # noqa: PLC0415
+
+    raw_url_path = str(data.get("url_path", "")).strip()
     spec = OwnedDashboardSpec(
-        url_path=str(data.get("url_path", "")).strip(),
+        url_path=_dashboard_slug("", raw_url_path) if raw_url_path else "",
         title=str(data.get("title", "")).strip(),
         icon=str(data.get("icon", "") or "").strip(),
         show_in_sidebar=bool(data.get("show_in_sidebar", True)),

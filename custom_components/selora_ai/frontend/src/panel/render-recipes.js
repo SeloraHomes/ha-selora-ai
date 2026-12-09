@@ -3955,6 +3955,14 @@ function _renderCatalogError(host) {
   </div>`;
 }
 
+function _renderDownloadError(host) {
+  return html`<div class="catalog-error">
+    <ha-icon icon="mdi:alert-circle-outline"></ha-icon>
+    ${host._t("recipes_install_failed_button", "Install failed")}:
+    ${host._recipesInstallError}
+  </div>`;
+}
+
 function _renderCatalogPagination(host, page, totalPages) {
   return html`
     <div class="catalog-pagination">
@@ -6990,7 +6998,11 @@ export function renderRecipesV2(host) {
       open: (entry) => _openRecipeCard(host, entry),
       navigate: _navigateInHA,
       actions: _renderRefreshButton(host),
-      error: host._recipesCatalogError ? _renderCatalogError(host) : "",
+      // A gallery card downloads its bundle before the wizard opens; the
+      // Recipes page shows a failed download in its install card, which
+      // this page has not.
+      error: html`${host._recipesCatalogError ? _renderCatalogError(host) : ""}
+      ${host._recipesInstallError ? _renderDownloadError(host) : ""}`,
     });
   } else body = _renderListView(host);
   return html`

@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 import aiohttp
 from homeassistant.core import HomeAssistant
@@ -26,6 +27,10 @@ if TYPE_CHECKING:
     from ..types import OpenAIChatPayload
 
 _LOGGER = logging.getLogger(__name__)
+
+# What an Ollama refusing the JSON schema says: "invalid format", an unknown
+# "response_format", a "json_schema" it cannot read.
+_SCHEMA_REFUSAL: Final = re.compile(r"format|schema", re.IGNORECASE)
 
 # Substrings identifying multimodal model families in Ollama's catalog.
 # Vision is per-model there — a text-only model silently ignores (or
@@ -265,10 +270,17 @@ class OllamaProvider(OpenAICompatibleProvider):
 
         The schema only makes a small model's reply easier to read; refusing
         the request over it would cost the reply itself. Once refused, it is
-        no longer sent, so later requests do not pay the retry.
+        no longer sent, so later requests do not pay the retry. Only a refusal
+        that names it: any other 400 (a prompt over the context window) would
+        drop the schema for good and fail the same way without it.
         """
         repaired = super().repair_payload(payload, status, body)
-        if repaired is not None or status != 400 or "response_format" not in payload:
+        if (
+            repaired is not None
+            or status != 400
+            or "response_format" not in payload
+            or not _SCHEMA_REFUSAL.search(body)
+        ):
             return repaired
         self.supports_json_schema = False
         _LOGGER.info(

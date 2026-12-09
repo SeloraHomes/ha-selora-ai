@@ -228,6 +228,22 @@ async def test_a_failed_update_keeps_the_card_the_dashboard_draws(
     assert not (_resource_dir(hass) / "1.1.0").exists()
 
 
+async def test_a_failed_registration_keeps_the_live_card(hass: HomeAssistant, home: Path) -> None:
+    """Reconfigure re-registers a resource someone removed; when that fails,
+    the card the dashboard already draws stays registered."""
+    assert (await async_install(hass, slug=SLUG, selections=SELECTIONS)).ok
+    resources = hass.data[LOVELACE_DATA].resources
+    card = "/selora_ai_resources/packers-fan/1.0.0/card/packers-fan-card.js"
+    (fonts,) = [i for i in resources.async_items() if i["url"].endswith("fonts.css")]
+    await resources.async_delete_item(fonts["id"])
+
+    with patch.object(type(resources), "async_create_item", side_effect=ValueError("bad")):
+        result = await async_install(hass, slug=SLUG, selections=SELECTIONS)
+
+    assert not result.ok
+    assert await _resources(hass) == {card: "module"}
+
+
 async def test_an_update_never_moves_the_dashboard(hass: HomeAssistant, home: Path) -> None:
     """Moving would delete the old dashboard, edits and all, on an update:
     the homeowner uninstalls and installs again instead."""
@@ -242,6 +258,24 @@ async def test_an_update_never_moves_the_dashboard(hass: HomeAssistant, home: Pa
     assert "keeps its address" in result.punch_list[0].message
     assert _url_paths(hass) >= {SLUG}
     assert "go-pack" not in _url_paths(hass)
+
+
+async def test_an_address_home_assistant_rewrites_is_not_a_move(
+    hass: HomeAssistant, home: Path
+) -> None:
+    """Home Assistant creates /packers-fan for "packers_fan"; the next update
+    asks for the same address, so it goes ahead."""
+    manifest = home / "manifest.yaml"
+    manifest.write_text(
+        manifest.read_text().replace("url_path: packers-fan", "url_path: packers_fan")
+    )
+    assert (await async_install(hass, slug=SLUG, selections=SELECTIONS)).ok
+    assert SLUG in _url_paths(hass)
+
+    _bump(home, "1.1.0")
+    result = await async_install(hass, slug=SLUG, selections=SELECTIONS)
+
+    assert result.ok, result.punch_list
 
 
 async def test_a_dashboard_made_in_its_place_is_never_the_recipes(
@@ -297,6 +331,22 @@ def _bundle_with(tmp_path: Path, extra: str) -> Path:
         "slug: x\nversion: 1.0.0\ntitle: X\npackage_files: [package/p.yaml.j2]\n" + extra
     )
     return root
+
+
+@pytest.mark.parametrize(
+    ("asked", "url_path"), [("packers_fan", "packers-fan"), ("Packers-Fan", "packers-fan")]
+)
+def test_a_dashboard_address_is_home_assistants_slug(
+    tmp_path: Path, asked: str, url_path: str
+) -> None:
+    manifest = load_manifest(_bundle_with(tmp_path, _dashboard(url_path=asked)))
+    assert manifest.owned_dashboard is not None
+    assert manifest.owned_dashboard.url_path == url_path
+
+
+def test_a_dashboard_address_with_nothing_usable_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ManifestError, match="url_path is required"):
+        load_manifest(_bundle_with(tmp_path, _dashboard(url_path="!!!")))
 
 
 def test_the_fixture_manifest_loads() -> None:
