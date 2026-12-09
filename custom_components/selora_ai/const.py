@@ -1737,6 +1737,13 @@ AIGATEWAY_CHAT_COMPLETIONS_PATH = "/api/v1/ai-gateway/v1/chat/completions"
 # can't know its capabilities statically — it asks. A gateway that predates
 # the endpoint 404s → treated as "no vision".
 AIGATEWAY_CAPABILITIES_PATH = "/api/v1/ai-gateway/v1/capabilities"
+# Typed answers to fixed questions (OpenAI's /v1/decisions, passed through):
+# a probability per question, no generated text. Offered only when the
+# capabilities answer says supports_decisions.
+AIGATEWAY_DECISIONS_PATH = "/api/v1/ai-gateway/v1/decisions"
+# A decision gates a chat turn, so it gets a short leash: past this the turn
+# goes on without it rather than waiting on it.
+AIGATEWAY_DECISIONS_TIMEOUT_S = 3.0
 # Re-ask at most this often; the admin model changes rarely and get_config
 # fires on every panel load.
 AIGATEWAY_CAPABILITIES_TTL_S = 900.0

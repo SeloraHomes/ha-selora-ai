@@ -107,6 +107,7 @@ from .intent import (
     _low_context_keywords,
 )
 from .lang_detect import resolve_reply_language
+from .need_decisions import decide_needs
 from .parsers import (
     MarkupLeakGuard,
     mark_cut_prose,
@@ -1366,6 +1367,7 @@ class LLMClient:
                     areas=areas,
                     attachments=attachments,
                     camera_names=await self._camera_names(tool_executor),
+                    decided_needs=await self._decided_needs(user_message, entities, history),
                     tool_tokens=(
                         self._estimate_tool_tokens(
                             intent_hint=cloud_intent_hint,
@@ -1702,6 +1704,7 @@ class LLMClient:
                     areas=areas,
                     attachments=attachments,
                     camera_names=await self._camera_names(tool_executor),
+                    decided_needs=await self._decided_needs(user_message, entities, history),
                     tool_tokens=(
                         self._estimate_tool_tokens(
                             intent_hint=cloud_intent_hint,
@@ -3125,6 +3128,24 @@ class LLMClient:
 
         return await async_known_names(self._hass)
 
+    async def _decided_needs(
+        self,
+        user_message: str,
+        entities: list[EntitySnapshot],
+        history: list[dict[str, Any]] | None = None,
+    ) -> tuple[frozenset[str], frozenset[str]] | None:
+        """The device kinds *user_message* needs in its conversation (*history*,
+        the turns before it), asked of the provider's decisions, for a home
+        the entity cap can cut.
+
+        Below the cap every entity is in the prompt and pinning changes
+        nothing, so the call would only add latency to the turn. ``None``
+        when not asked or not answered (need_decisions.py).
+        """
+        if len(entities) <= _CLOUD_MAX_ENTITIES:
+            return None
+        return await decide_needs(self._provider, user_message, history)
+
     def _build_chat_messages(
         self,
         user_message: str,
@@ -3141,6 +3162,7 @@ class LLMClient:
         attachments: list[ImageAttachment] | None = None,
         tool_tokens: int = 0,
         camera_names: list[str] | None = None,
+        decided_needs: tuple[frozenset[str], frozenset[str]] | None = None,
     ) -> list[dict[str, Any]]:
         """Build the message list for architect chat / stream.
 
@@ -3153,6 +3175,10 @@ class LLMClient:
         will send alongside these messages. They are part of the request but
         not part of any string built here, so a caller that sends tools has
         to declare them or the budget under-counts the payload.
+
+        ``decided_needs`` are the device kinds a decision found the request
+        needs (:meth:`_decided_needs`), pinned past the cap with the ones the
+        word tables find.
         """
         interesting_domains = {
             "light",
@@ -3176,6 +3202,9 @@ class LLMClient:
             # weather") need the weather entity in scope. Without it the
             # domain gate drops it before relevance ranking even runs.
             "weather",
+            # Watering: need pinning keeps the irrigation valve a watering
+            # request needs, and this gate runs before it.
+            "valve",
         }
 
         eligible: list[EntitySnapshot] = []
@@ -3377,6 +3406,7 @@ class LLMClient:
                 attachment_tokens=attach_tokens,
             ),
             message=user_message,
+            decided_needs=decided_needs,
         )
         entity_lines = [_format_entity_line(e) for e in selected]
 
