@@ -547,6 +547,7 @@ def _collect_entity_states(hass: HomeAssistant) -> list[EntitySnapshot]:
     from .command_policy_options import resolve_command_policy_options
     from .entity_capabilities import is_actionable_entity
     from .entity_filter import EntityFilter
+    from .entity_wording import display_name
 
     _SKIP_STATES = {"unavailable", "unknown"}
     # ``scene`` is deliberately not in COLLECTOR_DOMAINS (a scene carries no
@@ -596,7 +597,9 @@ def _collect_entity_states(hass: HomeAssistant) -> list[EntitySnapshot]:
             continue
         # Include key attributes for state-aware responses (#68)
         attrs: dict[str, Any] = {
-            "friendly_name": state.attributes.get("friendly_name", ""),
+            "friendly_name": display_name(
+                hass, state.entity_id, str(state.attributes.get("friendly_name") or "")
+            ),
         }
         for attr_key in ENTITY_SNAPSHOT_ATTRS | ENTITY_SNAPSHOT_LOCAL_ATTRS:
             val = state.attributes.get(attr_key)

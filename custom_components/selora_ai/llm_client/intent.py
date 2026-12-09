@@ -15,7 +15,7 @@ from typing import Any
 
 from ..lexical import normalize
 from ..types import EntitySnapshot
-from .schedule_context import is_schedule_question
+from .schedule_context import is_schedule_question, todo_list_names
 
 # Aggressive caps used when the provider has a tight context window
 # (provider.is_low_context). Small enough to fit the system prompt + a
@@ -1422,7 +1422,7 @@ def _classify_chat_intent(
     # specialist, while command would invent a service ("calendar.is_visiting").
     # Not one shaped like an automation ("can you notify me before each
     # event?") unless it asks what/which: a verb list misses phrasings both ways.
-    if is_schedule_question(msg) and (
+    if is_schedule_question(msg, todo_list_names(None, entities or [])) and (
         _WH_INTERROGATIVE_OPENER.match(msg)
         or not any(pat.search(msg) for pat in _AUTOMATION_PATTERNS)
     ):
@@ -2534,6 +2534,35 @@ def _is_unspecified_target_command(user_message: str) -> bool:
     return not content
 
 
+def _candidates_in_named_scope(
+    msg: str,
+    candidates: list[tuple[str, str, str]],
+    entities: list[EntitySnapshot],
+) -> list[tuple[str, str, str]]:
+    """The ``(name, area, entity_id)`` candidates on a floor or in an area ``msg`` names.
+
+    Empty when ``msg`` names no area or floor of the home, or none of the
+    candidates is in one it names.
+    """
+    places: dict[str, set[str]] = {}
+    for e in entities:
+        eid = str(e.get("entity_id") or "")
+        for key in ("area_name", "floor_name"):
+            place = str(e.get(key) or "").strip()
+            if len(place) >= 3:
+                places.setdefault(place.casefold(), set()).add(eid)
+    # Longest first, each match consumed, so "the upstairs hallway" names the
+    # Upstairs Hallway and not also the ground floor's Hallway.
+    text = msg.casefold()
+    named: set[str] = set()
+    for place in sorted(places, key=len, reverse=True):
+        pattern = re.compile(rf"\b{re.escape(place)}\b")
+        if pattern.search(text):
+            named |= places[place]
+            text = pattern.sub(" ", text)
+    return [c for c in candidates if c[2] in named]
+
+
 def _build_unspecified_target_clarification(
     user_message: str,
     entities: list[EntitySnapshot],
@@ -2613,6 +2642,16 @@ def _build_unspecified_target_clarification(
     # command.
     if not candidates:
         return None
+    # A floor or area the request names narrows the choice: "make it two
+    # degrees warmer upstairs" names the Upstairs floor, and the one
+    # thermostat on it is the answer, not a question. With a category named
+    # too, a lone device left is acted on; several are still asked about,
+    # but only those.
+    in_scope = _candidates_in_named_scope(msg, candidates, entities)
+    if in_scope:
+        if len(in_scope) == 1 and named_category:
+            return None
+        candidates = in_scope
     if len(candidates) == 1:
         # A named category with one candidate leaves nothing to ask ("Which
         # fan?" in a one-fan home): the provider acts on it. A pronoun

@@ -25,10 +25,12 @@ class DomainProfile:
     """Entities from this domain can appear in scenes."""
 
     exclude_patterns: frozenset[str] = field(default_factory=frozenset)
-    """Entity-ID substrings that mark config/diagnostic entities.
+    """Entity-ID fragments that mark config/diagnostic entities.
 
     An entity matching any pattern is excluded from snapshots, scenes,
-    and LLM context.
+    and LLM context. A pattern matches only where an object-id word
+    starts (after the ``.`` or a ``_``): as a bare substring, ``ir_light``
+    hid ``light.basement_stair_light`` from every one of them.
     """
 
 
@@ -140,7 +142,8 @@ def is_actionable_entity(entity_id: str) -> bool:
     profile = DOMAIN_PROFILES.get(domain)
     if profile is None or not profile.exclude_patterns:
         return True
-    return not any(pat in entity_id for pat in profile.exclude_patterns)
+    object_id = "_" + entity_id.split(".", 1)[-1]
+    return not any(f"_{pat}" in object_id for pat in profile.exclude_patterns)
 
 
 def is_inspectable_entity(entity_id: str) -> bool:

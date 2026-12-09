@@ -150,6 +150,20 @@ class _SlimParserMixin:
         blueprint = selora_local_blueprint_reply(text)
         if blueprint is not None:
             return json.dumps({"intent": "answer", "response": blueprint})
+        # A sentence of several commands is answered clause by clause or not
+        # at all: every override below reads the whole sentence for its one
+        # domain, and the first to answer would drop the other commands.
+        # Deferred, it also keeps the sentence-reading repairs further down
+        # off the model's calls.
+        compound_clauses: list[str] = []
+        if overrides_enabled:
+            compound_clauses = self._compound_command_clauses()
+            if compound_clauses:
+                compound = self._compound_command_envelope(compound_clauses)
+                if compound is not None:
+                    self._user_message_raw.set("")
+                    return compound
+        command_overrides = set(self._command_overrides()) if compound_clauses else set()
         if overrides_enabled:
             for _override_fn in (
                 self._maybe_calendar_question_envelope,  # inventory / count question
@@ -179,6 +193,8 @@ class _SlimParserMixin:
                 self._maybe_sun_automation_envelope,  # sun-event automation
                 self._maybe_plain_presence_automation_envelope,  # plain-presence automation
             ):
+                if _override_fn in command_overrides:
+                    continue
                 _override = _override_fn()
                 if _override is not None:
                     self._user_message_raw.set("")
@@ -331,9 +347,13 @@ class _SlimParserMixin:
         # model produced. Gating one spelling of the shape and not the other
         # would leave the answer depending on which envelope the model happened
         # to emit.
-        if overrides_enabled and (
-            data.get("intent") == "command"
-            or ("calls" in data and "automation" not in data and "scene" not in data)
+        if (
+            overrides_enabled
+            and not compound_clauses
+            and (
+                data.get("intent") == "command"
+                or ("calls" in data and "automation" not in data and "scene" not in data)
+            )
         ):
             todo_fix = self._resolve_todo_add_envelope()
             if todo_fix is not None:
@@ -353,7 +373,7 @@ class _SlimParserMixin:
                 # the model asked for. The vacuum canonicalisation above is the
                 # other way round and stays on: it rewrites a verb the model
                 # itself chose.
-                if overrides_enabled:
+                if overrides_enabled and not compound_clauses:
                     env_msg = self._current_user_message().lower().strip()
                     if env_msg and (
                         self._light_brightness_pct(env_msg) is not None
@@ -374,7 +394,7 @@ class _SlimParserMixin:
             return normalize_response_content(json.dumps(data))
         # Slim command shape: {"c": [...], "r": "..."}
         if isinstance(data.get("c"), list):
-            if overrides_enabled:
+            if overrides_enabled and not compound_clauses:
                 # Deterministic light correction (brightness / colour / compound only).
                 light_msg = self._current_user_message().lower().strip()
                 # A plain on/off light command that names a real HA area/floor scope ("activate all first floor lights", "first floor lights on", "shut off the upstairs lights") must ALSO go through the deterministic resolver: the LoRA fans a floor request out to one call per light and trips the per-turn max-calls safety cap (or mis-targets a single light), whereas ``_resolve_light_command`` resolves the scope by registry membership and chunks the targets within the per-call / max-calls caps.
@@ -475,7 +495,7 @@ class _SlimParserMixin:
             return json.dumps(util_env)
         # Slim answer shape: {"r": "...", "q": [<entity_ids>]}
         if isinstance(data.get("r"), str):
-            if overrides_enabled:
+            if overrides_enabled and not compound_clauses:
                 # Deterministic media_player command recovery, ContextVar-independent.
                 media_recovery = self._resolve_media_command(
                     self._current_user_message().lower().strip()

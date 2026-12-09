@@ -30,6 +30,12 @@ _SELORA_LOCAL_COVER_STOP_RE = re.compile(
     re.IGNORECASE,
 )
 
+# "halfway" / "half way" / "half open" / "to half": a 50% position.
+_SELORA_LOCAL_COVER_HALF_RE = re.compile(
+    r"\b(?:half[\s-]?way|half\s+(?:open|closed|up|down)|(?:to|at)\s+half)\b",
+    re.IGNORECASE,
+)
+
 # CoverEntityFeature.SET_POSITION bit — a cover only honours ``set_cover_position`` when this flag is present in supported_features.
 _SELORA_LOCAL_COVER_SET_POSITION_FEATURE = 4
 
@@ -67,10 +73,14 @@ class _CommandsCoverClimateMixin:
 
     @staticmethod
     def _cover_position_pct(msg: str) -> int | None:
-        """Recover an explicit target cover position (0-100) from a command turn ("set the blinds to 50%", "open the curtains to 30 percent")."""
+        """Recover an explicit target cover position (0-100) from a command turn ("set the blinds to 50%", "open the curtains to 30 percent", "open the blinds halfway")."""
         num = re.search(r"(\d{1,3})\s*(?:percent|%)", msg)
         if num is not None:
             return max(0, min(100, int(num.group(1))))
+        # Without this, "open the blinds halfway" reads as a plain open verb
+        # and opens them fully.
+        if _SELORA_LOCAL_COVER_HALF_RE.search(msg):
+            return 50
         return None
 
     def _cover_entities_in_named_area(self, msg: str, covers: list[Any]) -> list[str]:
@@ -289,6 +299,23 @@ class _CommandsCoverClimateMixin:
         )
         if target_eid is not None:
             target_fname = target_fname or target_eid
+        if target_eid is None:
+            # A floor or area the turn names ("two degrees warmer upstairs")
+            # settles it when exactly one thermostat sits there: "Upstairs"
+            # is a floor, and the Upstairs Thermostat's area is the Upstairs
+            # Hallway, so neither the name match above nor the room words
+            # below see it.
+            scope = self._area_ids_for_named_scope(msg)
+            in_scope = [s for s in climate_states if self._entity_area_id(s.entity_id) in scope]
+            if len(in_scope) == 1:
+                target_state = in_scope[0]
+                target_eid = target_state.entity_id
+                target_fname = (
+                    str((target_state.attributes or {}).get("friendly_name") or "").strip()
+                    or target_eid
+                )
+                # Named by its place, as good as by name for the ambiguity gate below.
+                best_len = max(best_len, 1)
         if target_eid is None:
             # Room-name fallback: the turn may name a room ("the guest room") without the full device name ("guest room thermostat"), so the friendly_name / slug substring match above misses.
             room_hit = max(

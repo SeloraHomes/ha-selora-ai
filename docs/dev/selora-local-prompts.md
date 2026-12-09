@@ -142,6 +142,17 @@ RELEVANT DOCS:                       (utilities only)
   `target_temperature`, `brightness`. Values are unquoted, as trained, with
   whitespace collapsed so a name cannot open a line. This is not the cloud
   `_format_entity_line`, which quotes values and adds platform and brand.
+- **A binary sensor's line keeps `state=on`/`off`, permanently.** Its
+  `device_class` says what that means, and the models repo teaches the model
+  to read it through the class (a door's `on` is open, a moisture sensor's is
+  wet). Rendering `state=open` instead would change the format the model
+  reads; no release will switch to it. What a person is told is worded
+  through the class (`entity_wording.state_word`), in the deterministic
+  answers only.
+- **`friendly_name` says the device once.** Home Assistant joins a device's
+  name to its entity's ("Back Door Sensor" + "Back Door"); where one contains
+  the other the snapshot keeps the longer (`entity_wording.display_name`), so
+  the line reads `friendly_name=Back Door Sensor`.
 - **A weather line then adds its reading:** `temperature`, then
   `temperature_unit` (`WEATHER_ATTRS`). Only on weather: a climate entity's
   `temperature` is its setpoint, and the thermostat lines the model trained on
