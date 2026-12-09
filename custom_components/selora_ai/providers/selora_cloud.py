@@ -51,6 +51,8 @@ from ..const import (
     AIGATEWAY_CAPABILITIES_RETRY_S,
     AIGATEWAY_CAPABILITIES_TTL_S,
     AIGATEWAY_CHAT_COMPLETIONS_PATH,
+    AIGATEWAY_DECISIONS_PATH,
+    AIGATEWAY_DECISIONS_TIMEOUT_S,
     AIGATEWAY_REFRESH_LEEWAY_SECONDS,
     AIGATEWAY_TOKEN_PATH,
     CLOUD_LLM_TEMPERATURE,
@@ -255,6 +257,8 @@ class SeloraCloudProvider(OpenAICompatibleProvider):
         # so on a freshly started host a 0.0 sentinel would read as
         # "fetched recently" and suppress the first fetch entirely.
         self._vision_capable: bool | None = None
+        # Whether the gateway answers /decisions, from the same fetch.
+        self._decisions_capable: bool | None = None
         self._capabilities_fetched_at: float | None = None
         # Connect's camera-descriptions budget, as the gateway reports it
         # (frigate/descriptions.py reads it). None: not reported, which is
@@ -280,6 +284,51 @@ class SeloraCloudProvider(OpenAICompatibleProvider):
         # backend will 404 ("No endpoints found that support image input")
         # is worse than hiding it.
         return self._vision_capable is True
+
+    @property
+    def supports_decisions(self) -> bool:
+        """True once the gateway has said it answers /decisions. Unknown is
+        False: a decision only ever sharpens a turn, so going without one
+        costs nothing a hub without the endpoint does not already have."""
+        return self._decisions_capable is True
+
+    async def async_decide(
+        self, payload: dict[str, Any], *, timeout: float = AIGATEWAY_DECISIONS_TIMEOUT_S
+    ) -> list[dict[str, Any]] | None:
+        """POST *payload* (``input`` and ``questions``) to the gateway's
+        decisions route and return its ``answers``, in question order.
+
+        ``None`` for any failure (unsupported, refused, slow, malformed): the
+        caller decides without it. Never raises, and never retries — a retry
+        would spend the turn's latency on what is only a hint.
+
+        Asks the capabilities first (TTL-cached): a hub used only through
+        Assist never opens the panel, which is what fetches them otherwise.
+        *timeout* bounds all of it — that fetch and a token refresh included —
+        since the turn waits on this call.
+        """
+        try:
+            async with asyncio.timeout(timeout):
+                await self.async_refresh_capabilities()
+                if not self.supports_decisions:
+                    return None
+                await self._ensure_token()
+                async with self._get_session().post(
+                    f"{self._host}{AIGATEWAY_DECISIONS_PATH}",
+                    headers=self._get_headers(),
+                    json=payload,
+                ) as resp:
+                    if resp.status != 200:
+                        _LOGGER.debug("AI Gateway decisions answered HTTP %s", resp.status)
+                        return None
+                    data = await resp.json()
+        except (aiohttp.ClientError, TimeoutError, ValueError, ConnectionError) as err:
+            _LOGGER.debug("AI Gateway decisions failed: %s", type(err).__name__)
+            return None
+        answers = data.get("answers") if isinstance(data, dict) else None
+        if not isinstance(answers, list):
+            return None
+        return [a for a in answers if isinstance(a, dict)]
 
     @property
     def camera_descriptions(self) -> dict[str, Any] | None:
@@ -319,18 +368,27 @@ class SeloraCloudProvider(OpenAICompatibleProvider):
                     # A gateway that predates the endpoint 404s — that's a
                     # definitive "can't do vision", not an error.
                     self._vision_capable = False
+                    self._decisions_capable = False
                     self._camera_descriptions = None
                     return
                 if resp.status != 200:
                     self._retry_capabilities_soon(now, max_age)
                     return
                 data = await resp.json()
+            if not isinstance(data, dict):
+                raise ValueError("capabilities answer is not an object")
             self._vision_capable = bool(data.get("supports_vision"))
+            self._decisions_capable = bool(data.get("supports_decisions"))
             budget = data.get("camera_descriptions")
             self._camera_descriptions = budget if isinstance(budget, dict) else None
         except (aiohttp.ClientError, TimeoutError, ValueError, ConnectionError):
             _LOGGER.debug("AI Gateway capabilities fetch failed; keeping cached value")
             self._retry_capabilities_soon(now, max_age)
+        except asyncio.CancelledError:
+            # Cut short by a caller's deadline (async_decide): the stamp set
+            # above would otherwise pass an unanswered fetch for a full TTL.
+            self._retry_capabilities_soon(now, max_age)
+            raise
 
     def _retry_capabilities_soon(self, now: float, max_age: float) -> None:
         """Ask again after AIGATEWAY_CAPABILITIES_RETRY_S instead of *max_age*.

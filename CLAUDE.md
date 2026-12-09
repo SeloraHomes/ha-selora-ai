@@ -105,7 +105,8 @@ and unsupported scripts detect as `None` and fall back to the panel locale.
   `_CATEGORY_KEYWORD_TO_DOMAIN` (English + fr/de/es/it, with accent-free
   variants). The need-pinning tokens (`_DOMAIN_NEED_TOKENS`,
   `_DEVICE_CLASS_NEED_TOKENS`, used via `_pin_needs_into_cap`) are still
-  English-only, so a French automation's trigger sensor can be truncated away.
+  English-only, so a French automation's trigger sensor can be truncated away;
+  on Selora Cloud a decision adds the needs they miss (`need-decisions.md`).
 - **Streaming tool rounds carry the model's own prose forward.**
   `stream_with_tools` records text deltas into `content_blocks`;
   `append_streaming_tool_results` attaches them as `content` on the FIRST
@@ -222,6 +223,8 @@ because the obvious implementation shipped and broke something quietly.
 - `resumption.md` — continuing a turn after the user confirms a card.
 - `answer-length.md` — how-to answer shape, the prose budget, cut-off replies.
 - `read-tools.md` — what inventory reads expose, entity search, configuration reads.
+- `need-decisions.md` — the gateway's decisions pinning, in any language, the
+  devices a request needs past the entity cap.
 - `dashboards.md` — Lovelace reads and edits, panel-executed create/delete.
 - `groups.md` — group helpers.
 - `scenes.md` — which entities a scene may hold, and saying what it left out.

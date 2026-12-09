@@ -3385,6 +3385,7 @@ def _filter_cloud_entities(
     *,
     cap: int = _CLOUD_MAX_ENTITIES,
     message: str = "",
+    decided_needs: tuple[frozenset[str], frozenset[str]] | None = None,
 ) -> list[EntitySnapshot]:
     """Select the cap-many most relevant entities for the CLOUD prompt.
 
@@ -3433,6 +3434,12 @@ def _filter_cloud_entities(
         base_order[orig_idx] = rank_idx
 
     device_classes, domains = _pinned_needs(keywords, message)
+    # ``decided_needs`` (need_decisions.py) only ever adds: the word tables
+    # are exact where they hit, and a decision fills what they cannot read,
+    # a language or phrasing nobody listed.
+    if decided_needs is not None:
+        device_classes |= decided_needs[0]
+        domains |= decided_needs[1]
     return _pin_needs_into_cap(
         entities, ranked, base_order, keywords, device_classes, domains, cap=cap
     )

@@ -459,6 +459,20 @@ class LLMProvider(ABC):
         return False
 
     @property
+    def supports_decisions(self) -> bool:
+        """Whether :meth:`async_decide` can answer: typed answers to fixed
+        questions (a probability each), cheaper and faster than a chat turn.
+        Only Selora Cloud's gateway offers it."""
+        return False
+
+    async def async_decide(
+        self, payload: dict[str, Any], *, timeout: float = 3.0
+    ) -> list[dict[str, Any]] | None:
+        """Answers to ``payload["questions"]`` about ``payload["input"]``, in
+        question order, or ``None`` when this provider cannot answer."""
+        return None
+
+    @property
     def supports_tools(self) -> bool:
         """Whether the model behind this provider accepts a tool schema.
 
