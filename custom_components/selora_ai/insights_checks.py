@@ -61,6 +61,7 @@ from .frigate.analysis import (
     STREAM_UNEVEN,
     CameraReports,
 )
+from .frigate.client import hub_managed_entity_ids
 from .health_store import get_health_store
 from .helpers import integration_error_detail
 
@@ -1097,10 +1098,12 @@ def _check_updates_available(ctx: _CheckContext) -> list[Finding]:
     pending updates and Ignore mutes just that one. The score cost stays
     bounded: info findings share the diminishing-returns roll-up, which can
     never subtract more than ``_PENALTY["info"] / (1 - _PENALTY_DECAY)``.
+    The hub's own Frigate is left out: Selora OS updates it, not the home.
     """
     findings: list[Finding] = []
+    skip = ctx.excluded | hub_managed_entity_ids(ctx.hass)
     for st in ctx.hass.states.async_all("update"):
-        if st.state != "on" or st.entity_id in ctx.excluded:
+        if st.state != "on" or st.entity_id in skip:
             continue
         name = st.attributes.get("friendly_name") or st.entity_id
         installed = st.attributes.get("installed_version")

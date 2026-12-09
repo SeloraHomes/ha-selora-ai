@@ -11,6 +11,7 @@ from urllib.parse import quote, urlencode, urlsplit
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from ..const import CONF_FRIGATE_PASSWORD, CONF_FRIGATE_URL, CONF_FRIGATE_USERNAME, DOMAIN
@@ -95,6 +96,28 @@ def managed_by_hub(entry: ConfigEntry) -> bool:
     alone, so a port change keeps it.
     """
     return urlsplit(str(entry.data.get("url") or "")).hostname == SELORA_HUB_HOST
+
+
+def hub_managed_entity_ids(hass: HomeAssistant) -> frozenset[str]:
+    """Entities of a Frigate entry that points at the hub's own Frigate.
+
+    Selora OS installs and updates that Frigate, so nothing about them is the
+    home's to act on: its "Frigate Server" update entity, for one, would
+    report an update no one in the home can install.
+    """
+    entry_ids = [
+        entry.entry_id
+        for entry in hass.config_entries.async_entries(FRIGATE_DOMAIN)
+        if managed_by_hub(entry)
+    ]
+    if not entry_ids:
+        return frozenset()
+    registry = er.async_get(hass)
+    return frozenset(
+        reg.entity_id
+        for entry_id in entry_ids
+        for reg in er.async_entries_for_config_entry(registry, entry_id)
+    )
 
 
 def normalize_frigate_url(url: str) -> str | None:

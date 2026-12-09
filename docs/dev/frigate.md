@@ -47,6 +47,10 @@ user whose panel says Selora Vision everywhere else.
   `seloraSlirpHost`); the host is the signal, never the source. Supervisor
   discovery is not an option: Frigate runs on the host, not as an app, so
   nothing can post it, and it would wait for a human to submit the flow.
+- **The hub's Frigate is not the home's to update.** Selora OS installs and
+  updates it, so its update entity ("Frigate Server") is left out of the
+  Pending updates check and `list_updates` (`hub_managed_entity_ids`). A
+  Frigate the home runs itself still reports its updates.
 - **The saved password never reaches the panel** (`frigate_password_set`); a
   blank one on save or test keeps it only for the saved address and username,
   since it would otherwise be sent to the new host. Clearing the address
