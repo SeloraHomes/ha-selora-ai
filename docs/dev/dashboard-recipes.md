@@ -34,7 +34,10 @@ Two recipes shape this note:
   that still carries it. An update keeps the previous version's files
   until it is recorded. A recipe's dashboard keeps its `url_path` for
   life: an update that changes it is refused, since moving would delete
-  the old dashboard and any edits in it without asking. This reverses
+  the old dashboard and any edits in it without asking. The manifest's
+  `url_path` is read as Home Assistant's slug of it (`packers_fan` is
+  `packers-fan`), the address HA creates and the record keeps: compared
+  raw, every update would read as a move. This reverses
   `recipe-updates.md`'s "the dashboard step is skipped" for owned dashboards
   only; a placed card keeps that rule.
 - **An update overwrites edits, and says so first.** The record keeps a hash of

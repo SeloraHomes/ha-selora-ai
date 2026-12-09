@@ -690,6 +690,46 @@ async def test_a_camera_falling_behind_alone_on_a_busy_hub_has_an_uneven_stream(
     assert back_yard["issues"] == issues
 
 
+@pytest.mark.parametrize(
+    ("costly", "rates"),
+    [
+        # Two Univiews detecting at 4K starve the hub without dropping a frame.
+        ({"detect": (3840, 2160)}, {}),
+        # A peer whose detect process takes more than a core.
+        ({}, {"detect_cpu": 146.8}),
+    ],
+)
+async def test_a_costly_peer_does_not_vouch_for_a_busy_hub(
+    hass: HomeAssistant,
+    frigate: MockConfigEntry,
+    aioclient_mock: Any,
+    costly: dict[str, Any],
+    rates: dict[str, float],
+) -> None:
+    stats = _stats(back_yard={"skipped_fps": 1.6}, driveway=dict(rates))
+    stats["cpu_usages"]["frigate.full_system"] = {"cpu": "65.0"}
+    stats["detectors"] = {"ov": {"inference_speed": 18.0}}
+    stats["detection_fps"] = 50.0
+    _api(
+        aioclient_mock,
+        {"back_yard": _camera([["detect"]]), "driveway": _camera([["detect"]], **costly)},
+        stats=stats,
+    )
+    clock = [1_000_000.0]
+
+    with (
+        patch.object(analysis.time, "time", side_effect=lambda: clock[0]),
+        patch.object(analysis, "_start_probes"),
+    ):
+        await _reports(hass, probed=False)
+        clock[0] += 600
+        reports = await _reports(hass, probed=False)
+
+    (back_yard,) = [r for r in reports if r["frigate_name"] == "back_yard"]
+    # Falling behind because of the costly camera, so named on its row.
+    assert back_yard["issues"] == ["skipping_frames"]
+
+
 def test_an_uneven_stream_is_not_blamed_on_the_hub() -> None:
     report = {
         "name": "Back Yard",

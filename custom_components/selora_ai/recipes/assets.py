@@ -168,6 +168,7 @@ async def async_install_assets(
                 ),
             )
         resources, registered = found
+        created: list[str] = []
         for resource in wanted:
             if resource["url"] in registered:
                 continue
@@ -176,7 +177,9 @@ async def async_install_assets(
                     {"res_type": resource["type"], "url": resource["url"]}
                 )
             except Exception as exc:  # noqa: BLE001 — HA raises several types here
-                await _deregister(hass, [r["url"] for r in wanted])
+                # Only what this call added: a resource already registered
+                # is the live install's, and its dashboard still needs it.
+                await _deregister(hass, created)
                 if not prior or prior.get("version") != version:
                     await hass.async_add_executor_job(
                         lambda: shutil.rmtree(dest, ignore_errors=True)
@@ -184,6 +187,7 @@ async def async_install_assets(
                 return AssetsResult(
                     ok=False, message=f"Could not register {resource['url']}: {exc}"
                 )
+            created.append(resource["url"])
 
     return AssetsResult(ok=True, record={"version": version, "resources": wanted})
 

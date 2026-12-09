@@ -377,11 +377,15 @@ def _symptoms(stats: CameraStats) -> dict[str, bool]:
     return found
 
 
-def _falls_behind_alone(name: str, symptoms: dict[str, dict[str, bool]]) -> bool:
+def _falls_behind_alone(name: str, symptoms: dict[str, dict[str, bool]], costly: set[str]) -> bool:
     """Whether this camera's peers on the same Frigate keep up: at least one
-    gave its rate this audit, and none of those shows the skipping symptom. A
-    hub that cannot keep up makes its cameras fall behind together, whatever
-    one instant's load reads; a camera alone has no peers to say so."""
+    gave its rate this audit, none of those shows the skipping symptom, and
+    none costs the hub more than it should. A hub that cannot keep up makes
+    its cameras fall behind together, whatever one instant's load reads; a
+    camera alone has no peers to say so. A costly peer rarely falls behind
+    itself while it starves the others, so it never vouches for the hub."""
+    if costly - {name}:
+        return False
     peers = [
         found[SKIPPING_FRAMES]
         for other, found in symptoms.items()
@@ -390,16 +394,8 @@ def _falls_behind_alone(name: str, symptoms: dict[str, dict[str, bool]]) -> bool
     return bool(peers) and not any(peers)
 
 
-def _issues(
-    state: _State,
-    name: str,
-    detect: CameraDetect,
-    streams: list[CameraStream],
-    probe: _Probe | None,
-    symptoms: dict[str, bool],
-    now: float,
-    hub_not_at_fault: bool,
-) -> list[str]:
+def _cost_issues(detect: CameraDetect, streams: list[CameraStream]) -> set[str]:
+    """What the camera's own configuration costs the hub beyond what it should."""
     found: set[str] = set()
     width, height = detect["width"], detect["height"]
     if width and height and not fits_detect_box((width, height)):
@@ -412,6 +408,20 @@ def _issues(
         and source["width"] * source["height"] > HEAVY_DETECT_PIXELS
     ):
         found.add(DETECT_STREAM_HEAVY)
+    return found
+
+
+def _issues(
+    state: _State,
+    name: str,
+    detect: CameraDetect,
+    streams: list[CameraStream],
+    probe: _Probe | None,
+    symptoms: dict[str, bool],
+    now: float,
+    hub_not_at_fault: bool,
+) -> list[str]:
+    found = _cost_issues(detect, streams)
     if probe is not None and probe.failures >= _UNREADABLE_AFTER:
         found.add(DETECT_STREAM_UNREADABLE)
     # Live rates move every second: an issue only once it has held across
@@ -503,9 +513,8 @@ async def _async_camera_reports(hass: HomeAssistant) -> CameraReports:
     # Every camera's symptoms first: whether one falls behind alone is read
     # against the others on this Frigate.
     symptoms = {n: _symptoms(all_stats[n]) for n in live}
-    reports: list[CameraReport] = []
-    for name, camera in sorted(cameras.items()):
-        enabled = camera.get("enabled") is not False
+    setups: dict[str, tuple[CameraDetect, _Probe | None, list[CameraStream]]] = {}
+    for name, camera in cameras.items():
         raw = camera.get("detect") or {}
         detect: CameraDetect = {
             "width": int(w) if (w := _number(raw.get("width"))) else None,
@@ -514,7 +523,20 @@ async def _async_camera_reports(hass: HomeAssistant) -> CameraReports:
         }
         probe = state.probes.get(name)
         current = probe if probe is not None and probe.key == _inputs_key(camera) else None
-        streams = current.streams if current else _unprobed(camera)
+        setups[name] = (detect, current, current.streams if current else _unprobed(camera))
+    # The cameras that may be what slows the others: a heavy setup, or a
+    # detect process over its share of a core, now or confirmed.
+    costly = {
+        n
+        for n in live
+        if _cost_issues(setups[n][0], setups[n][2])
+        or symptoms[n].get(HIGH_CPU)
+        or (n, HIGH_CPU) in state.confirmed
+    }
+    reports: list[CameraReport] = []
+    for name, camera in sorted(cameras.items()):
+        enabled = camera.get("enabled") is not False
+        detect, current, streams = setups[name]
         camera_stats = all_stats[name]
         entity = entities.get(name)
         reports.append(
@@ -539,7 +561,7 @@ async def _async_camera_reports(hass: HomeAssistant) -> CameraReports:
                     current,
                     symptoms[name],
                     now,
-                    hub_has_room(camera_stats) or _falls_behind_alone(name, symptoms),
+                    hub_has_room(camera_stats) or _falls_behind_alone(name, symptoms, costly),
                 )
                 if enabled
                 else [],

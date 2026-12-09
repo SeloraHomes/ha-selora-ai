@@ -130,3 +130,18 @@ describe("renderDashboardsPage", () => {
     expect(text).toContain("You have every dashboard in the catalog.");
   });
 });
+
+describe("a failed download on the Dashboards page", () => {
+  it("is shown on the page, not only in the Recipes install card", async () => {
+    const { renderRecipesV2 } = await import("../render-recipes.js");
+    const h = {
+      ...host(),
+      _activeTab: "dashboards",
+      _recipesView: "list",
+      _recipesInstallError: "HTTP 503 from the catalog",
+    };
+    const out = flatten(renderRecipesV2(h));
+    expect(out).toContain("Install failed");
+    expect(out).toContain("HTTP 503 from the catalog");
+  });
+});

@@ -312,7 +312,11 @@ the skipping symptom. One instant's load is not enough on its own, since
 `detector_load` swings with how busy other cameras are: a hub with a load
 around 0.8 kept reporting a cheap, bursty camera as "the hub cannot keep up"
 while its five busier peers dropped nothing. A hub that cannot keep up makes
-its cameras fall behind together. A camera alone on its Frigate has no peers
+its cameras fall behind together. **A costly camera never vouches for the
+hub**: while any other camera detects above 720p, reads a heavy detect stream
+or shows `high_cpu`, the peer rule does not apply. Such a camera starves the
+hub without dropping a frame itself, and its victims are named on its row.
+A camera alone on its Frigate has no peers
 to compare against, so only the hub's room applies there. Every camera's
 symptoms are computed before any is labelled. It is its own code, not a flag, because Connect
 alerts on the codes: "the hub cannot keep up" raised a misconfiguration
