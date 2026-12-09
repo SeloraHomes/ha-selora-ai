@@ -194,6 +194,89 @@ async def test_integration_error_evidence_carries_config_entry_reason(health_sto
 
 
 @pytest.mark.asyncio
+async def test_rejected_login_in_failure_text_is_an_auth_failure(health_store, hass):
+    """An integration that reports a rejected login as a plain setup failure
+    (no reauth flow) is still recognised from its text, and the insight asks
+    the owner to sign in again instead of echoing the API's error."""
+    from homeassistant.config_entries import ConfigEntryState
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    MockConfigEntry(
+        domain="rivian",
+        entry_id="rivian1",
+        title="Rivian",
+        state=ConfigEntryState.SETUP_RETRY,
+        reason=(
+            "(400, {'errors': [{'extensions': {'code': 'UNAUTHENTICATED'}, "
+            "'message': 'User is unauthenticated'}]})"
+        ),
+    ).add_to_hass(hass)
+
+    await HealthMonitor(hass, health_store).async_scan()
+
+    (sig,) = await health_store.get_signals(kind="integration_error")
+    assert sig["evidence"]["auth"] is True
+    assert sig["evidence"]["entry_ids"] == ["rivian1"]
+    (ins,) = await InsightsEngine(hass, health_store).async_get_insights()
+    assert ins["title"] == "rivian needs you to sign in again"
+    assert "Sign in again" in ins["detail"]
+    assert "UNAUTHENTICATED" not in ins["detail"]
+
+
+@pytest.mark.asyncio
+async def test_second_entry_rejected_login_is_not_lost(health_store, hass):
+    """Two failing accounts of one integration make one signal; a rejected
+    login on the second still makes it a sign-in failure."""
+    from homeassistant.config_entries import ConfigEntryState
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    for entry_id, reason in (("acct1", "Timeout"), ("acct2", "401 Unauthorized")):
+        MockConfigEntry(
+            domain="rivian",
+            entry_id=entry_id,
+            title=entry_id,
+            state=ConfigEntryState.SETUP_RETRY,
+            reason=reason,
+        ).add_to_hass(hass)
+
+    await HealthMonitor(hass, health_store).async_scan()
+
+    (sig,) = await health_store.get_signals(kind="integration_error")
+    assert sig["evidence"]["auth"] is True
+    assert sig["evidence"]["entry_ids"] == ["acct1", "acct2"]
+
+
+@pytest.mark.asyncio
+async def test_loaded_entry_awaiting_reauth_is_an_integration_error(health_store, hass):
+    """A coordinator that raises ConfigEntryAuthFailed after setup leaves the
+    entry LOADED with a reauth flow open; that entry is failing all the same."""
+    from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    entry = MockConfigEntry(
+        domain="fake_cloud", entry_id="cloud1", title="Cloud", state=ConfigEntryState.LOADED
+    )
+    entry.add_to_hass(hass)
+    healthy = MockConfigEntry(
+        domain="fake_bridge", entry_id="bridge1", title="Bridge", state=ConfigEntryState.LOADED
+    )
+    healthy.add_to_hass(hass)
+
+    def _progress(handler, match_context=None, include_uninitialized=False):
+        if handler == "fake_cloud":
+            return [{"context": {"source": SOURCE_REAUTH, "entry_id": "cloud1"}}]
+        return []
+
+    with patch.object(hass.config_entries.flow, "async_progress_by_handler", side_effect=_progress):
+        await HealthMonitor(hass, health_store).async_scan()
+
+    (sig,) = await health_store.get_signals(kind="integration_error")
+    assert sig["target"] == "fake_cloud"
+    assert sig["evidence"]["auth"] is True
+    assert sig["evidence"]["entry_ids"] == ["cloud1"]
+
+
+@pytest.mark.asyncio
 async def test_integration_error_evidence_carries_repair_issue(health_store, hass):
     """A critical repair issue exports its id and rendered title/description so
     the report can explain the problem, not just name the integration."""

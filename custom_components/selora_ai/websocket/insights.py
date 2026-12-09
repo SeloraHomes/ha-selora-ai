@@ -24,6 +24,7 @@ from .. import _require_admin
 from ..const import DOMAIN, HEALTH_OFFLINE_REMOVABLE_SECS
 from ..device_removal import DeviceRespondingError, async_remove_device, device_is_removable
 from ..health_monitor import _device_unreachable
+from ..helpers import integration_error_detail, integration_error_title
 from ..insights_checks import device_offline_seconds
 
 _LOGGER = logging.getLogger(__name__)
@@ -230,14 +231,17 @@ def _build_fixes(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 }
             )
         elif "integration_error" in kinds:
+            evidence = next(
+                (it["evidence"] for it in group["items"] if it.get("kind") == "integration_error"),
+                {},
+            )
             fixes.append(
                 {
                     "fix_id": f"integration:{group['group_id']}",
                     "kind": "integration_error",
                     "severity": group["severity"],
-                    "title": f"{name} integration needs attention",
-                    "detail": f"The {name} integration reported an error — check its "
-                    "configuration or credentials in Settings → Devices & Services.",
+                    "title": integration_error_title(name, evidence),
+                    "detail": integration_error_detail(name, evidence),
                     "entities": entities,
                     "device_id": group.get("device_id"),
                     # Deep-link to the integration's page (an integration has no

@@ -26,6 +26,12 @@ never "no problem".
   view shows (`NOTIFY_CHECKS`), not the raw per-entity signals, so a push
   reads like the card, and a dead device with five entities is one push.
   Automation hygiene and pending updates are advice and are not announced.
+- **A device down only because its integration failed is the integration's
+  issue.** Every device of a config entry in error or awaiting reauth goes
+  unavailable with it; the integration card names them, and none gets an
+  offline card that sends the owner to check its power. A rejected login reads
+  as one ("needs you to sign in again"), recognised from a reauth flow or, for
+  integrations that never start one, from the failure text (`is_auth_failure`).
 - **`issue_id` is `<check>:<device_id | entity | link>`** and stays stable across
   audits; automations use it as the notification `tag`.
 - **Evidence is a health scan, not an audit.** The device checks read the
