@@ -12,7 +12,9 @@ from typing import Any
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 import yaml as pyyaml
 
 from custom_components.selora_ai.const import DOMAIN
@@ -234,6 +236,26 @@ async def test_updates_available(hass: HomeAssistant) -> None:
     ]
     assert "1.0 → 1.1" in updates[1]["detail"]
     assert all(f["severity"] == "info" and f["category"] == "improvement" for f in updates)
+
+
+def _frigate_update(hass: HomeAssistant, url: str, key: str) -> str:
+    """A pending update entity belonging to a Frigate entry at ``url``."""
+    entry = MockConfigEntry(domain="frigate", data={"url": url})
+    entry.add_to_hass(hass)
+    reg = er.async_get(hass).async_get_or_create("update", "frigate", key, config_entry=entry)
+    hass.states.async_set(reg.entity_id, "on", {"friendly_name": "Frigate Server"})
+    return reg.entity_id
+
+
+@pytest.mark.asyncio
+async def test_updates_leave_out_the_hubs_frigate(hass: HomeAssistant) -> None:
+    """Selora OS updates the hub's Frigate, so its update is no finding;
+    a Frigate the home runs itself still gets one."""
+    _frigate_update(hass, "http://10.42.42.2:5000", "hub")
+    own = _frigate_update(hass, "http://192.168.1.20:5000", "own")
+    findings = flatten_findings(await async_run_checks(hass))
+    updates = [f["entities"] for f in findings if f["check_id"] == "updates_available"]
+    assert updates == [[own]]
 
 
 @pytest.mark.asyncio

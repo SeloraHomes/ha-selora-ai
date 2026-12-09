@@ -9,10 +9,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.selora_ai.mcp_server import access as mcp_access
 from custom_components.selora_ai.mcp_server import dispatch as mcp_dispatch
 from custom_components.selora_ai.mcp_server.names import TOOL_GET_RELEASE_NOTES, TOOL_LIST_UPDATES
+from custom_components.selora_ai.update_manager import async_list_updates
 
 
 class _Update(UpdateEntity):
@@ -146,3 +148,14 @@ async def test_versions_are_bounded(hass: HomeAssistant) -> None:
     (row,) = (await _mcp(hass, TOOL_LIST_UPDATES))["updates"]
 
     assert len(row["latest_version"]) <= 60
+
+
+async def test_list_updates_leaves_out_the_hubs_frigate(hass: HomeAssistant) -> None:
+    """Selora OS updates the hub's Frigate; the home cannot install it."""
+    entry = MockConfigEntry(domain="frigate", data={"url": "http://10.42.42.2:5000"})
+    entry.add_to_hass(hass)
+    reg = er.async_get(hass).async_get_or_create("update", "frigate", "srv", config_entry=entry)
+    hass.states.async_set(reg.entity_id, "on", {"friendly_name": "Frigate Server"})
+    hass.states.async_set("update.lamp", "on", {"friendly_name": "Lamp"})
+    ids = [r["entity_id"] for r in async_list_updates(hass)["updates"]]
+    assert ids == ["update.lamp"]

@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Final
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
+from .frigate.client import hub_managed_entity_ids
 from .helpers import sanitize_untrusted_text
 
 if TYPE_CHECKING:
@@ -78,10 +79,16 @@ def _row(state: State, entry: er.RegistryEntry | None) -> dict[str, Any]:
 
 
 def async_list_updates(hass: HomeAssistant, *, include_skipped: bool = False) -> dict[str, Any]:
-    """Updates waiting to be installed, grouped by where they come from."""
+    """Updates waiting to be installed, grouped by where they come from.
+
+    The hub's own Frigate is left out: Selora OS updates it, not the home.
+    """
     registry = er.async_get(hass)
+    managed = hub_managed_entity_ids(hass)
     rows = []
     for state in hass.states.async_all("update"):
+        if state.entity_id in managed:
+            continue
         skipped = bool(state.attributes.get("skipped_version"))
         if state.state != "on" and not (include_skipped and skipped):
             continue
