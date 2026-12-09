@@ -35,7 +35,7 @@ from .const import (
     INSIGHT_KIND_IMPROVEMENT,
     INSIGHT_KIND_ISSUE,
 )
-from .helpers import integration_error_detail
+from .helpers import integration_error_detail, integration_error_title
 
 if TYPE_CHECKING:
     from .health_store import HealthStore
@@ -133,7 +133,7 @@ def _rule_battery(sig: HealthSignal) -> tuple[str, str, str]:
 def _rule_integration(sig: HealthSignal) -> tuple[str, str, str]:
     return (
         INSIGHT_KIND_FIX,
-        f"The {sig['target']} integration needs attention",
+        integration_error_title(sig["target"], sig["evidence"]),
         integration_error_detail(sig["target"], sig["evidence"]),
     )
 

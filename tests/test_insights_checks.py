@@ -467,6 +467,120 @@ async def test_offline_finding_lists_only_primary_entity(hass: HomeAssistant, he
     assert finding["entities"] == [media.entity_id]  # only the primary, not config
 
 
+_RIVIAN_REASON = (
+    "(400, {'errors': [{'extensions': {'code': 'UNAUTHENTICATED'}, "
+    "'message': 'User is unauthenticated'}]})"
+)
+
+
+@pytest.mark.asyncio
+async def test_devices_down_with_their_integration_fold_into_its_card(
+    hass: HomeAssistant, health_store
+) -> None:
+    """A rejected login takes every device of the integration down. One card
+    says to sign in again and names those devices; none of them gets an
+    offline card telling the owner to check its power. A device of a working
+    integration that is offline keeps its own card."""
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    hass.data.setdefault(DOMAIN, {})["e1"] = {"health_store": health_store}
+    rivian = MockConfigEntry(domain="rivian", entry_id="rivian_e", title="Rivian")
+    rivian.add_to_hass(hass)
+    hue = MockConfigEntry(domain="hue", entry_id="hue_e", title="Hue")
+    hue.add_to_hass(hass)
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+    devices = {}
+    for entry, ident, name, domain in (
+        (rivian, "r1s", "R1S", "sensor"),
+        (rivian, "tires", "R1S Tires", "sensor"),
+        (hue, "lamp", "Desk lamp", "light"),
+    ):
+        dev = dev_reg.async_get_or_create(
+            config_entry_id=entry.entry_id, identifiers={(entry.domain, ident)}, name=name
+        )
+        ent = ent_reg.async_get_or_create(
+            domain, entry.domain, ident, device_id=dev.id, config_entry=entry
+        )
+        devices[name] = ent.entity_id
+        await health_store.record_signal(
+            kind="unavailable",
+            target=ent.entity_id,
+            target_kind="entity",
+            severity="warning",
+            evidence={},
+            device_id=dev.id,
+        )
+    await health_store.record_signal(
+        kind="integration_error",
+        target="rivian",
+        target_kind="integration",
+        severity="critical",
+        evidence={
+            "source": "config_entry",
+            "reason": _RIVIAN_REASON,
+            "entry_ids": ["rivian_e"],
+            "integration_name": "Rivian",
+        },
+    )
+
+    results = {r["check_id"]: r for r in await async_run_checks(hass)}
+    offline = results["offline_devices"]["findings"]
+    assert [f["title"] for f in offline] == ["Desk lamp is offline"]
+    (card,) = results["integration_errors"]["findings"]
+    assert card["title"] == "Rivian needs you to sign in again"
+    assert "Sign in again" in card["detail"]
+    assert "R1S and R1S Tires are unavailable until you do." in card["detail"]
+    assert "UNAUTHENTICATED" not in card["detail"]
+    assert set(card["entities"]) == {devices["R1S"], devices["R1S Tires"]}
+    assert card["link"] == "/config/integrations/integration/rivian"
+
+
+@pytest.mark.asyncio
+async def test_device_of_the_working_account_keeps_its_card(
+    hass: HomeAssistant, health_store
+) -> None:
+    """Only the failing entry's devices fold into the card: an offline device
+    of a second, working, account of the same integration is its own problem."""
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    hass.data.setdefault(DOMAIN, {})["e1"] = {"health_store": health_store}
+    MockConfigEntry(domain="tuya", entry_id="tuya_broken", title="Home").add_to_hass(hass)
+    working = MockConfigEntry(domain="tuya", entry_id="tuya_ok", title="Cabin")
+    working.add_to_hass(hass)
+    dev = dr.async_get(hass).async_get_or_create(
+        config_entry_id="tuya_ok", identifiers={("tuya", "plug")}, name="Plug"
+    )
+    ent = er.async_get(hass).async_get_or_create(
+        "switch", "tuya", "plug", device_id=dev.id, config_entry=working
+    )
+    await health_store.record_signal(
+        kind="unavailable",
+        target=ent.entity_id,
+        target_kind="entity",
+        severity="warning",
+        evidence={},
+        device_id=dev.id,
+    )
+    await health_store.record_signal(
+        kind="integration_error",
+        target="tuya",
+        target_kind="integration",
+        severity="critical",
+        evidence={"source": "config_entry", "reason": "Timeout", "entry_ids": ["tuya_broken"]},
+    )
+
+    results = {r["check_id"]: r for r in await async_run_checks(hass)}
+    assert [f["title"] for f in results["offline_devices"]["findings"]] == ["Plug is offline"]
+    (card,) = results["integration_errors"]["findings"]
+    assert card["entities"] == []
+    assert "unavailable until" not in card["detail"]
+
+
 def test_score_from_severities_and_band() -> None:
     """Deterministic penalty roll-up: 100 = clean; severity drives it down."""
     assert score_from_severities([]) == 100

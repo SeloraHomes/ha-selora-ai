@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 import json
 import logging
+import re
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 if TYPE_CHECKING:
@@ -504,8 +505,48 @@ def is_selora_automation(automation: dict[str, Any]) -> bool:
 
 # ── Integration-error rendering ────────────────────────────────────────────
 
+# What a rejected login says when the integration reports it as a plain
+# failure instead of raising ConfigEntryAuthFailed: the API's own words
+# ("User is unauthenticated", "401 Unauthorized", "invalid_grant").
+_AUTH_FAILURE_RE: Final = re.compile(
+    r"unauthenticated|unauthori[sz]ed|not authori[sz]ed|\b401\b|invalid[ _-]?auth"
+    r"|invalid[ _-]?credentials|invalid[ _-]?grant|authentication (?:failed|error|required)"
+    r"|auth(?:entication)? failure|(?:token|session|login) (?:has )?expired"
+    r"|expired (?:token|session|login)|re-?authenticate|incorrect password|wrong password"
+    r"|login failed",
+    re.IGNORECASE,
+)
 
-def _integration_error_specifics(evidence: dict[str, Any]) -> str:
+# A failure reason that is a Python repr of the exception's args — "(400,
+# {'errors': [...]})" — is for a developer; the owner gets the plain line.
+_RAW_REPR_RE: Final = re.compile(r"^\s*[\(\[\{]|\{'|': ")
+
+
+def is_auth_failure(evidence: Mapping[str, Any]) -> bool:
+    """Whether an integration-error signal is a login the service rejected."""
+    if evidence.get("auth"):
+        return True
+    for key in ("error_translation_key", "issue_translation_key"):
+        value = evidence.get(key)
+        if isinstance(value, str) and "auth" in value.casefold():
+            return True
+    return any(
+        isinstance(text, str) and _AUTH_FAILURE_RE.search(text)
+        for text in (
+            evidence.get("reason"),
+            evidence.get("issue_title"),
+            evidence.get("issue_description"),
+        )
+    )
+
+
+def integration_display_name(target: str, evidence: Mapping[str, Any]) -> str:
+    """The integration's own name ("Rivian"), else its domain."""
+    name = evidence.get("integration_name")
+    return name if isinstance(name, str) and name.strip() else target
+
+
+def _integration_error_specifics(evidence: Mapping[str, Any]) -> str:
     """One-line human summary of an integration-error signal's evidence.
 
     Prefers the config-entry failure reason, then the repair issue's rendered
@@ -513,7 +554,7 @@ def _integration_error_specifics(evidence: dict[str, Any]) -> str:
     Returns "" when the evidence carries no legible detail.
     """
     reason = evidence.get("reason")
-    if isinstance(reason, str) and reason.strip():
+    if isinstance(reason, str) and reason.strip() and not _RAW_REPR_RE.search(reason):
         text = reason.strip()
         return text if text.endswith((".", "!", "?")) else f"{text}."
 
@@ -524,24 +565,62 @@ def _integration_error_specifics(evidence: dict[str, Any]) -> str:
     return ""
 
 
-def integration_error_detail(target: str, evidence: dict[str, Any]) -> str:
+def join_names(names: list[str], limit: int = 3) -> str:
+    """Names as prose: "A and B", "A, B and C", "A, B, C and 2 more"."""
+    if len(names) > limit:
+        return f"{', '.join(names[:limit])} and {len(names) - limit} more"
+    if len(names) > 1:
+        return f"{', '.join(names[:-1])} and {names[-1]}"
+    return names[0] if names else ""
+
+
+def integration_error_title(target: str, evidence: Mapping[str, Any]) -> str:
+    """Card title for an integration-error signal."""
+    name = integration_display_name(target, evidence)
+    if is_auth_failure(evidence):
+        return f"{name} needs you to sign in again"
+    return f"{name} integration needs attention"
+
+
+def integration_error_detail(
+    target: str,
+    evidence: Mapping[str, Any],
+    offline_devices: list[str] | None = None,
+) -> str:
     """User-facing detail for an integration-error signal.
 
     Shared by the audit checks (``insights_checks``) and the primary insight
     renderer (``insights``) so the panel and the atomic export say the same
     thing — leading with the concrete failure when one was captured, and
-    falling back to a generic line otherwise.
+    falling back to a generic line otherwise. A rejected login gets its own
+    words instead of the service's error, which the owner can't act on.
+    ``offline_devices`` names the devices down only because of this failure.
     """
-    specifics = _integration_error_specifics(evidence)
-    if specifics:
-        return (
-            f"The {target} integration reported an error: {specifics} "
-            "Check its configuration or credentials in Settings → Devices & Services."
+    name = integration_display_name(target, evidence)
+    if is_auth_failure(evidence):
+        detail = (
+            f"{name} can no longer sign in to your account: the service rejected "
+            "the saved login, usually because the password changed or the session "
+            "expired. Sign in again from Settings → Devices & Services."
         )
-    return (
-        f"The {target} integration reported an error — check its configuration "
-        "or credentials in Settings → Devices & Services."
-    )
+        until = "until you do"
+    else:
+        specifics = _integration_error_specifics(evidence)
+        if specifics:
+            detail = (
+                f"The {name} integration reported an error: {specifics} "
+                "Check its configuration or credentials in Settings → Devices & Services."
+            )
+        else:
+            detail = (
+                f"The {name} integration reported an error — check its configuration "
+                "or credentials in Settings → Devices & Services."
+            )
+        until = "until it's fixed"
+    if offline_devices:
+        verb = "is" if len(offline_devices) == 1 else "are"
+        detail += f" {join_names(offline_devices)} {verb} unavailable {until}."
+    return detail
 
 
 # ── AutomationStore singleton ──────────────────────────────────────────────

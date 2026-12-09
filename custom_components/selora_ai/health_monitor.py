@@ -25,7 +25,7 @@ from datetime import UTC, datetime, timedelta
 import logging
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, State, callback
 from homeassistant.helpers import (
     area_registry as ar,
@@ -41,6 +41,7 @@ from homeassistant.helpers import (
 )
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
+from homeassistant.loader import IntegrationNotLoaded, async_get_loaded_integration
 
 from .const import (
     COLLECTOR_DOMAINS,
@@ -63,6 +64,7 @@ from .const import (
     SIGNAL_INSIGHTS_UPDATED,
     TRANSIENT_INTEGRATIONS,
 )
+from .helpers import is_auth_failure
 
 if TYPE_CHECKING:
     from .health_store import HealthStore
@@ -714,12 +716,37 @@ class HealthMonitor:
         for entry in self._hass.config_entries.async_entries():
             if entry.domain == DOMAIN:
                 continue
-            if entry.state in (ConfigEntryState.SETUP_ERROR, ConfigEntryState.SETUP_RETRY):
+            # A reauth flow means HA itself knows the credentials stopped
+            # working. A coordinator that raises ConfigEntryAuthFailed after
+            # setup leaves the entry LOADED with every entity unavailable, so
+            # the flow, not the state, is what marks it failing.
+            reauth = any(entry.async_get_active_flows(self._hass, {SOURCE_REAUTH}))
+            if reauth or entry.state in (
+                ConfigEntryState.SETUP_ERROR,
+                ConfigEntryState.SETUP_RETRY,
+            ):
+                if (existing := offenders.get(entry.domain)) is not None:
+                    # One signal per integration: a second failing entry of
+                    # the same domain only adds the devices it takes down.
+                    # Its failure text is dropped, so read it for a rejected
+                    # login now: the card asks to sign in if any entry needs it.
+                    existing["entry_ids"].append(entry.entry_id)
+                    if reauth or is_auth_failure(
+                        {
+                            "reason": entry.reason,
+                            "error_translation_key": entry.error_reason_translation_key,
+                        }
+                    ):
+                        existing["auth"] = True
+                    continue
                 evidence: dict[str, Any] = {
                     "source": "config_entry",
                     "state": str(entry.state),
                     "title": entry.title,
+                    "entry_ids": [entry.entry_id],
                 }
+                if reauth:
+                    evidence["auth"] = True
                 # entry.reason is the human-readable failure HA recorded when
                 # setup raised (e.g. "Timeout connecting to 192.168.1.5") — the
                 # single field someone triaging this downstream actually needs.
@@ -799,6 +826,13 @@ class HealthMonitor:
         # exported evidence stands alone — the Selora OS host / Connect can
         # surface a real message without holding HA's translation catalogs.
         await self._resolve_offender_messages(offenders)
+        for domain, ev in offenders.items():
+            # Integrations that raise ConfigEntryNotReady on a rejected login
+            # never start a reauth flow; their failure text is the only clue.
+            if not ev.get("auth") and is_auth_failure(ev):
+                ev["auth"] = True
+            if name := _integration_name(self._hass, domain):
+                ev["integration_name"] = name
 
         await self._reconcile(
             HEALTH_KIND_INTEGRATION_ERROR,
@@ -913,6 +947,14 @@ def _issue_severity_rank(severity: ir.IssueSeverity | None) -> int:
     if severity == ir.IssueSeverity.ERROR:
         return 1
     return 0
+
+
+def _integration_name(hass: HomeAssistant, domain: str) -> str | None:
+    """The integration's display name ("Rivian"), when its manifest is loaded."""
+    try:
+        return async_get_loaded_integration(hass, domain).name
+    except IntegrationNotLoaded:
+        return None
 
 
 def _apply_placeholders(text: str, placeholders: dict[str, Any] | None) -> str:

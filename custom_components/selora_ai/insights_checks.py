@@ -62,7 +62,7 @@ from .frigate.analysis import (
     CameraReports,
 )
 from .health_store import get_health_store
-from .helpers import integration_error_detail
+from .helpers import integration_error_detail, integration_error_title, is_auth_failure
 
 if TYPE_CHECKING:
     from .types import (
@@ -717,7 +717,12 @@ def _offline_findings(
     findings: list[Finding] = []
     now_ts = dt_util.utcnow().timestamp()
     ages = {s.get("target", ""): signal_offline_seconds(s, now_ts) for s in sigs}
+    failing = _failing_entries(ctx)
     for g in _collapse_signals_by_device(ctx, sigs):
+        # Down because its integration failed: the integration's card names
+        # it, and "check its power" would send the owner to the wrong place.
+        if _failed_integration_of(ctx, g, failing):
+            continue
         area = f" ({g['area']})" if g["area"] else ""
         # Same rule as the delete endpoint — the card must not claim a longer
         # outage than the one that would authorize the deletion it offers.
@@ -902,14 +907,57 @@ def _check_camera_analysis(ctx: _CheckContext) -> list[Finding]:
     return findings
 
 
+def _failing_entries(ctx: _CheckContext) -> dict[str, str]:
+    """Config entry id → domain, for every entry an integration-error signal
+    names (failed setup, or a login HA asked to redo)."""
+    failing: dict[str, str] = {}
+    for sig in ctx.signals:
+        if sig.get("kind") != HEALTH_KIND_INTEGRATION_ERROR:
+            continue
+        for entry_id in (sig.get("evidence") or {}).get("entry_ids") or []:
+            failing[entry_id] = sig.get("target", "")
+    return failing
+
+
+def _failed_integration_of(
+    ctx: _CheckContext, group: dict[str, Any], failing: dict[str, str]
+) -> str | None:
+    """The failing integration that alone holds an offline group's device, if
+    any. A device shared with a working integration is still its own problem."""
+    if not failing:
+        return None
+    if group["device_id"]:
+        dev = dr.async_get(ctx.hass).async_get(group["device_id"])
+        entry_ids = set(dev.config_entries) if dev else set()
+    else:
+        ent_reg = er.async_get(ctx.hass)
+        entry_ids = {
+            entry.config_entry_id
+            for eid in group["entities"]
+            if (entry := ent_reg.async_get(eid)) is not None and entry.config_entry_id
+        }
+    if not entry_ids or not entry_ids <= failing.keys():
+        return None
+    return failing[min(entry_ids)]
+
+
 def _check_integration_errors(ctx: _CheckContext) -> list[Finding]:
     """Integrations in an error/retry state or with an active repair issue."""
     findings: list[Finding] = []
+    failing = _failing_entries(ctx)
+    # Devices down only because their integration failed — standby or not,
+    # since a dead integration makes a TV look asleep too.
+    down: dict[str, list[dict[str, Any]]] = {}
+    unavailable = [s for s in ctx.signals if s.get("kind") == HEALTH_KIND_UNAVAILABLE]
+    for g in _collapse_signals_by_device(ctx, unavailable):
+        if domain := _failed_integration_of(ctx, g, failing):
+            down.setdefault(domain, []).append(g)
     for sig in ctx.signals:
         if sig.get("kind") != HEALTH_KIND_INTEGRATION_ERROR:
             continue
         domain = sig.get("target", "")
         evidence = sig.get("evidence") or {}
+        groups = sorted(down.get(domain, []), key=lambda g: g["name"].casefold())
         # Lead with the concrete failure HA recorded (connection error, repair
         # issue text) so the card — and the exported insight — say WHAT went
         # wrong. Shared with the primary insight renderer so both surfaces agree.
@@ -918,10 +966,14 @@ def _check_integration_errors(ctx: _CheckContext) -> list[Finding]:
                 "check_id": "integration_errors",
                 "severity": sig.get("severity", "critical"),
                 "category": "issue",
-                "title": f"{domain} integration needs attention",
-                "detail": integration_error_detail(domain, evidence),
-                "entities": [],
-                "action": "Open Settings → Devices & Services",
+                "title": integration_error_title(domain, evidence),
+                "detail": integration_error_detail(domain, evidence, [g["name"] for g in groups]),
+                "entities": [
+                    eid for g in groups for eid in _primary_entities(ctx.hass, g["entities"])
+                ][:_MAX_LISTED],
+                "action": "Sign in again in Settings → Devices & Services"
+                if is_auth_failure(evidence)
+                else "Open Settings → Devices & Services",
                 "link": f"/config/integrations/integration/{domain}",
                 "link_label": "Open in Settings",
             }
