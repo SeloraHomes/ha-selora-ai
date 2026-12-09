@@ -1,3 +1,33 @@
+## [1.5.0](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/compare/v1.4.0...v1.5.0) (2026-12-09)
+
+### Features
+
+* a Dashboards page and one recipe grid ([ca09ca0](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/ca09ca0334ca547877f294952e9e4272b0351fff))
+* dashboard recipes ([91b94c7](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/91b94c70391dad432979bcdab57705966be56f07))
+* fix cameras that overload the hub ([c1909f0](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/c1909f023dd471881debb6d29b49304fa9b135af))
+* **recipes:** pick the phones a recipe notifies ([1b2f0c5](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/1b2f0c53a25fca74989a9e95bf04168921f99568))
+
+### Bug Fixes
+
+* blame a camera's stream when peers keep up ([6169992](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/6169992cbf2a2cc40041edbb492205084f0b6a47))
+* **chat:** answer status questions with no match ([fb5ce9a](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/fb5ce9a7a4182d0d1549344f470359b1ec9de574))
+* **chat:** fit ollama tool rounds to the window ([dc9a011](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/dc9a011d65e12d506d677d8e374fde502d42b4ed))
+* **chat:** stop proposals leaking reasoning ([e5c2e9e](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/e5c2e9e6458201ae7817851c1bf6b769dbd72a6c))
+* close the 1.5.0 review findings ([7782ec8](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/7782ec83a945dfd8a881b84ff90ee556a5179e27))
+* **intent:** pin valves for watering requests ([8e69f6c](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/8e69f6ce8f867ccde7175340b2a2804d750e276e))
+* **local:** check one-shot thermostat conditions ([9fba80f](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/9fba80f79795c5e9d32b8082906d5f0ff00e54d3))
+* **local:** detect ollama runtime from the host ([db34334](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/db3433475de64d4c92636b1f914d50af95bb255b))
+* **ollama:** answer without thinking on chat ([4ec2a20](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/4ec2a20746ce5f77c3c6c93adad90f5f9e5366e4))
+* **ollama:** keep suggestion analysis valid json ([9a72d8f](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/9a72d8f36c9be1e501a2a4805118c68557eddc28))
+* **ollama:** keep tools on small context windows ([fda04a6](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/fda04a6596f768bc668f9969d827cd76d91515f2))
+* **ollama:** retry analysis without json schema ([b237767](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/b23776745a62a2c9138b227cea7036a1b6c55b6d))
+* **panel:** name templated notification text in flows ([4032b97](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/4032b978cc90f75eaefd0e3a7598930dcf51eaa6))
+* report an uneven camera stream apart ([3f7c50f](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/3f7c50ffbdfae97eae9156551b15b9e88edc9a96))
+* **settings:** save llm settings on enter ([e2c332d](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/e2c332da17dc33ae75384adf487faece168a2f5e))
+* **settings:** say why a provider check failed ([97934c0](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/97934c0d73fb0cc418cf59a2a5215ed9bdbb0945))
+* stop a bursty camera re-alerting for hours ([3db6d2f](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/3db6d2fd650e751c0965d12548605b88f9807c64))
+* summarise edits with quoted yaml values ([d2d8373](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/d2d83733606a032682d13b00e50b4cd693172924))
+
 ## [1.4.0](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/compare/v1.3.0...v1.4.0) (2026-11-24)
 
 ### Features
