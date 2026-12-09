@@ -1,0 +1,65 @@
+# Home Panel — a dashboard recipe with no package, shaped like Selora
+# Signature: one card fed lists of the home's devices (``${roles:…}``),
+# its weather and alarm panel, and its own scenes.
+slug: home-panel
+version: 1.0.0
+title: Home Panel
+tagline: The home's lights, climate and scenes on one wall.
+description: >-
+  A wall dashboard with the lights, climate and scenes you pick, the
+  weather and the alarm panel.
+author: Selora AI
+released: "2026-12-09"
+tags: [dashboard]
+roles:
+  - id: lights
+    title: Lights
+    kind: light
+    min_count: 0
+    selection: required
+  - id: climate
+    title: Climate
+    kind: climate
+    min_count: 0
+    selection: required
+  - id: scenes
+    title: Scenes
+    kind: scene
+    min_count: 0
+    max_count: 4
+    selection: required
+  - id: weather
+    title: Weather
+    kind: weather
+    min_count: 0
+    max_count: 1
+  - id: alarm
+    title: Alarm panel
+    kind: alarm_control_panel
+    min_count: 0
+    max_count: 1
+inputs:
+  - id: home_name
+    type: string
+    label: Home name
+    default: Home
+assets:
+  - path: card/home-panel-card.js
+    resource: module
+dashboard:
+  url_path: home-panel
+  title: Home Panel
+  icon: mdi:home
+  views:
+    - title: Home
+      path: home
+      type: panel
+      cards:
+        - type: custom:home-panel-card
+          home: ${input:home_name}
+          weather: ${role:weather}
+          alarm:
+            entity: ${role:alarm}
+          lights: ${roles:lights}
+          climate: ${roles:climate}
+          scenes: ${roles:scenes}

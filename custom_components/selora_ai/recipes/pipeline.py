@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from functools import partial
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -59,6 +60,8 @@ from .validator import (
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from homeassistant.core import HomeAssistant
 
     from .store import InstallRecord
@@ -228,7 +231,9 @@ async def async_uninstall(
     record = await store.async_get(slug)
     try:
         # Either may be missing — that's fine, we want this idempotent.
-        await hass.async_add_executor_job(remove_package, hass, slug)
+        removed_package = await hass.async_add_executor_job(
+            partial(remove_package, hass, slug, recorded=bool(record and record.package_path))
+        )
     except PackagerError as exc:
         return PipelineResult(
             ok=False,
@@ -365,17 +370,21 @@ async def async_uninstall(
 
     # The package/record/bundle are already gone, so a reload failure here
     # doesn't un-remove anything — but surface it so the UI doesn't claim a
-    # clean uninstall while HA is still running the old config.
-    try:
-        await async_reload_core_config(hass)
-    except PackagerError as exc:
-        entry_punch.append(
-            PunchItem(
-                stage="reload",
-                code="reload_failed",
-                message=str(exc),
+    # clean uninstall while HA is still running the old config. A reload
+    # restarts every automation in the home, so a recipe whose only result
+    # was its dashboard causes none. A recorded package reloads even with
+    # its file gone: an update's failed reload may have left it running.
+    if removed_package or removed_domains or (record and record.package_path):
+        try:
+            await async_reload_core_config(hass)
+        except PackagerError as exc:
+            entry_punch.append(
+                PunchItem(
+                    stage="reload",
+                    code="reload_failed",
+                    message=str(exc),
+                )
             )
-        )
     return PipelineResult(
         ok=not entry_punch,
         stage_reached="complete",
@@ -657,94 +666,154 @@ async def _run(
         _safe_emit(on_event, {"type": "apply", "step": "assets", "status": "ok"})
 
     # ── Stage 5: install (disk write) ──────────────────────────
-    _safe_emit(on_event, {"type": "apply", "step": "write", "status": "running"})
-    try:
-        # configuration.yaml include first: if the include is missing
-        # AND we manage to write the package, HA wouldn't load it on
-        # reload. Doing the include first means a half-failure leaves
-        # the home in a state HA understands.
-        await hass.async_add_executor_job(ensure_packages_include, hass)
-        target = await hass.async_add_executor_job(write_package, hass, slug, rendered.yaml_text)
-    except PackagerError as exc:
-        await async_abandon_assets(hass, slug, assets_record, prior_assets or None)
+    # A recipe with nothing in its package (a dashboard it owns is its
+    # whole result) writes none, and takes away the package an earlier
+    # attempt of it wrote. Only that one: two slugs differing by '-' and
+    # '_' share a package file, which may be another recipe's. Core config
+    # is reloaded only when a package changed.
+    target: Path | None = None
+    removed_package = False
+    if rendered.contents:
+        _safe_emit(on_event, {"type": "apply", "step": "write", "status": "running"})
+        try:
+            # configuration.yaml include first: if the include is missing
+            # AND we manage to write the package, HA wouldn't load it on
+            # reload. Doing the include first means a half-failure leaves
+            # the home in a state HA understands.
+            await hass.async_add_executor_job(ensure_packages_include, hass)
+            target = await hass.async_add_executor_job(
+                write_package, hass, slug, rendered.yaml_text
+            )
+        except PackagerError as exc:
+            await async_abandon_assets(hass, slug, assets_record, prior_assets or None)
+            _safe_emit(
+                on_event,
+                {
+                    "type": "apply",
+                    "step": "write",
+                    "status": "failed",
+                    "detail": str(exc),
+                },
+            )
+            return PipelineResult(
+                ok=False,
+                stage_reached="install",
+                punch_list=(
+                    PunchItem(
+                        stage="install",
+                        code="package_write_failed",
+                        message=str(exc),
+                    ),
+                ),
+                bindings=resolution.bindings,
+                candidates=resolution.candidates,
+                pinned=resolution.pinned,
+                selection_modes=selection_modes,
+                preview=rendered,
+            )
+
         _safe_emit(
             on_event,
             {
                 "type": "apply",
                 "step": "write",
-                "status": "failed",
-                "detail": str(exc),
+                "status": "ok",
+                "detail": str(target),
             },
         )
-        return PipelineResult(
-            ok=False,
-            stage_reached="install",
-            punch_list=(
-                PunchItem(
-                    stage="install",
-                    code="package_write_failed",
-                    message=str(exc),
+    else:
+        _safe_emit(on_event, {"type": "apply", "step": "write", "status": "running"})
+        try:
+            # The record vouches for the file; failing that, its header
+            # (a first install whose reload failed recorded nothing).
+            removed_package = await hass.async_add_executor_job(
+                partial(
+                    remove_package,
+                    hass,
+                    slug,
+                    recorded=bool(prior_record and prior_record.package_path),
+                )
+            )
+        except PackagerError as exc:
+            await async_abandon_assets(hass, slug, assets_record, prior_assets or None)
+            _safe_emit(
+                on_event,
+                {"type": "apply", "step": "write", "status": "failed", "detail": str(exc)},
+            )
+            return PipelineResult(
+                ok=False,
+                stage_reached="install",
+                punch_list=(
+                    PunchItem(stage="install", code="package_remove_failed", message=str(exc)),
                 ),
-            ),
-            bindings=resolution.bindings,
-            candidates=resolution.candidates,
-            pinned=resolution.pinned,
-            selection_modes=selection_modes,
-            preview=rendered,
-        )
-
-    _safe_emit(
-        on_event,
-        {
-            "type": "apply",
-            "step": "write",
-            "status": "ok",
-            "detail": str(target),
-        },
-    )
-
-    # ── Stage 6: reload ────────────────────────────────────────
-    _safe_emit(on_event, {"type": "apply", "step": "reload", "status": "running"})
-    try:
-        await async_reload_core_config(hass)
-    except Exception as exc:  # noqa: BLE001 — HA service call can fail in many shapes
+                bindings=resolution.bindings,
+                candidates=resolution.candidates,
+                pinned=resolution.pinned,
+                selection_modes=selection_modes,
+                preview=rendered,
+            )
         _safe_emit(
             on_event,
             {
                 "type": "apply",
-                "step": "reload",
-                "status": "failed",
-                "detail": str(exc),
+                "step": "write",
+                "status": "ok" if removed_package else "skipped",
             },
         )
-        # The package IS on disk. The reload failure is a signal but not
-        # a rollback trigger — the user can reload manually. Surface as
-        # a non-fatal advisory in the punch list.
-        _LOGGER.warning("Reload of core config failed: %s", exc)
-        # Nothing is recorded and the dashboard still draws the previous
-        # version's card: this version's assets go, that one's stay.
-        await async_abandon_assets(hass, slug, assets_record, prior_assets or None)
-        return PipelineResult(
-            ok=False,
-            stage_reached="reload",
-            punch_list=(
-                PunchItem(
-                    stage="reload",
-                    code="reload_failed",
-                    message=(
-                        f"package written to {target} but HA reload failed: "
-                        f"{exc}. Reload Home Assistant from Settings to activate."
+
+    # ── Stage 6: reload ────────────────────────────────────────
+    # A core reload restarts every automation and script in the home, so it
+    # runs only when a package changed: in this attempt, or in one the last
+    # successful install's record still has a package for (a retry after a
+    # failed reload finds no file left, while Home Assistant still runs it).
+    package_changed = (
+        target is not None or removed_package or bool(prior_record and prior_record.package_path)
+    )
+    if not package_changed:
+        _safe_emit(on_event, {"type": "apply", "step": "reload", "status": "skipped"})
+    else:
+        _safe_emit(on_event, {"type": "apply", "step": "reload", "status": "running"})
+        try:
+            await async_reload_core_config(hass)
+        except Exception as exc:  # noqa: BLE001 — HA service call can fail in many shapes
+            _safe_emit(
+                on_event,
+                {
+                    "type": "apply",
+                    "step": "reload",
+                    "status": "failed",
+                    "detail": str(exc),
+                },
+            )
+            # The package change IS on disk. The reload failure is a signal but not
+            # a rollback trigger — the user can reload manually. Surface as
+            # a non-fatal advisory in the punch list.
+            _LOGGER.warning("Reload of core config failed: %s", exc)
+            # Nothing is recorded and the dashboard still draws the previous
+            # version's card: this version's assets go, that one's stay.
+            await async_abandon_assets(hass, slug, assets_record, prior_assets or None)
+            return PipelineResult(
+                ok=False,
+                stage_reached="reload",
+                punch_list=(
+                    PunchItem(
+                        stage="reload",
+                        code="reload_failed",
+                        message=(
+                            f"{f'package written to {target}' if target else 'old package removed'}"
+                            f" but HA reload failed: {exc}. Reload Home Assistant from "
+                            "Settings to activate."
+                        ),
                     ),
                 ),
-            ),
-            bindings=resolution.bindings,
-            candidates=resolution.candidates,
-            pinned=resolution.pinned,
-            selection_modes=selection_modes,
-            preview=rendered,
-        )
+                bindings=resolution.bindings,
+                candidates=resolution.candidates,
+                pinned=resolution.pinned,
+                selection_modes=selection_modes,
+                preview=rendered,
+            )
 
-    _safe_emit(on_event, {"type": "apply", "step": "reload", "status": "ok"})
+        _safe_emit(on_event, {"type": "apply", "step": "reload", "status": "ok"})
 
     # ── Stage 6b: dashboard card (optional, non-fatal) ─────────
     # Deterministic Lovelace insertion — the recipe's "add the toggle to
@@ -870,7 +939,7 @@ async def _run(
         slug=slug,
         version=bundle.manifest.version,
         title=bundle.manifest.title,
-        package_path=str(target),
+        package_path=str(target) if target else "",
         bindings=resolution.bindings,
         inputs=input_report.values or {},
         integrations_installed=integrations_installed,

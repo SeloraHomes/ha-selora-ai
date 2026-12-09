@@ -6,7 +6,8 @@ someone else's. The recipe:
 - **creates it** at its ``url_path`` through ``async_create_dashboard``,
   the same validation and seeding the chat and MCP use;
 - **writes the whole document** — the manifest's views with their
-  placeholders resolved — on install, update and Reconfigure alike;
+  placeholders resolved, ``${roles:<id>}`` included — on install, update
+  and Reconfigure alike;
 - **deletes it** on uninstall.
 
 It never writes into a dashboard it did not create: a ``url_path`` taken
@@ -75,16 +76,68 @@ def build_document(
     bindings: dict[str, list[str]],
     inputs: dict[str, Any],
     devices: dict[str, str] | None = None,
+    entities: dict[str, list[dict[str, str]]] | None = None,
     *,
     slug: str = "",
 ) -> dict[str, Any]:
-    """The document the recipe writes. Pure."""
+    """The document the recipe writes. Pure.
+
+    ``entities`` feeds ``${roles:<id>}`` (see :func:`entity_items_for_bindings`).
+    A whole ``${role:<id>}`` with nothing bound drops the key holding it,
+    so the card can leave out what the home does not have.
+    """
     document: dict[str, Any] = {
-        "views": [_substitute(view, bindings, inputs, devices) for view in spec.views]
+        "views": [
+            _substitute(view, bindings, inputs, devices, entities, drop_unbound=True)
+            for view in spec.views
+        ]
     }
     if slug:
         document[MARKER_KEY] = slug
     return document
+
+
+def entity_items_for_bindings(
+    hass: HomeAssistant, bindings: dict[str, list[str]]
+) -> dict[str, list[dict[str, str]]]:
+    """One ``{entity, name, room}`` per bound entity, by role, in the
+    order the homeowner picked them: what ``${roles:<id>}`` expands to.
+
+    ``name`` is the name the homeowner gave the entity in Home Assistant,
+    else its friendly name, else its id: the label they already know it
+    by. ``room`` is the entity's area, else its device's, and is left out
+    when it has neither. Both are read at write time, so a rename shows
+    on the dashboard at the next update or Reconfigure.
+    """
+    from homeassistant.helpers import (  # noqa: PLC0415
+        area_registry as ar,
+    )
+    from homeassistant.helpers import (
+        entity_registry as er,
+    )
+
+    from ..registry_manager import _entity_display_area  # noqa: PLC0415
+
+    entity_registry = er.async_get(hass)
+    area_registry = ar.async_get(hass)
+    out: dict[str, list[dict[str, str]]] = {}
+    for role, entity_ids in bindings.items():
+        items: list[dict[str, str]] = []
+        for entity_id in entity_ids:
+            entry = entity_registry.async_get(entity_id)
+            state = hass.states.get(entity_id)
+            friendly = state.attributes.get("friendly_name") if state else None
+            item = {
+                "entity": entity_id,
+                "name": str((entry.name if entry else None) or friendly or entity_id),
+            }
+            area_id = _entity_display_area(hass, entry) if entry else None
+            area = area_registry.async_get_area(area_id) if area_id else None
+            if area is not None:
+                item["room"] = area.name
+            items.append(item)
+        out[role] = items
+    return out
 
 
 def _existing_url_paths(hass: HomeAssistant) -> set[str] | None:
@@ -200,7 +253,12 @@ async def async_write_owned_dashboard(
                 ok=False, message=error or f"/{url_path} cannot be written."
             )
         document = build_document(
-            spec, bindings, inputs, device_ids_for_bindings(hass, bindings), slug=slug
+            spec,
+            bindings,
+            inputs,
+            device_ids_for_bindings(hass, bindings),
+            entity_items_for_bindings(hass, bindings),
+            slug=slug,
         )
         async with DASHBOARD_LOCK:
             await config.async_save(document)

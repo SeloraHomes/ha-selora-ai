@@ -39,6 +39,13 @@ class ManifestError(Exception):
     """
 
 
+# What a card or a recipe's dashboard may name in its values, substituted
+# at install (``dashboard._substitute``): ``${role:<id>}`` the first bound
+# entity, ``${roles:<id>}`` all of them, ``${device:<id>}`` the first one's
+# device, ``${input:<id>}`` an input's value.
+PLACEHOLDER_RE = re.compile(r"\$\{(role|roles|device|input):([a-zA-Z0-9_]+)\}")
+
+
 # ── Role spec ───────────────────────────────────────────────────────
 
 
@@ -78,6 +85,11 @@ _VALID_KINDS: frozenset[str] = frozenset(
         # and a message, so recipes that need a tap action or a tag pair
         # the role with the ``mobile_app_notify_actions`` resolver.
         "notify",
+        # What a dashboard recipe shows besides devices: the home's own
+        # scenes to activate, its weather and its alarm panel.
+        "scene",
+        "weather",
+        "alarm_control_panel",
     }
 )
 
@@ -858,9 +870,16 @@ def _coerce_dashboard(data: Any) -> DashboardCardSpec | None:
     return spec
 
 
-def _validate_package_files(files: list[Any], root: Path) -> tuple[str, ...]:
-    """Reject path traversal, missing files, non-Jinja-suffix entries."""
+def _validate_package_files(
+    files: list[Any], root: Path, *, optional: bool = False
+) -> tuple[str, ...]:
+    """Reject path traversal, missing files, non-Jinja-suffix entries.
+
+    ``optional``: the recipe has a result without a package (a dashboard
+    it owns), so an empty list is allowed."""
     if not files:
+        if optional:
+            return ()
         raise ManifestError("package_files must list at least one template")
     out: list[str] = []
     for entry in files:
@@ -938,7 +957,17 @@ def load_manifest(bundle_root: Path) -> Manifest:
 
     integrations = tuple(_coerce_integration(it) for it in (data.get("integrations") or []))
 
-    package_files = _validate_package_files(data.get("package_files") or [], bundle_root)
+    raw_dashboard = data.get("dashboard")
+    # ``views`` means the recipe writes a whole dashboard, laid out like
+    # Home Assistant's own (settings beside the views); ``card`` places
+    # one card on a dashboard the homeowner picks.
+    owns_dashboard = isinstance(raw_dashboard, dict) and "views" in raw_dashboard
+
+    # A recipe that writes a whole dashboard may have nothing else to
+    # install: the dashboard is its result.
+    package_files = _validate_package_files(
+        data.get("package_files") or [], bundle_root, optional=owns_dashboard
+    )
 
     bindings = _coerce_bindings(data.get("bindings") or {}, role_ids)
 
@@ -970,17 +999,27 @@ def load_manifest(bundle_root: Path) -> Manifest:
             "— rebinding would leave its per-device values pointing at the old devices"
         )
 
-    raw_dashboard = data.get("dashboard")
-    # ``views`` means the recipe writes a whole dashboard, laid out like
-    # Home Assistant's own (settings beside the views); ``card`` places
-    # one card on a dashboard the homeowner picks.
-    if isinstance(raw_dashboard, dict) and "views" in raw_dashboard:
+    if owns_dashboard and isinstance(raw_dashboard, dict):
         dashboard = None
         owned_dashboard = _coerce_owned_dashboard(raw_dashboard)
         _validate_preview(owned_dashboard.preview, bundle_root)
+        _validate_placeholders(
+            "dashboard.views", owned_dashboard.views, role_ids, input_ids, lists=True
+        )
+        # Rebind rewrites only the package's groups, never the dashboard,
+        # so the dashboard would keep showing the devices it was written for.
+        if binding_mode == "group":
+            raise ManifestError(
+                "binding_mode='group' is not supported with dashboard.views — rebinding "
+                "would leave the dashboard showing the old devices"
+            )
     else:
         dashboard = _coerce_dashboard(raw_dashboard)
         owned_dashboard = None
+        if dashboard is not None:
+            _validate_placeholders(
+                "dashboard.card", dashboard.card, role_ids, input_ids, lists=False
+            )
 
     assets = _validate_assets(data.get("assets") or [], bundle_root)
     if assets and not _PATH_SAFE_VERSION_RE.fullmatch(version):
@@ -1064,6 +1103,39 @@ def _coerce_owned_dashboard(data: dict[str, Any]) -> OwnedDashboardSpec:
     )
     spec.validate()
     return spec
+
+
+def _validate_placeholders(
+    where: str, value: Any, role_ids: set[str], input_ids: set[str], *, lists: bool
+) -> None:
+    """Every placeholder names a role or input the manifest declares, so a
+    typo fails at load instead of installing an empty card.
+
+    ``${roles:<id>}`` stands for a list, so it must be a whole value, and
+    only where ``lists`` (a dashboard the recipe owns, which builds the
+    list's items)."""
+    if isinstance(value, dict):
+        for v in value.values():
+            _validate_placeholders(where, v, role_ids, input_ids, lists=lists)
+        return
+    if isinstance(value, list | tuple):
+        for v in value:
+            _validate_placeholders(where, v, role_ids, input_ids, lists=lists)
+        return
+    if not isinstance(value, str):
+        return
+    for match in PLACEHOLDER_RE.finditer(value):
+        kind, name = match.group(1), match.group(2)
+        known = input_ids if kind == "input" else role_ids
+        if name not in known:
+            noun = "input" if kind == "input" else "role"
+            raise ManifestError(f"{where}: {match.group(0)} names no {noun} {name!r}")
+        if kind == "roles" and not lists:
+            raise ManifestError(f"{where}: {match.group(0)} is only supported in dashboard.views")
+        if kind == "roles" and match.group(0) != value:
+            raise ManifestError(
+                f"{where}: {match.group(0)} stands for a list, so it must be the whole value"
+            )
 
 
 def _flag(uses: dict[str, Any], key: str) -> bool:

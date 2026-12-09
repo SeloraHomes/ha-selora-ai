@@ -1,7 +1,7 @@
 # Dashboard recipes
 
-> Design note: nothing below is built yet. Sections move from "to build" to
-> rules as each slice lands.
+> Design note: slices marked "built" are; the rest is planned. Sections move
+> from "to build" to rules as each slice lands.
 
 A dashboard recipe installs a whole Lovelace dashboard: it binds the home's
 devices to roles, installs what the dashboard needs (a package, integrations,
@@ -258,12 +258,24 @@ dashboard:
           …
 ```
 
-`${roles:<id>}` expands to one item per bound entity: `{entity, name, room}`.
-`name` is the registry name, else the friendly name; `room` is the entity's
-area, else its device's area. An unbound optional role expands to `[]`, and a
-`${role:<id>}` that is unbound drops the key that holds it.
+`${roles:<id>}` expands to one item per bound entity, in the order picked:
+`{entity, name, room}`. `name` is the registry name, else the friendly name;
+`room` is the entity's area, else its device's area, and is left out when
+there is neither. Both are read when the dashboard is written, so a rename
+reaches it at the next update or Reconfigure. An unbound optional role
+expands to `[]`, and a whole `${role:<id>}` or `${device:<id>}` that is
+unbound drops the key or list item that holds it, so the card can tell "not
+in this home" from an empty value. A placed card keeps the empty string its
+recipes were written against.
 
-It has no package, and needs role kinds the pipeline lacks.
+`${roles:<id>}` stands for a list, so it is a whole value only, and only in
+`dashboard.views`: the loader refuses it embedded in a string or in a placed
+card, and refuses any placeholder naming a role or input the manifest does
+not declare. A dashboard recipe cannot use `binding_mode: group`: rebind
+rewrites only the package's groups, and the dashboard would keep showing the
+devices it was written for.
+
+It has no package.
 
 ## Slices (integration)
 
@@ -298,11 +310,22 @@ on its first step.
 
 **2. Selora Signature**
 
-1. **Role kinds** `scene`, `weather`, `alarm_control_panel` (`_VALID_KINDS`).
-2. **A recipe may have no package.** `package_files` must list a template
-   today; a recipe that creates a whole dashboard may omit it, and the pipeline
-   skips render and reload for it.
-3. **`${roles:<id>}` placeholders** in `recipes/dashboard.py`.
+1. **Role kinds** (built) `scene`, `weather`, `alarm_control_panel`
+   (`_VALID_KINDS`), with their icons in the wizard.
+2. **A recipe may have no package** (built). A recipe that creates a whole
+   dashboard may omit `package_files`. When its package renders empty, the
+   pipeline writes none and removes the one an earlier version wrote. A
+   core reload restarts every automation and script in the home, so it runs
+   only when a package changed, or when the last install's record still has
+   one (a retry after a failed reload). The record's `package_path` is
+   empty, and the wizard leaves out its "Where" row. Slugs differing by `-`
+   and `_` share a package file, so a package goes only when the record
+   says the recipe wrote it or its header names the recipe.
+3. **`${roles:<id>}` placeholders** (built): `PLACEHOLDER_RE` in
+   `recipes/manifest.py`, substituted by `recipes/dashboard.py`, items built
+   by `owned_dashboard.entity_items_for_bindings`.
+4. **Fixture** (built): `tests/recipe_fixtures/home-panel`, shaped like
+   Signature; `tests/test_recipes_dashboard_lists.py`.
 
 **3. Later**
 
