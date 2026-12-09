@@ -45,7 +45,9 @@ from typing import TYPE_CHECKING, Any
 import uuid
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.json import json_bytes
 from homeassistant.helpers.storage import Store
+from homeassistant.util.json import json_loads
 
 from .automation_changes import CHANGES_FORMAT, compute_version_changes
 from .const import (
@@ -179,6 +181,12 @@ class AutomationStore:
         session_id is provided the entry is also added to the session_index
         so sessions can be reverse-looked-up by automation.
         """
+        # The version keeps what the store will save, not the caller's dict:
+        # writing automations.yaml wraps strings such as "on" in ruamel's
+        # quoted scalars in place, which nothing reading the version
+        # expects until a restart reloads it from JSON (a YAML dump of it
+        # raises), and a later edit of that dict would rewrite this version.
+        data = json_loads(json_bytes(data))
         data_store = await self._get_loaded_data()
         version_id = str(uuid.uuid4())
         now = datetime.now(UTC).isoformat()
