@@ -715,6 +715,8 @@
     "dashboards_empty": "Ainda não há painéis no catálogo.",
     "dashboards_all_installed": "Já tem todos os painéis do catálogo.",
     "dashboards_no_matches": "Nenhum painel corresponde à pesquisa.",
+    "dashboards_install_source_hint": "Tem um painel de outro lugar? Adicione-o aqui.",
+    "dashboards_install_drop_here": "Solte aqui um arquivo de painel",
     "recipes_bucket_completed": "Concluído",
     "recipes_bucket_failed": "Falhou",
     "recipes_bucket_in_progress": "Em curso",

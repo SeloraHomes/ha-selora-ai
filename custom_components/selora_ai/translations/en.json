@@ -715,6 +715,8 @@
     "dashboards_empty": "No dashboards in the catalog yet.",
     "dashboards_all_installed": "You have every dashboard in the catalog.",
     "dashboards_no_matches": "No dashboards match your search.",
+    "dashboards_install_source_hint": "Have a dashboard from elsewhere? Add it here.",
+    "dashboards_install_drop_here": "Drop a dashboard archive here",
     "recipes_bucket_completed": "Completed",
     "recipes_bucket_failed": "Failed",
     "recipes_bucket_in_progress": "In progress",

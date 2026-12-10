@@ -3279,11 +3279,14 @@ const _STYLE = html`
 
 // ── Install-source card (URL + upload) ─────────────────────────────
 
-function _renderInstallSourceCard(host) {
+// `dashboard` words the card for the Dashboards page; the archive and
+// the upload are the same, since a dashboard is a recipe. That page
+// shows the error itself, outside the card, which can be collapsed.
+function _renderInstallSourceCard(host, { dashboard = false } = {}) {
   const urlBusy = host._recipesUrlBusy;
   const uploadBusy = host._recipesUploadBusy;
   const dragOver = host._recipesDragOver;
-  const error = host._recipesInstallError;
+  const error = dashboard ? null : host._recipesInstallError;
 
   const onPickFile = () => {
     if (uploadBusy) return;
@@ -3332,10 +3335,17 @@ function _renderInstallSourceCard(host) {
           )}</span
         >
         <span class="install-disclosure-hint"
-          >${host._t(
-            "recipes_install_source_hint",
-            "Have a recipe from elsewhere? Add it here.",
-          )}</span
+          >${
+            dashboard
+              ? host._t(
+                  "dashboards_install_source_hint",
+                  "Have a dashboard from elsewhere? Add it here.",
+                )
+              : host._t(
+                  "recipes_install_source_hint",
+                  "Have a recipe from elsewhere? Add it here.",
+                )
+          }</span
         >
         <ha-icon
           class="install-disclosure-chevron"
@@ -3421,10 +3431,15 @@ function _renderInstallSourceCard(host) {
                         "recipes_install_drop_to_upload",
                         "Drop to upload",
                       )
-                    : host._t(
-                        "recipes_install_drop_here",
-                        "Drop a recipe archive here",
-                      )
+                    : dashboard
+                      ? host._t(
+                          "dashboards_install_drop_here",
+                          "Drop a dashboard archive here",
+                        )
+                      : host._t(
+                          "recipes_install_drop_here",
+                          "Drop a recipe archive here",
+                        )
               }
             </div>
             <div class="install-dropzone-hint">
@@ -7010,12 +7025,17 @@ export function renderRecipesV2(host) {
     body = renderDashboardsPage(host, {
       open: (entry) => _openRecipeCard(host, entry),
       navigate: _navigateInHA,
-      actions: _renderRefreshButton(host),
-      // A gallery card downloads its bundle before the wizard opens; the
-      // Recipes page shows a failed download in its install card, which
-      // this page has not.
+      actions: html`${_renderAddButton(host)} ${_renderRefreshButton(host)}`,
+      // A gallery card downloads its bundle before the wizard opens, so a
+      // failed download shows here whether or not the install card is
+      // open, or collapsed.
       error: html`${host._recipesCatalogError ? _renderCatalogError(host) : ""}
-      ${host._recipesInstallError ? _renderDownloadError(host) : ""}`,
+      ${host._recipesInstallError ? _renderDownloadError(host) : ""}
+      ${
+        host._recipesAddOpen
+          ? _renderInstallSourceCard(host, { dashboard: true })
+          : ""
+      }`,
     });
   } else body = _renderListView(host);
   return html`

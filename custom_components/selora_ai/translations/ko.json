@@ -715,6 +715,8 @@
     "dashboards_empty": "카탈로그에 아직 대시보드가 없습니다.",
     "dashboards_all_installed": "카탈로그의 모든 대시보드를 사용 중입니다.",
     "dashboards_no_matches": "검색과 일치하는 대시보드가 없습니다.",
+    "dashboards_install_source_hint": "다른 곳에서 받은 대시보드가 있나요? 여기에서 추가하세요.",
+    "dashboards_install_drop_here": "대시보드 아카이브를 여기에 놓으세요",
     "recipes_bucket_completed": "완료됨",
     "recipes_bucket_failed": "실패",
     "recipes_bucket_in_progress": "진행 중",
