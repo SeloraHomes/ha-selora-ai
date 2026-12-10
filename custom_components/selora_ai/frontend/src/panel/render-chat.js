@@ -38,6 +38,7 @@ import {
 } from "./render-faces-card.js";
 import { renderHomeSuggestions } from "./home-suggestions.js";
 import { acceptNextPrompt, activeNextPrompt } from "./next-prompt.js";
+import { autoResizeComposer } from "./composer-draft.js";
 import {
   AUTOCOMPLETE_MIN_CHARS,
   buildSuggestionIndex,
@@ -345,11 +346,6 @@ export function renderChat(host) {
   `;
 }
 
-function _autoResize(textarea) {
-  textarea.style.height = "auto";
-  textarea.style.height = Math.min(textarea.scrollHeight, 200) + "px";
-}
-
 // Some sources put percent-encoded text on the clipboard (e.g. YAML
 // copied out of a URL-encoded context arrives as
 // `alias%3A%20Doorbell%0A...` instead of real colons/spaces/newlines).
@@ -494,7 +490,7 @@ export function _onComposerKeydown(host, e) {
     requestAnimationFrame(() => {
       ta.value = recalled;
       ta.setSelectionRange(ta.value.length, ta.value.length);
-      _autoResize(ta);
+      autoResizeComposer(ta);
     });
   };
   if (
@@ -533,7 +529,7 @@ export function _onComposerKeydown(host, e) {
     requestAnimationFrame(() => {
       ta.value = draft;
       ta.setSelectionRange(ta.value.length, ta.value.length);
-      _autoResize(ta);
+      autoResizeComposer(ta);
     });
     return;
   }
@@ -590,7 +586,7 @@ function _handlePaste(host, e) {
     next,
     host._autocompleteSelections || [],
   );
-  _autoResize(ta);
+  autoResizeComposer(ta);
   _updateAutocomplete(host, ta);
   _updateGhost(host, ta);
 }
@@ -867,7 +863,7 @@ function _acceptGhost(host, textarea) {
     textarea.value = newText;
     textarea.setSelectionRange(newCaret, newCaret);
     textarea.focus();
-    _autoResize(textarea);
+    autoResizeComposer(textarea);
   });
   return true;
 }
@@ -961,7 +957,7 @@ function _selectAutocompleteItem(host, textarea, item) {
     textarea.value = text;
     textarea.setSelectionRange(caret, caret);
     textarea.focus();
-    _autoResize(textarea);
+    autoResizeComposer(textarea);
   });
 }
 
@@ -1164,7 +1160,7 @@ function _renderComposer(host, opts = {}) {
                   e.target.value,
                   host._autocompleteSelections || [],
                 );
-                _autoResize(e.target);
+                autoResizeComposer(e.target);
                 _updateAutocomplete(host, e.target);
                 _updateGhost(host, e.target);
               }}

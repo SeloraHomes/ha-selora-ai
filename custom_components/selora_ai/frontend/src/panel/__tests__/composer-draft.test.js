@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
+  fitComposerToValue,
   loadComposerDraft,
   restoreComposerDraft,
   saveComposerDraft,
@@ -127,5 +128,45 @@ describe("composer draft", () => {
     expect(() =>
       saveComposerDraft(makeHost("alice", { _input: "x" })),
     ).not.toThrow();
+  });
+});
+
+describe("composer sizing", () => {
+  function textarea(value) {
+    const ta = { value, style: {}, measured: 0 };
+    Object.defineProperty(ta, "scrollHeight", {
+      get: () => (ta.measured++, ta.value.length > 20 ? 72 : 24),
+    });
+    return ta;
+  }
+
+  it("grows a newly mounted composer to the text carried into it", () => {
+    const text = "the sensors have humidity and temperature twice";
+    const conversation = textarea(text);
+    const host = { shadowRoot: { querySelector: () => conversation } };
+    fitComposerToValue(host);
+    expect(conversation.style.height).toBe("72px");
+
+    // Back to the new chat: a different textarea, one row tall.
+    const welcome = textarea(text);
+    host.shadowRoot.querySelector = () => welcome;
+    fitComposerToValue(host);
+    expect(welcome.style.height).toBe("72px");
+
+    // Measures once per text, not on every render.
+    fitComposerToValue(host);
+    expect(welcome.measured).toBe(1);
+  });
+
+  it("sizes the same text again after the composer was cleared", () => {
+    const ta = textarea("a message long enough to wrap");
+    const host = { shadowRoot: { querySelector: () => ta } };
+    fitComposerToValue(host);
+    ta.value = "";
+    ta.style.height = "auto";
+    fitComposerToValue(host);
+    ta.value = "a message long enough to wrap";
+    fitComposerToValue(host);
+    expect(ta.style.height).toBe("72px");
   });
 });

@@ -562,17 +562,12 @@ export async function _suggestAutomationIdea() {
       .replace(/\s+/g, " ");
     if (suggestion) {
       this._input = suggestion;
-      // Push the new value through the rendered textarea so the
-      // auto-grow logic picks it up (the @input handler is the only
-      // place that resizes; setting host._input alone leaves the
-      // textarea at its single-row default and crops longer ideas).
+      // The render sizes the textarea to the suggestion
+      // (fitComposerToValue); focus it once it is there.
       this.requestUpdate();
       await this.updateComplete;
       const ta = this.shadowRoot?.querySelector(".composer-textarea");
       if (ta) {
-        ta.value = suggestion;
-        ta.style.height = "auto";
-        ta.style.height = Math.min(ta.scrollHeight, 200) + "px";
         ta.focus();
         ta.setSelectionRange(suggestion.length, suggestion.length);
       }
