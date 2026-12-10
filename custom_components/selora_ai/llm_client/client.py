@@ -3396,6 +3396,12 @@ class LLMClient:
             if attachments
             else 0
         )
+        block_budget = self._entity_block_token_budget(
+            system_prompt,
+            other_context=other_context,
+            tool_tokens=tool_tokens,
+            attachment_tokens=attach_tokens,
+        )
         selected = _filter_cloud_entities(
             eligible,
             _low_context_keywords(user_message),
@@ -3407,18 +3413,16 @@ class LLMClient:
             ),
             message=user_message,
             decided_needs=decided_needs,
+            # The bounded trim below keeps the head of the list, so there the
+            # devices the request names keep their rank instead of following
+            # every sensor pinned for its kind.
+            pin_to_front=block_budget is None,
         )
         entity_lines = [_format_entity_line(e) for e in selected]
 
         # Enforce the reservation on the lines that actually came out. The
         # cap above is an estimate made before rendering; on a bounded
         # provider the block still has to fit what was reserved for it.
-        block_budget = self._entity_block_token_budget(
-            system_prompt,
-            other_context=other_context,
-            tool_tokens=tool_tokens,
-            attachment_tokens=attach_tokens,
-        )
         if block_budget is not None:
             entity_lines = fit_lines_to_tokens(
                 entity_lines, block_budget, minimum=BOUNDED_LOCAL_MIN_ENTITY_LINES

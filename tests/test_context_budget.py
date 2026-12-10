@@ -343,6 +343,28 @@ def test_entity_reservation_counts_the_current_turn(
     assert _cap("turn on the kitchen light " + "x" * 20_000) < _cap("turn on the kitchen light")
 
 
+@pytest.mark.parametrize(("local", "first"), [(False, "binary_sensor"), (True, "light")])
+def test_a_sensor_kept_by_kind_leads_only_an_untrimmed_list(
+    hass: HomeAssistant, local: bool, first: str
+) -> None:
+    """The cloud list leads with the motion sensor a trigger needs, so the
+    model does not search for it. A bounded local list is trimmed from its
+    end afterwards, so there the lights the request names keep the head."""
+    entities = [_entity(i) for i in range(600)]
+    for i in range(18):
+        sensor = _entity(1000 + i, "binary_sensor")
+        sensor["attributes"] = {"friendly_name": f"Sensor {i}", "device_class": "motion"}
+        entities.append(sensor)
+    client = _ollama_client(hass) if local else _cloud_client(hass)
+
+    messages = client._build_chat_messages(
+        "turn on device lights when motion is detected", entities, None, None, system_prompt="sys"
+    )
+
+    lines = [ln for ln in messages[-1]["content"].splitlines() if ln.startswith("  - entity_id=")]
+    assert lines[0].startswith(f"  - entity_id={first}.")
+
+
 def test_history_budget_does_not_double_count_tools_on_the_fallback(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:

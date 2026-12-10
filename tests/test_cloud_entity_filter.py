@@ -8,6 +8,8 @@ input order instead of by relevance rank.
 
 from __future__ import annotations
 
+import pytest
+
 from custom_components.selora_ai.llm_client.intent import (
     _CLOUD_MAX_ENTITIES,
     _filter_cloud_entities,
@@ -93,6 +95,37 @@ def test_no_need_returns_keyword_ranking() -> None:
 
 def test_cap_zero_yields_empty() -> None:
     assert _filter_cloud_entities([_switch(0)], {"dummy"}, cap=0) == []
+
+
+@pytest.mark.parametrize("pin_to_front", [True, False])
+def test_a_device_kept_by_kind_leads_the_list_when_asked(pin_to_front: bool) -> None:
+    """A sensor kept because the request needs its kind scores 0 on the
+    request's words. At the end of a list of hundreds the model searched for
+    it anyway, a whole model round, so the cloud path leads with it. Without
+    ``pin_to_front`` it keeps its rank: a token trim that keeps the head of the
+    list must keep the devices the request names."""
+    entities: list[EntitySnapshot] = [
+        {"entity_id": f"light.kitchen_{i}", "attributes": {"friendly_name": f"Kitchen {i}"}}
+        for i in range(_CLOUD_MAX_ENTITIES)
+    ]
+    entities.append(
+        {
+            "entity_id": "binary_sensor.backyard_motion",
+            "attributes": {"friendly_name": "Backyard Motion", "device_class": "motion"},
+        }
+    )
+
+    selected = _filter_cloud_entities(
+        entities,
+        _low_context_keywords("allume la cuisine quand quelqu'un passe dans le jardin"),
+        cap=_CLOUD_MAX_ENTITIES,
+        decided_needs=(frozenset({"motion"}), frozenset()),
+        pin_to_front=pin_to_front,
+    )
+
+    ids = [e["entity_id"] for e in selected]
+    assert ids.index("binary_sensor.backyard_motion") == (0 if pin_to_front else len(ids) - 1)
+    assert len(selected) == _CLOUD_MAX_ENTITIES
 
 
 def test_cloud_budget_is_500() -> None:
