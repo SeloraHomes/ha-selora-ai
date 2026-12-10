@@ -1266,13 +1266,13 @@ export function renderAutomations(host) {
               : ""
           }
         </div>
-        <div class="page-section-title">
-          ${host._t("automations_section_title", "Your Automations")}
-        </div>
         ${
           host._automations.length > 0 || deletedCount > 0
             ? html`
-                <div class="filter-tabs-row" style="margin-top:12px;">
+                <div
+                  class="filter-tabs-row ${host._bulkEditMode ? "bulk-mode" : ""}"
+                  style="margin-top:12px;"
+                >
                   <div class="filter-tabs" role="tablist">
                     ${["all", "enabled", "disabled"].map(
                       (s) => html`
@@ -1303,6 +1303,7 @@ export function renderAutomations(host) {
                               statusFilter === "stale" ? "active" : ""
                             }"
                             title=${staleTooltip(host)}
+                            aria-label=${`${host._t("automations_status_tab_stale", "Stale")} (${staleSet.size})`}
                             @click=${() => {
                               host._statusFilter = "stale";
                               host._automationsPage = 1;
@@ -1312,9 +1313,10 @@ export function renderAutomations(host) {
                               icon="mdi:alert-outline"
                               style="--mdc-icon-size:14px;color:#f59e0b;display:block;"
                             ></ha-icon>
-                            <span
-                              >${host._t("automations_status_tab_stale", "Stale")}
-                              (${staleSet.size})</span
+                            <span class="filter-tab-label"
+                              >${host._t("automations_status_tab_stale", "Stale")}</span
+                            ><span class="filter-tab-count"
+                              >${staleSet.size}</span
                             >
                           </button>`
                         : ""
@@ -1363,6 +1365,8 @@ export function renderAutomations(host) {
                         : html`
                             <button
                               class="filter-row-secondary"
+                              title=${host._t("automations_bulk_edit", "Bulk edit")}
+                              aria-label=${host._t("automations_bulk_edit", "Bulk edit")}
                               @click=${() => {
                                 host._bulkEditMode = true;
                               }}
@@ -1371,7 +1375,9 @@ export function renderAutomations(host) {
                                 icon="mdi:checkbox-multiple-outline"
                                 style="--mdc-icon-size:14px;"
                               ></ha-icon>
-                              ${host._t("automations_bulk_edit", "Bulk edit")}
+                              <span class="filter-row-secondary-label"
+                                >${host._t("automations_bulk_edit", "Bulk edit")}</span
+                              >
                             </button>
                           `
                     }

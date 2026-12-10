@@ -123,9 +123,12 @@ export function trashItems(host, kind) {
 export function renderTrashTab(host, kind, active, onSelect) {
   const count = trashItems(host, kind).length;
   if (!count) return "";
+  const label = host._t("trash_heading", "Recently deleted");
   return html`<button
     role="tab"
     aria-selected=${active}
+    aria-label=${`${label} (${count})`}
+    title=${label}
     class="filter-tab ${active ? "active" : ""}"
     @click=${onSelect}
   >
@@ -133,7 +136,8 @@ export function renderTrashTab(host, kind, active, onSelect) {
       icon="mdi:delete-clock-outline"
       style="--mdc-icon-size:14px;display:block;"
     ></ha-icon>
-    <span>${host._t("trash_heading", "Recently deleted")} (${count})</span>
+    <span class="filter-tab-label">${label}</span
+    ><span class="filter-tab-count">${count}</span>
   </button>`;
 }
 

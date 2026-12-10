@@ -401,7 +401,6 @@
     "automations_action_fix_in_ha": "Fix in HA",
     "automations_unavailable_note": "Home Assistant could not set this automation up, so it is not running. Check its error in Settings → Automations.",
     "automations_action_accept_and_save": "Accept & Save",
-    "automations_section_title": "Your Automations",
     "automations_filter_placeholder": "Search automations, devices, areas…",
     "automations_search_no_match": "No automations match \"{query}\"",
     "automations_sort_recent": "Recent activity",

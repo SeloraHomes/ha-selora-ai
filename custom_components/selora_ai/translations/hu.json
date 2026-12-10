@@ -421,7 +421,6 @@
     "automations_action_fix_in_ha": "Javítás a HA-ban",
     "automations_unavailable_note": "A Home Assistant nem tudta beállítani ezt az automatizálást, ezért nem fut. Ellenőrizd a hibát a Beállítások → Automatizálások menüben.",
     "automations_action_accept_and_save": "Elfogadás és mentés",
-    "automations_section_title": "Az Ön automatizmusai",
     "automations_filter_placeholder": "Automatizálások, eszközök, területek keresése…",
     "automations_search_no_match": "Egyetlen automatizálás sem felel meg ennek: „{query}”",
     "automations_sort_recent": "Legutóbbi tevékenység",

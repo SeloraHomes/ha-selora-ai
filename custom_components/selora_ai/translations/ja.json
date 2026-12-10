@@ -401,7 +401,6 @@
     "automations_action_fix_in_ha": "HA で修正",
     "automations_unavailable_note": "Home Assistant がこのオートメーションを設定できなかったため、実行されていません。設定 → オートメーション でエラーを確認してください。",
     "automations_action_accept_and_save": "承認して保存",
-    "automations_section_title": "あなたのオートメーション",
     "automations_filter_placeholder": "オートメーション・デバイス・エリアを検索…",
     "automations_search_no_match": "「{query}」に一致するオートメーションはありません",
     "automations_sort_recent": "最近のアクティビティ",

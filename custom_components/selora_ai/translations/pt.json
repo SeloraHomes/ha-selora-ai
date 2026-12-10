@@ -401,7 +401,6 @@
     "automations_action_fix_in_ha": "Corrigir no HA",
     "automations_unavailable_note": "O Home Assistant não conseguiu configurar esta automação, por isso não está em execução. Verifique o erro em Configurações → Automações.",
     "automations_action_accept_and_save": "Aceitar e guardar",
-    "automations_section_title": "As suas automações",
     "automations_filter_placeholder": "Pesquisar automações, dispositivos, áreas…",
     "automations_search_no_match": "Nenhuma automação corresponde a \"{query}\"",
     "automations_sort_recent": "Atividade recente",
