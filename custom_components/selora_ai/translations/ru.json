@@ -401,7 +401,6 @@
     "automations_action_fix_in_ha": "Исправить в HA",
     "automations_unavailable_note": "Home Assistant не смог настроить эту автоматизацию, поэтому она не работает. Проверьте ошибку в «Настройки → Автоматизации».",
     "automations_action_accept_and_save": "Принять и сохранить",
-    "automations_section_title": "Ваши автоматизации",
     "automations_filter_placeholder": "Поиск автоматизаций, устройств, зон…",
     "automations_search_no_match": "Нет автоматизаций, соответствующих «{query}»",
     "automations_sort_recent": "Недавняя активность",

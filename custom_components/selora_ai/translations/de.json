@@ -401,7 +401,6 @@
     "automations_action_fix_in_ha": "In HA korrigieren",
     "automations_unavailable_note": "Home Assistant konnte diese Automatisierung nicht einrichten, sie läuft daher nicht. Prüfe den Fehler unter Einstellungen → Automatisierungen.",
     "automations_action_accept_and_save": "Annehmen & Speichern",
-    "automations_section_title": "Ihre Automatisierungen",
     "automations_filter_placeholder": "Automatisierungen, Geräte, Bereiche suchen…",
     "automations_search_no_match": "Keine Automatisierungen passen zu „{query}“",
     "automations_sort_recent": "Letzte Aktivität",

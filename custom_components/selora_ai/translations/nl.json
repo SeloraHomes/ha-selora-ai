@@ -421,7 +421,6 @@
     "automations_action_fix_in_ha": "Herstellen in HA",
     "automations_unavailable_note": "Home Assistant kon deze automatisering niet instellen, dus deze werkt niet. Bekijk de fout in Instellingen → Automatiseringen.",
     "automations_action_accept_and_save": "Accepteren & opslaan",
-    "automations_section_title": "Uw automatiseringen",
     "automations_filter_placeholder": "Zoek automatiseringen, apparaten, gebieden…",
     "automations_search_no_match": "Geen automatiseringen komen overeen met \"{query}\"",
     "automations_sort_recent": "Recente activiteit",

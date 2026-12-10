@@ -611,6 +611,12 @@ export const automationsStyles = css`
   :host(:not([dark])) .filter-tab.active {
     color: var(--primary-text-color);
   }
+  .filter-tab-count::before {
+    content: "(";
+  }
+  .filter-tab-count::after {
+    content: ")";
+  }
   /* Row 2 — filter input + sort select. */
   .filter-row {
     display: flex;
@@ -719,37 +725,67 @@ export const automationsStyles = css`
     border-color: var(--selora-accent-light);
   }
   @media (max-width: 600px) {
-    /* Row 1 — tabs scroll horizontally if they don't fit; the actions
-       group (Bulk edit + New Automation) drops below the tab strip and
-       spans full width with the buttons sharing the row. */
+    /* Row 1 — tabs and Bulk edit share one line. The icon-led tabs (Stale,
+       Recently deleted) drop their words for the count, and Bulk edit
+       drops its label for the icon, so the strip fits a phone without
+       scrolling; it still scrolls if a translation runs long. */
     .filter-tabs-row {
       gap: 8px;
+      flex-wrap: nowrap;
     }
     .filter-tabs {
-      flex: 1 1 100%;
+      flex: 1 1 auto;
+      min-width: 0;
       overflow-x: auto;
       flex-wrap: nowrap;
+      scrollbar-width: none;
     }
     .filter-tab {
       flex: 0 0 auto;
+      padding: 8px 10px;
     }
-    .filter-tabs-actions {
+    .filter-tab ha-icon + .filter-tab-label {
+      display: none;
+    }
+    .filter-tab ha-icon ~ .filter-tab-count::before,
+    .filter-tab ha-icon ~ .filter-tab-count::after {
+      content: none;
+    }
+    .filter-row-secondary-label {
+      display: none;
+    }
+    .filter-tabs-actions .filter-row-secondary {
+      padding: 0 11px;
+    }
+    /* Bulk mode brings "Select all" and Done: give them their own line
+       rather than squeezing the tabs. */
+    .filter-tabs-row.bulk-mode {
+      flex-wrap: wrap;
+    }
+    .filter-tabs-row.bulk-mode .filter-tabs,
+    .filter-tabs-row.bulk-mode .filter-tabs-actions {
       flex: 1 1 100%;
+    }
+    .filter-tabs-row.bulk-mode .filter-tabs-actions {
       justify-content: flex-end;
     }
-    /* Row 2 — input on its own line, sort group below. */
+    /* Row 2 — search and sort on one line; the sort menu keeps a narrow
+       fixed width and the search takes the rest. */
     .filter-row {
       gap: 8px;
+      flex-wrap: nowrap;
     }
     .filter-row .filter-input-wrap {
-      flex: 1 1 100% !important;
+      flex: 1 1 auto !important;
+      min-width: 0;
     }
     .sort-group {
-      flex: 1 1 100%;
+      flex: 0 0 auto;
     }
-    .sort-group .sort-select {
-      flex: 1 1 auto;
-      min-width: 0;
+    .filter-row .sort-select {
+      width: 124px;
+      padding: 0 28px 0 10px;
+      text-overflow: ellipsis;
     }
   }
   .status-pills {
