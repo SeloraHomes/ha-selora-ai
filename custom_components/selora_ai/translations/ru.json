@@ -716,6 +716,8 @@
     "dashboards_empty": "В каталоге пока нет панелей.",
     "dashboards_all_installed": "У вас есть все панели из каталога.",
     "dashboards_no_matches": "Нет панелей по вашему запросу.",
+    "dashboards_install_source_hint": "Есть панель из другого источника? Добавьте её здесь.",
+    "dashboards_install_drop_here": "Перетащите сюда архив панели",
     "recipes_bucket_completed": "Завершено",
     "recipes_bucket_failed": "Не удалось",
     "recipes_bucket_in_progress": "В процессе",

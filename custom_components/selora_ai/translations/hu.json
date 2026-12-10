@@ -736,6 +736,8 @@
     "dashboards_empty": "Még nincs irányítópult a katalógusban.",
     "dashboards_all_installed": "A katalógus összes irányítópultja megvan.",
     "dashboards_no_matches": "Nincs a keresésnek megfelelő irányítópult.",
+    "dashboards_install_source_hint": "Máshonnan van irányítópultja? Itt adhatja hozzá.",
+    "dashboards_install_drop_here": "Húzzon ide egy irányítópult-archívumot",
     "recipes_bucket_completed": "Befejezve",
     "recipes_bucket_failed": "Sikertelen",
     "recipes_bucket_in_progress": "Folyamatban",

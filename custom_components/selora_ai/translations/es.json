@@ -716,6 +716,8 @@
     "dashboards_empty": "Todavía no hay paneles en el catálogo.",
     "dashboards_all_installed": "Ya tiene todos los paneles del catálogo.",
     "dashboards_no_matches": "Ningún panel coincide con su búsqueda.",
+    "dashboards_install_source_hint": "¿Tienes un panel de otro sitio? Añádelo aquí.",
+    "dashboards_install_drop_here": "Suelta aquí un archivo de panel",
     "recipes_bucket_completed": "Completado",
     "recipes_bucket_failed": "Fallido",
     "recipes_bucket_in_progress": "En curso",

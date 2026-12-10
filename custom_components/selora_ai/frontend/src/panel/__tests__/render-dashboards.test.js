@@ -145,3 +145,33 @@ describe("a failed download on the Dashboards page", () => {
     expect(out).toContain("HTTP 503 from the catalog");
   });
 });
+
+describe("adding a dashboard by hand", () => {
+  it("offers the URL or file card, worded for a dashboard", async () => {
+    const { renderRecipesV2 } = await import("../render-recipes.js");
+    const base = { ...host(), _activeTab: "dashboards", _recipesView: "list" };
+    expect(flatten(renderRecipesV2(base))).toContain("Add from URL or file");
+    const out = flatten(renderRecipesV2({ ...base, _recipesAddOpen: true }));
+    expect(out).toContain("Have a dashboard from elsewhere? Add it here.");
+    expect(out).toContain("Drop a dashboard archive here");
+    expect(out).not.toContain("Drop a recipe archive here");
+  });
+
+  it("shows a failed download once, outside the card, which can be collapsed", async () => {
+    const { renderRecipesV2 } = await import("../render-recipes.js");
+    const out = flatten(
+      renderRecipesV2({
+        ...host(),
+        _activeTab: "dashboards",
+        _recipesView: "list",
+        _recipesAddOpen: true,
+        _recipesInstallError: "HTTP 503 from the catalog",
+      }),
+    );
+    expect(out).toContain("Install failed");
+    expect(out.split("HTTP 503 from the catalog")).toHaveLength(2);
+    expect(out.indexOf("HTTP 503")).toBeLessThan(
+      out.indexOf("Have a dashboard from elsewhere?"),
+    );
+  });
+});

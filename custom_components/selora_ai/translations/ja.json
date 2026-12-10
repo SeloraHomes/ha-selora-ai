@@ -716,6 +716,8 @@
     "dashboards_empty": "カタログにはまだダッシュボードがありません。",
     "dashboards_all_installed": "カタログのダッシュボードはすべて追加済みです。",
     "dashboards_no_matches": "検索に一致するダッシュボードはありません。",
+    "dashboards_install_source_hint": "他から入手したダッシュボードがありますか？ここで追加できます。",
+    "dashboards_install_drop_here": "ダッシュボードのアーカイブをここにドロップ",
     "recipes_bucket_completed": "完了",
     "recipes_bucket_failed": "失敗",
     "recipes_bucket_in_progress": "進行中",

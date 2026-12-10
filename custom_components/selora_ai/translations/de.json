@@ -716,6 +716,8 @@
     "dashboards_empty": "Noch keine Dashboards im Katalog.",
     "dashboards_all_installed": "Sie haben alle Dashboards aus dem Katalog.",
     "dashboards_no_matches": "Keine Dashboards passen zu Ihrer Suche.",
+    "dashboards_install_source_hint": "Haben Sie ein Dashboard von woanders? Fügen Sie es hier hinzu.",
+    "dashboards_install_drop_here": "Dashboard-Archiv hier ablegen",
     "recipes_bucket_completed": "Abgeschlossen",
     "recipes_bucket_failed": "Fehlgeschlagen",
     "recipes_bucket_in_progress": "In Bearbeitung",

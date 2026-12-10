@@ -716,6 +716,8 @@
     "dashboards_empty": "Aucun tableau de bord dans le catalogue pour l'instant.",
     "dashboards_all_installed": "Vous avez tous les tableaux de bord du catalogue.",
     "dashboards_no_matches": "Aucun tableau de bord ne correspond à votre recherche.",
+    "dashboards_install_source_hint": "Vous avez un tableau de bord d'ailleurs ? Ajoutez-le ici.",
+    "dashboards_install_drop_here": "Déposez une archive de tableau de bord ici",
     "recipes_bucket_completed": "Terminé",
     "recipes_bucket_failed": "Échoué",
     "recipes_bucket_in_progress": "En cours",

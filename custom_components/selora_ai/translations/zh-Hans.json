@@ -716,6 +716,8 @@
     "dashboards_empty": "目录中还没有仪表板。",
     "dashboards_all_installed": "您已拥有目录中的所有仪表板。",
     "dashboards_no_matches": "没有符合搜索的仪表板。",
+    "dashboards_install_source_hint": "有来自其他地方的仪表板？在这里添加。",
+    "dashboards_install_drop_here": "将仪表板压缩包拖放到此处",
     "recipes_bucket_completed": "已完成",
     "recipes_bucket_failed": "失败",
     "recipes_bucket_in_progress": "进行中",

@@ -736,6 +736,8 @@
     "dashboards_empty": "Nog geen dashboards in de catalogus.",
     "dashboards_all_installed": "U hebt alle dashboards uit de catalogus.",
     "dashboards_no_matches": "Geen dashboards gevonden voor uw zoekopdracht.",
+    "dashboards_install_source_hint": "Heb je een dashboard van elders? Voeg het hier toe.",
+    "dashboards_install_drop_here": "Zet hier een dashboardarchief neer",
     "recipes_bucket_completed": "Voltooid",
     "recipes_bucket_failed": "Mislukt",
     "recipes_bucket_in_progress": "Bezig",
