@@ -444,8 +444,107 @@ export const insightsStyles = css`
   .audit-entity-chip:hover {
     background: var(--divider-color, rgba(255, 255, 255, 0.12));
   }
+  /* Flex, not inline buttons on a line: an inline button sits on its first
+     child's baseline, which for an SVG logo is its bottom edge, so a button
+     opening with one rode higher than its neighbours. */
   .audit-card-actions {
     margin-top: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* ── Ask a connected AI app (health-agent-buttons.js) ── */
+  .agent-logo {
+    flex-shrink: 0;
+    display: inline-block;
+    vertical-align: middle;
+  }
+  /* In a pill's badge a black mark takes the text colour, not the badge's
+     gold, and a cutout matches the badge it sits on. */
+  .action-btn-mark .agent-logo--mono {
+    color: var(--primary-text-color);
+  }
+  .action-btn-mark {
+    --agent-logo-cutout: var(--secondary-background-color, #27272a);
+  }
+  .agent-logo-monogram {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 25%;
+    background: var(--primary-text-color);
+    color: var(--card-background-color, #fff);
+    font-weight: 700;
+    line-height: 1;
+  }
+  .ask-agent-modal {
+    max-width: 460px;
+  }
+  .ask-agent-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .ask-agent-logo {
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+  .ask-agent-close {
+    margin: -8px -8px 0 auto;
+    align-self: flex-start;
+    color: var(--secondary-text-color);
+    --mdc-icon-button-size: 36px;
+    --mdc-icon-size: 20px;
+  }
+  .ask-agent-actions a.btn {
+    text-decoration: none;
+  }
+  .ask-agent-title {
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .ask-agent-subtitle {
+    font-size: 13px;
+    color: var(--secondary-text-color);
+    margin-top: 2px;
+  }
+  .ask-agent-steps {
+    margin: 0 0 16px;
+    padding-left: 20px;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .ask-agent-steps li + li {
+    margin-top: 6px;
+  }
+  .ask-agent-prompt {
+    font-size: 13px;
+    margin-bottom: 20px;
+  }
+  .ask-agent-prompt summary {
+    cursor: pointer;
+    color: var(--secondary-text-color);
+  }
+  .ask-agent-prompt pre {
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin: 8px 0 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--secondary-background-color);
+    font-family: inherit;
+    font-size: 12px;
+    max-height: 180px;
+    overflow: auto;
+  }
+  .ask-agent-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+    flex-wrap: wrap;
   }
 
   /* ── Device-health signal groups ── */

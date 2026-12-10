@@ -2,11 +2,15 @@
 // assessment (checks + score) comes from _loadAudit; this just resolves whether
 // Health is enabled and whether host export is opted in.
 
+import { interpolate } from "../shared/i18n.js";
+
 export async function _loadInsights() {
   try {
     const res = await this.hass.callWS({ type: "selora_ai/insights/list" });
     this._insightsEnabled = res.enabled !== false;
     this._insightsExportEnabled = !!res.export_enabled;
+    // AI apps connected over MCP lately, newest first: findings offer them.
+    this._mcpAgents = res.agents || [];
   } catch (err) {
     console.error("Failed to load insights", err);
   }
@@ -143,6 +147,50 @@ async function _applyExclude(host, { device_id, entity_ids }) {
     host._t("insights_ignored", "Ignored — undo it in Settings → Ignore list"),
     "success",
   );
+}
+
+// UpdateEntityFeature.BACKUP: the entity can back up before installing.
+const _UPDATE_BACKUP = 8;
+
+// An update finding's Update button. The service call lasts as long as the
+// install, so the card says "Updating…" until it returns, then the rescan
+// drops the finding. A backup is taken first whenever the entity offers one,
+// as HA's own update dialog does by default. A Core update restarts Home
+// Assistant, so its call usually ends with the connection dropping rather
+// than a result: the panel reconnects on its own after the restart.
+export async function _installUpdate(fix) {
+  const entityId = fix.update_entity;
+  if (!entityId || this._installingUpdates.has(entityId)) return;
+  const state = this.hass.states?.[entityId];
+  const name = state?.attributes?.friendly_name || entityId;
+  const features = Number(state?.attributes?.supported_features) || 0;
+  this._installingUpdates = new Set(this._installingUpdates).add(entityId);
+  try {
+    await this.hass.callService("update", "install", {
+      entity_id: entityId,
+      ...(features & _UPDATE_BACKUP ? { backup: true } : {}),
+    });
+    await this.hass.callWS({ type: "selora_ai/insights/rescan" });
+    await Promise.all([this._loadInsights(), this._loadAudit()]);
+    this._showToast(
+      interpolate(this._t("insights_update_done", "{name} is up to date"), {
+        name,
+      }),
+      "success",
+    );
+  } catch (err) {
+    this._showToast(
+      interpolate(
+        this._t("insights_update_failed", "Couldn't update {name}: {error}"),
+        { name, error: err?.message || String(err) },
+      ),
+      "error",
+    );
+  } finally {
+    const next = new Set(this._installingUpdates);
+    next.delete(entityId);
+    this._installingUpdates = next;
+  }
 }
 
 export async function _ignoreFix(fix) {

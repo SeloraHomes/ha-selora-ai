@@ -1,5 +1,10 @@
 import { html } from "lit";
+import { renderActionButton } from "../shared/action-button.js";
 import { renderMarkdown } from "../shared/markdown.js";
+import {
+  renderAgentButtons,
+  renderAskAgentModal,
+} from "./health-agent-buttons.js";
 import { renderQuickActions } from "./quick-actions.js";
 import { renderHealthGauge } from "./health-gauge.js";
 import { renderScoreBreakdown } from "./health-score-breakdown.js";
@@ -75,7 +80,50 @@ function _askPrompt(rec) {
   return parts.join(" ");
 }
 
+// A finding's Settings link is a path inside HA: the router follows pushState
+// plus location-changed, without a reload.
+function _openLink(link) {
+  if (!link.startsWith("/")) {
+    window.open(link, "_blank", "noopener");
+    return;
+  }
+  history.pushState(null, "", link);
+  window.dispatchEvent(new Event("location-changed"));
+}
+
+// HA's `in_progress` is a boolean, or the percentage on older cores — where
+// 0 means just started, not idle.
+export function updateInProgress(attributes) {
+  const progress = attributes?.in_progress;
+  return progress === true || typeof progress === "number";
+}
+
+// Installs the update from the card. "Updating…" while the install runs,
+// whether this card started it or something else did.
+function _updateButton(host, rec) {
+  const entityId = rec.update_entity;
+  const updating =
+    host._installingUpdates?.has(entityId) ||
+    updateInProgress(host.hass?.states?.[entityId]?.attributes);
+  return renderActionButton({
+    label: updating
+      ? host._t("insights_updating", "Updating…")
+      : host._t("insights_install_update", "Update"),
+    // Arrow up onto the tray: an upgrade, like the tile's package-up icon.
+    mark: "mdi:upload",
+    markContent: updating
+      ? html`<span class="spinner" style="width:14px;height:14px;"></span>`
+      : null,
+    tone: "primary",
+    disabled: updating,
+    onClick: () => host._installUpdate(rec),
+  });
+}
+
 function _recCard(host, rec) {
+  // A finding with nothing for an AI to look into (a pending update) offers
+  // no Ask buttons.
+  const ask = rec.ask_ai !== false;
   const meta = _severityMeta(rec.severity);
   const category = host._t(
     `insights_kind_${rec.category}`,
@@ -100,22 +148,32 @@ function _recCard(host, rec) {
         }
         ${_entityCards(host, rec.entities)}
         <div class="audit-card-actions">
-          <button
-            class="btn btn-outline btn-sm"
-            @click=${() => host._askInNewChat(_askPrompt(rec))}
-          >
-            <ha-icon icon="mdi:auto-fix"></ha-icon>
-            ${host._t("insights_ask_selora", "Ask Selora AI")}
-          </button>
+          ${
+            // The quick-action pills, one gold answer per row: Update where
+            // the card can install, else Ask Selora AI, else the link.
+            rec.update_entity ? _updateButton(host, rec) : ""
+          }
+          ${
+            ask
+              ? renderActionButton({
+                  label: host._t("insights_ask_selora", "Ask Selora AI"),
+                  tone: "primary",
+                  onClick: () => host._askInNewChat(_askPrompt(rec)),
+                })
+              : ""
+          }
+          ${ask ? renderAgentButtons(host, rec) : ""}
           ${
             rec.link
-              ? html`<a class="btn btn-outline btn-sm" href=${rec.link}>
-                  <ha-icon icon="mdi:open-in-new"></ha-icon>
-                  ${host._t(
+              ? renderActionButton({
+                  label: host._t(
                     "insights_open_settings",
                     rec.link_label || "Open in Settings",
-                  )}
-                </a>`
+                  ),
+                  mark: "mdi:open-in-new",
+                  tone: ask || rec.update_entity ? "quiet" : "primary",
+                  onClick: () => _openLink(rec.link),
+                })
               : ""
           }
           ${
@@ -123,24 +181,21 @@ function _recCard(host, rec) {
             // actually release the device — both decided by the backend, so the
             // button never offers a deletion that would fail.
             rec.removable && rec.device_id
-              ? html`<button
-                  class="btn btn-danger btn-sm"
-                  @click=${() => host._promptDeleteDevice(rec)}
-                >
-                  <ha-icon icon="mdi:trash-can-outline"></ha-icon>
-                  ${host._t("insights_delete_device", "Delete device")}
-                </button>`
+              ? renderActionButton({
+                  label: host._t("insights_delete_device", "Delete device"),
+                  mark: "mdi:trash-can-outline",
+                  tone: "danger",
+                  onClick: () => host._promptDeleteDevice(rec),
+                })
               : ""
           }
           ${
             rec.device_id || (rec.entities && rec.entities.length)
-              ? html`<button
-                  class="btn btn-outline btn-sm"
-                  @click=${() => host._ignoreFix(rec)}
-                >
-                  <ha-icon icon="mdi:bell-off-outline"></ha-icon>
-                  ${host._t("insights_ignore_short", "Ignore")}
-                </button>`
+              ? renderActionButton({
+                  label: host._t("insights_ignore_short", "Ignore"),
+                  mark: "mdi:bell-off-outline",
+                  onClick: () => host._ignoreFix(rec),
+                })
               : ""
           }
         </div>
@@ -375,6 +430,7 @@ export function renderInsights(host) {
 
         ${renderHealthGauge(host)} ${renderScoreBreakdown(host)}
         ${_auditBody(host)} ${renderDeleteDeviceModal(host)}
+        ${renderAskAgentModal(host)}
       </div>
     </div>
   `;

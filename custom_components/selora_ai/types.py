@@ -933,6 +933,13 @@ class MCPTokenMeta(TypedDict, total=False):
     created_by_user_id: str
 
 
+class SeenMcpApp(TypedDict):
+    """An AI app that connected over MCP, as the Health tab offers it."""
+
+    name: str  # friendly name ("Claude", "ChatGPT", "Cursor", …)
+    last_seen: str  # ISO-8601
+
+
 class DeletedHashEntry(TypedDict):
     """A stored deletion hash for suppressing re-suggestions."""
 
@@ -1255,6 +1262,8 @@ class Finding(TypedDict, total=False):
     device_id: str | None  # device this concerns (enables per-device Ignore)
     link: str  # optional deep-link URL (e.g. an integration's Settings page)
     link_label: str  # label for ``link``
+    ask_ai: bool  # False: nothing for an AI to look into (no Ask buttons); default True
+    update_entity: str  # update findings whose entity can install: the card's Update button
     offline_seconds: int  # offline findings: how long the device has been down
     removable: bool  # offline long enough AND its integration can delete it
     device_name: str  # bare device name, for the delete confirmation (removable only)

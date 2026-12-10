@@ -28,6 +28,7 @@ import math
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.components.update import UpdateEntityFeature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -1161,17 +1162,25 @@ def _check_updates_available(ctx: _CheckContext) -> list[Finding]:
         installed = st.attributes.get("installed_version")
         latest = st.attributes.get("latest_version")
         versions = f" ({installed} → {latest})" if installed and latest else ""
-        findings.append(
-            {
-                "check_id": "updates_available",
-                "severity": "info",
-                "category": "improvement",
-                "title": f"Update available: {name}",
-                "detail": f"A newer version of {name} is available{versions}.",
-                "entities": [st.entity_id],
-                "action": "Review and install the update",
-            }
-        )
+        finding: Finding = {
+            "check_id": "updates_available",
+            "severity": "info",
+            "category": "improvement",
+            "title": f"Update available: {name}",
+            "detail": f"A newer version of {name} is available{versions}.",
+            "entities": [st.entity_id],
+            "action": "Review and install the update",
+            # Nothing to troubleshoot: the card installs it, and HA's updates
+            # page has the release notes.
+            "ask_ai": False,
+            "link": "/config/updates",
+        }
+        # Only an entity that can install offers the button: some only report
+        # that a version exists (a firmware flashed by hand, a demo).
+        features = int(st.attributes.get("supported_features") or 0)
+        if features & UpdateEntityFeature.INSTALL:
+            finding["update_entity"] = st.entity_id
+        findings.append(finding)
     return findings
 
 

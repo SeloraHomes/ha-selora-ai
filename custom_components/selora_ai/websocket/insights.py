@@ -26,6 +26,7 @@ from ..device_removal import DeviceRespondingError, async_remove_device, device_
 from ..health_monitor import _device_unreachable
 from ..helpers import integration_error_detail, integration_error_title
 from ..insights_checks import device_offline_seconds
+from ..mcp_server.clients import recent_apps
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -275,7 +276,13 @@ async def _handle_list_insights(
     if bucket is None:
         connection.send_result(
             msg["id"],
-            {"enabled": False, "insights": [], "signals": [], "last_scan": None},
+            {
+                "enabled": False,
+                "insights": [],
+                "signals": [],
+                "last_scan": None,
+                "agents": recent_apps(hass),
+            },
         )
         return
 
@@ -302,6 +309,8 @@ async def _handle_list_insights(
             "troubleshooting": groups,
             "last_scan": last_scan,
             "export_enabled": export_enabled,
+            # AI apps connected over MCP lately: each finding offers "Ask <app>".
+            "agents": recent_apps(hass),
         },
     )
 
