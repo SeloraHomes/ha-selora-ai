@@ -2920,7 +2920,11 @@ TOOL_GET_DASHBOARD = ToolDef(
         ToolParam(
             name="dashboard_target",
             type="string",
-            description="url_path from list_dashboards. Omit for the default dashboard.",
+            description=(
+                "url_path from list_dashboards. Omit for the default dashboard. A "
+                "dashboard the user names ('my Pool dashboard') is usually its own "
+                "dashboard, not a view of the default one."
+            ),
         ),
         ToolParam(
             name="view",

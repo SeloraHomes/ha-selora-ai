@@ -330,6 +330,11 @@ renders "Unknown type encountered: fan" on the wall. Three checks stand in:
   `_DERIVED_MCP_TOOLS`. A generated Overview is not editable regardless.
   `recipes.dashboard.list_writable_dashboards` (the recipe placement picker) is
   unchanged.
+- **An unqualified `get_dashboard`, or one whose view is not found, names the
+  other dashboards** (`other_dashboards`, same visibility as `list_dashboards`).
+  The model goes to the default first and does not call `list_dashboards` unprompted:
+  asked about "my Pool dashboard", it found no Pool view on the Overview and told
+  the user it could not see the dashboard.
 
 ## Concurrent edits
 
