@@ -36,4 +36,12 @@ through by Connect): one yes/no question per need, answered as a probability.
   the question it answers. The cost: a "merci" after a door automation pins
   the door sensor too. Wording the questions to read only the last message
   stopped that and lost the follow-ups their needs, so it stays.
+- **A pinned device leads the list.** Kept by kind, it scores 0 on the
+  request's words, and at the end of a list of hundreds the model searched for
+  it anyway: a whole model round, longer than the decision. A section naming
+  the pinned devices did not help — told they were "found across the whole
+  home", the model looked the other devices up instead. Judged in
+  `tests/evals/test_big_home_automation.py`, which counts the searches. Not
+  on a bounded local provider: its token trim keeps the head of the list, so
+  there the pinned sensors would push out the devices the request names.
 - Selora Cloud only.

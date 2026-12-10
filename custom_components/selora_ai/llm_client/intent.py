@@ -3380,7 +3380,12 @@ def _pin_needs_into_cap(
         # sensor sits behind thirty lights of the area it is named for — is
         # simply truncated away by that second cap, so pinning here would be a
         # no-op where it matters most. Leading the block is what survives it.
-        # The cloud path caps once and keeps pinned entities in keyword order.
+        # The cloud path caps once, but leads with them too: a sensor kept by
+        # kind and not by name scores 0, and at the end of a list of hundreds
+        # the model searched for it anyway, a whole model round per search.
+        # Not where a token trim keeps the head of the list (bounded local
+        # providers): there the pinned sensors would push out the devices
+        # the request names.
         if pin_to_front and i in pinned_idx:
             return i - len(entities)
         rank = base_order.get(i)
@@ -3425,6 +3430,7 @@ def _filter_cloud_entities(
     cap: int = _CLOUD_MAX_ENTITIES,
     message: str = "",
     decided_needs: tuple[frozenset[str], frozenset[str]] | None = None,
+    pin_to_front: bool = False,
 ) -> list[EntitySnapshot]:
     """Select the cap-many most relevant entities for the CLOUD prompt.
 
@@ -3455,7 +3461,8 @@ def _filter_cloud_entities(
     prompt does not grow. When the request implies no need, this is the
     plain keyword ranking. ``cap <= 0`` yields an empty list. The output
     order is the keyword ranking (pinned-but-unranked entities sort to the
-    end), deterministic for a given input.
+    end), or with ``pin_to_front`` the pinned entities and then the keyword
+    ranking; deterministic for a given input.
     """
     if cap <= 0:
         return []
@@ -3480,5 +3487,12 @@ def _filter_cloud_entities(
         device_classes |= decided_needs[0]
         domains |= decided_needs[1]
     return _pin_needs_into_cap(
-        entities, ranked, base_order, keywords, device_classes, domains, cap=cap
+        entities,
+        ranked,
+        base_order,
+        keywords,
+        device_classes,
+        domains,
+        cap=cap,
+        pin_to_front=pin_to_front,
     )
