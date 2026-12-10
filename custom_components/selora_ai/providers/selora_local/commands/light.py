@@ -6,6 +6,15 @@ import json
 import re
 from typing import Any
 
+# A plural light command and nothing else: a verb, "all"/"the"/"my", the
+# lights, "please". Anything more (a place, a negation, a name) is not a
+# request the speaker's room settles.
+_BARE_PLURAL_LIGHTS_RE = re.compile(
+    r"^(?:please\s+)?(?:(?:turn|switch|shut|power)\s+(?:on|off)\s+)?"
+    r"(?:all\s+(?:of\s+)?)?(?:the\s+|my\s+)?(?:lights|lamps)"
+    r"(?:\s+(?:on|off))?(?:,?\s+please)?\s*[.!]?\s*$"
+)
+
 
 class _CommandsLightMixin:
     """Selora AI Local — deterministic light command handlers (mixed into ``SeloraLocalProvider``)."""
@@ -32,6 +41,18 @@ class _CommandsLightMixin:
             if area_id and area_id in area_ids:
                 result.append(state.entity_id)
         return sorted(result)
+
+    def _speaker_area_lights(self, lights: list[Any]) -> list[str]:
+        """The light entity_ids in the area of the Assist device this turn was spoken to."""
+        area_name = self._current_speaker_area()
+        if not area_name or not self._hass:
+            return []
+        from homeassistant.helpers import area_registry as ar
+
+        area = ar.async_get(self._hass).async_get_area_by_name(area_name)
+        if area is None:
+            return []
+        return sorted(s.entity_id for s in lights if self._entity_area_id(s.entity_id) == area.id)
 
     @staticmethod
     def _resolve_named_light(msg: str, lights: list[Any]) -> str | None:
@@ -258,17 +279,26 @@ class _CommandsLightMixin:
             targets = [specific]
         elif scope_targets:
             targets = scope_targets
+        elif _BARE_PLURAL_LIGHTS_RE.match(msg) and (
+            speaker_targets := self._speaker_area_lights(lights)
+        ):
+            # "Turn off the lights" said to the office speaker is every light
+            # in the office. Only a sentence that says nothing else: "turn
+            # off the light" with three there is a question for the model,
+            # and so is a place the registry does not know ("the lights
+            # outside") or a negation ("don't turn off the lights").
+            targets = speaker_targets
         else:
             return None
         # Determine the action.
         rgb = self._detect_light_rgb(msg)
         pct = self._light_brightness_pct(msg)
-        # On/off detection avoids the "on"/"off" prepositions inside phrases like "the lights on the first floor": a bare directional word only counts at the END of the message ("first floor lights on"); the mid-sentence forms must be an explicit verb ("turn on", "activate").
+        # On/off detection avoids the "on"/"off" prepositions inside phrases like "the lights on the first floor": a bare directional word only counts at the END of the message ("first floor lights on", "lights off please"); the mid-sentence forms must be an explicit verb ("turn on", "activate").
         off = bool(
             re.search(r"\b(turn\s+off|switch\s+off|shut\s+off|power\s+off|deactivate)\b", msg)
-        ) or bool(re.search(r"\boff\b\s*[.!]?\s*$", msg))
+        ) or bool(re.search(r"\boff\b(?:,?\s+please)?\s*[.!]?\s*$", msg))
         on = bool(re.search(r"\b(turn\s+on|switch\s+on|power\s+on|activate)\b", msg)) or bool(
-            re.search(r"\bon\b\s*[.!]?\s*$", msg)
+            re.search(r"\bon\b(?:,?\s+please)?\s*[.!]?\s*$", msg)
         )
         data: dict[str, Any] | None
         if rgb is not None:

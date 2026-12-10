@@ -152,7 +152,12 @@ RELEVANT DOCS:                       (utilities only)
 - **`friendly_name` says the device once.** Home Assistant joins a device's
   name to its entity's ("Back Door Sensor" + "Back Door"); where one contains
   the other the snapshot keeps the longer (`entity_wording.display_name`), so
-  the line reads `friendly_name=Back Door Sensor`.
+  the line reads `friendly_name=Back Door Sensor`. An entity that does not
+  join names (the benchmark's synthetic home) keeps its own: `Back Door`.
+- **An answer's `{entity_id}` placeholder is the state alone.** The corpus
+  trains "The {alias} is {entity_id}.", so the sentence already names the
+  device; filling in name and state made "The Back Door Sensor is Back Door:
+  on." A binary sensor's state is worded through its class there ("open").
 - **A weather line then adds its reading:** `temperature`, then
   `temperature_unit` (`WEATHER_ATTRS`). Only on weather: a climate entity's
   `temperature` is its setpoint, and the thermostat lines the model trained on
@@ -171,9 +176,19 @@ RELEVANT DOCS:                       (utilities only)
 - **The speaker's area settles a bare light, media, climate or cover request.**
   "turn on the light" from a satellite whose area holds a light skips the
   deterministic "Which light?" and reaches the model with SPEAKER LOCATION
-  (`_SPEAKER_DEFAULT_DOMAINS`). A pronoun still asks, and locks never take a
+  (`_SPEAKER_DEFAULT_DOMAINS`). With the overrides on, a plural ("turn off the
+  lights", "lights off please") that names no room or light is every light in
+  the speaker's area (`_speaker_area_lights`); a singular with several there
+  is left to the model. A pronoun still asks, and locks never take a
   default: the model was trained to act on a lock only when its name or area
   is named, and to ask otherwise.
+- **A count over a place is answered from states** with the overrides on:
+  "how many lights are on in the kids room / on the ground floor / upstairs?"
+  (`_maybe_state_filter_envelope`). Each place is read where the sentence
+  names it, as the longest area or floor name there (`_named_scope_at`;
+  "<x> floor" reads floors only). A place that resolves to nothing or only in
+  part ("in the den", "the kids room annex"), or a second place, leaves the
+  whole question to the model rather than count the wrong set.
 - **The location fields are a training contract.** A model release that never
   saw `area=`, `floor=` or SPEAKER LOCATION is out of distribution on them, so
   the change that emits them merges with the release trained on them, its

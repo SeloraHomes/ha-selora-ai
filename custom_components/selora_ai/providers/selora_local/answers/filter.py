@@ -17,12 +17,14 @@ from typing import Any
 from ....entity_wording import display_name
 from .state import (
     _COMMAND_VERB_RE,
+    _FLOOR_TAIL_RE,
     _NATURAL_STATE_BY_DOMAIN,
     _answer,
     _detect_state_filter_question,
     _has_scope_qualifier,
     _safe_fname_for_prose,
-    _scope_phrases,
+    _scope_name_is_whole,
+    _scope_tails,
 )
 
 
@@ -367,22 +369,25 @@ class _AnswersFilterMixin:
         if detected is None:
             # "How many lights are on upstairs?" is a count over the areas
             # the registry puts on that floor, as deterministic as the
-            # whole-home one. Answered only when every qualifier resolves:
-            # one that does not ("in the den") would be counted over the
-            # wrong set.
-            phrases = _scope_phrases(prompt)
-            if not phrases:
+            # whole-home one. Answered only for one place that resolves whole,
+            # read where the sentence names it: "in the kids room" is the Kids
+            # Room and "on the ground floor" the Ground floor. A place that
+            # does not resolve ("in the den", "the kids room annex") or a
+            # second one ("in the kitchen on the ground floor", "and the
+            # guest room") goes to the model rather than count the wrong set.
+            tails = _scope_tails(prompt)
+            if len(tails) != 1:
                 return None
             detected = _detect_state_filter_question(prompt, scoped=True)
             if detected is None:
                 return None
-            scope_ids = set()
-            for phrase in phrases:
-                ids = self._area_ids_for_named_scope(phrase)
-                if not ids:
-                    return None
-                scope_ids |= ids
-            scope_phrase = f" {phrases[0]}"
+            lead, tail = tails[0]
+            ids, length = self._named_scope_at(tail, floor=bool(_FLOOR_TAIL_RE.match(tail)))
+            whole = _scope_name_is_whole(tail, length) if ids else None
+            if whole is None:
+                return None
+            scope_ids = ids
+            scope_phrase = f" {lead}{tail[:whole]}"
         domain, target_state, label_plural, label_singular = detected
         # Use LIVE ``hass.states`` to compute the matching set — NOT a frozen baseline.
         states = self._filtered_domain_states(domain)
@@ -415,6 +420,6 @@ class _AnswersFilterMixin:
             r_text = f"1 {label_singular} is {target_state}{where}: {matched[0][1]}.{marker}"
         else:
             names = ", ".join(fname for _, fname in matched[:-1])
-            names = f"{names}, and {matched[-1][1]}"
+            names = f"{names}{',' if len(ids) > 2 else ''} and {matched[-1][1]}"
             r_text = f"{len(ids)} {label_plural} are {target_state}{where}: {names}.{marker}"
         return _answer(r_text, ids)
