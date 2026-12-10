@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from homeassistant.components.update import UpdateEntityFeature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 import pytest
@@ -236,6 +237,25 @@ async def test_updates_available(hass: HomeAssistant) -> None:
     ]
     assert "1.0 → 1.1" in updates[1]["detail"]
     assert all(f["severity"] == "info" and f["category"] == "improvement" for f in updates)
+
+
+@pytest.mark.asyncio
+async def test_an_update_the_entity_can_install_is_installed_from_the_card(
+    hass: HomeAssistant,
+) -> None:
+    """Update where the entity can install; never Ask an AI about a version."""
+    hass.states.async_set(
+        "update.router",
+        "on",
+        {"friendly_name": "Router", "supported_features": UpdateEntityFeature.INSTALL},
+    )
+    hass.states.async_set("update.bulb", "on", {"friendly_name": "Bulb", "supported_features": 0})
+    findings = flatten_findings(await async_run_checks(hass))
+    updates = {f["entities"][0]: f for f in findings if f["check_id"] == "updates_available"}
+
+    assert updates["update.router"]["update_entity"] == "update.router"
+    assert "update_entity" not in updates["update.bulb"]
+    assert all(f["ask_ai"] is False and f["link"] == "/config/updates" for f in updates.values())
 
 
 def _frigate_update(hass: HomeAssistant, url: str, key: str) -> str:

@@ -6697,6 +6697,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await mcp_token_store.async_load()
     hass.data[DOMAIN]["mcp_token_store"] = mcp_token_store
 
+    # The AI apps that connected over MCP lately (Health's "Ask <app>").
+    from .mcp_server.clients import SeenApps
+
+    mcp_seen_apps = SeenApps(hass)
+    await mcp_seen_apps.async_load()
+    hass.data[DOMAIN]["mcp_seen_apps"] = mcp_seen_apps
+
     # Command approval store — persists "Always allow <service>" grants so
     # the LLM can run REVIEW-bucket services (tts.*, notify.*, lock.unlock,
     # …) without re-prompting on every turn. Looked up by command_policy
@@ -7378,6 +7385,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data[DOMAIN].pop("selora_jwt_validator", None)
     hass.data[DOMAIN].pop("mcp_session_revocations", None)
     hass.data[DOMAIN].pop("mcp_token_store", None)
+    hass.data[DOMAIN].pop("mcp_seen_apps", None)
 
     # Cancel pending scheduled tasks so stale timers don't fire after teardown
     scheduled_tracker = hass.data[DOMAIN].pop("_scheduled_tasks", None)

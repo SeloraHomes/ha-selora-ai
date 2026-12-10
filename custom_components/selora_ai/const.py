@@ -1756,6 +1756,11 @@ AIGATEWAY_REFRESH_LEEWAY_SECONDS = 120
 # ── Selora MCP Tokens (local API keys) ───────────────────────────────
 MCP_TOKEN_STORE_KEY = f"{DOMAIN}.mcp_tokens"
 MCP_TOKEN_STORE_VERSION = 1
+# The AI apps that connected over MCP lately, for the Health tab's "Ask <app>".
+MCP_SEEN_APPS_STORE_KEY = f"{DOMAIN}.mcp_seen_apps"
+MCP_SEEN_APPS_STORE_VERSION = 1
+MCP_SEEN_APPS_DAYS = 30
+MCP_SEEN_APPS_MAX = 10
 MCP_TOKEN_PREFIX = "smt_"
 MCP_TOKEN_MAX_COUNT = 50
 MCP_TOKEN_PERMISSION_READ_ONLY = "read_only"

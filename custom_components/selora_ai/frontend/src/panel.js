@@ -389,6 +389,9 @@ class SeloraAIPanel extends LitElement {
       _insightsLoading: { type: Boolean },
       _insightsEnabled: { type: Boolean },
       _insightsExportEnabled: { type: Boolean },
+      _mcpAgents: { type: Array },
+      _askAgent: { type: Object },
+      _installingUpdates: { type: Object },
       // Daily home audit (primary Insights view)
       _auditStatus: { type: String },
       _auditResponse: { type: String },
@@ -702,6 +705,9 @@ class SeloraAIPanel extends LitElement {
     this._insightsLoading = false;
     this._insightsEnabled = true;
     this._insightsExportEnabled = false;
+    this._mcpAgents = [];
+    this._askAgent = null;
+    this._installingUpdates = new Set();
     this._auditStatus = "pending";
     this._auditResponse = "";
     this._auditRecommendations = [];

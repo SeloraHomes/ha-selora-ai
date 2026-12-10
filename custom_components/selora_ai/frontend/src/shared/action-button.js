@@ -24,6 +24,8 @@ function renderMark(icon) {
  * @param {Function} opts.onClick
  * @param {string} [opts.description] a second, quieter line under the label
  * @param {string} [opts.mark] mdi icon in the badge (default: the send arrow)
+ * @param {unknown} [opts.markContent] a template for the badge instead of an
+ *   icon: the logo of the app the press opens (health-agent-buttons.js)
  * @param {"primary"|"quiet"|"decline"|"danger"} [opts.tone] gold, grey, grey
  *   with a red mark (a refusal), or red (a delete); one primary per row, so
  *   the default is plain
@@ -36,6 +38,7 @@ export function renderActionButton({
   onClick,
   description = "",
   mark = "mdi:arrow-up",
+  markContent = null,
   tone = "quiet",
   picked = false,
   disabled = false,
@@ -65,7 +68,7 @@ export function renderActionButton({
         }
       </span>
       <span class="action-btn-mark" aria-hidden="true"
-        >${renderMark(mark)}</span
+        >${markContent ?? renderMark(mark)}</span
       >
     </button>
   `;

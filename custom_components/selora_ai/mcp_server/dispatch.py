@@ -429,11 +429,14 @@ async def _jsonrpc_dispatch(
 ) -> dict[str, Any]:
     """Dispatch a JSON-RPC method and return the result payload."""
     if method == "initialize":
-        from .clients import remember  # noqa: PLC0415
+        from .clients import note_seen, remember  # noqa: PLC0415
 
         client_info = (params or {}).get("clientInfo")
         if isinstance(client_info, dict):
             remember(hass, _credential_key(auth_ctx), user_agent, client_info.get("name"))
+            # An installer's support session is their AI, not the household's.
+            if auth_ctx.session_id is None:
+                note_seen(hass, client_info.get("name"))
         return {
             "protocolVersion": _MCP_PROTOCOL_VERSION,
             "capabilities": {"tools": {}},
