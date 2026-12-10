@@ -39,7 +39,7 @@ import {
 } from "./panel/render-automations.js";
 import { resetProposalDiffState } from "./panel/render-proposal-diff.js";
 import {
-  fitComposerToDraft,
+  fitComposerToValue,
   restoreComposerDraft,
   saveComposerDraft,
 } from "./panel/composer-draft.js";
@@ -2198,7 +2198,7 @@ class SeloraAIPanel extends LitElement {
     this.toggleAttribute("processing", !!(this._streaming || this._loading));
     fitComposerToPrediction(this);
     restoreComposerDraft(this);
-    fitComposerToDraft(this);
+    fitComposerToValue(this);
     if (
       changedProps.has("_input") ||
       changedProps.has("_autocompleteSelections")

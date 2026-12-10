@@ -62,7 +62,6 @@ export function restoreComposerDraft(host) {
   if (!draft) return;
   host._input = draft.text;
   host._autocompleteSelections = draft.selections;
-  host._fitDraft = true;
 }
 
 export function saveComposerDraft(host) {
@@ -95,15 +94,25 @@ export function saveComposerDraft(host) {
   }
 }
 
-// The textarea only grows in its @input handler, so a restored multi-line
-// draft would show one row with the rest cropped. Size it once the textarea
-// is rendered with the restored text (the chat tab may mount it later).
-// Run after every render.
-export function fitComposerToDraft(host) {
-  if (!host._fitDraft) return;
-  const ta = host.shadowRoot?.querySelector(".composer-textarea");
-  if (!ta || ta.value !== host._input) return;
-  host._fitDraft = false;
+// Grow the textarea to its text, up to 200px, and remember which text it was
+// sized for. Every path that resizes it goes through here.
+export function autoResizeComposer(ta) {
   ta.style.height = "auto";
   ta.style.height = Math.min(ta.scrollHeight, 200) + "px";
+  ta._fittedValue = ta.value;
+}
+
+// The textarea only grows in its @input handler, but text also arrives
+// without one: a restored draft, a suggestion, and switching sessions, which
+// mounts a different composer (the new-chat welcome vs a conversation) that
+// starts one row tall with the carried-over text cropped. Size whichever
+// textarea is rendered whenever its text is not the text it was sized for.
+// An empty composer is left to fitComposerToPrediction. Run after every render.
+export function fitComposerToValue(host) {
+  const ta = host.shadowRoot?.querySelector(".composer-textarea");
+  if (!ta) return;
+  // Sending resets the height, so the next text must be sized again even if
+  // it is the same text (a recalled message).
+  if (!ta.value) ta._fittedValue = "";
+  else if (ta._fittedValue !== ta.value) autoResizeComposer(ta);
 }
