@@ -8,7 +8,9 @@ model. Run them with::
         pytest tests/evals -m eval [SELORA_EVAL_RUNS=3]
 
 For Selora Cloud, ``SELORA_EVAL_PROVIDER=selora_cloud`` with an access token
-as the key (``SELORA_EVAL_CONNECT_URL`` for another Connect).
+as the key (``SELORA_EVAL_CONNECT_URL`` for another Connect). For Ollama,
+``SELORA_EVAL_PROVIDER=ollama`` with ``SELORA_EVAL_HOST`` and
+``SELORA_EVAL_MODEL``, and no key.
 """
 
 from __future__ import annotations
@@ -54,6 +56,13 @@ def provider() -> dict[str, str]:
     """``SELORA_EVAL_API_KEY`` is the key, or for Selora Cloud an access token."""
     name = os.environ.get("SELORA_EVAL_PROVIDER", "")
     key = os.environ.get("SELORA_EVAL_API_KEY", "")
+    if name == "ollama":
+        # A local server: no key, and the window it serves is the one judged.
+        return {
+            "provider": name,
+            "host": os.environ.get("SELORA_EVAL_HOST", ""),
+            "model": os.environ.get("SELORA_EVAL_MODEL", ""),
+        }
     if not name or not key:
         pytest.skip("set SELORA_EVAL_PROVIDER and SELORA_EVAL_API_KEY to run the chat evals")
     if name == "selora_cloud":

@@ -17,6 +17,9 @@ services run, the fact it named. Never the wording.
   (`SELORA_EVAL_PROVIDER=selora_cloud`, `SELORA_EVAL_CONNECT_URL` for a dev
   Connect), never a refresh token: a refresh can rotate it and unlink the hub
   it came from, so the eval does not refresh and stops when the token expires.
+  Ollama needs no key (`SELORA_EVAL_PROVIDER=ollama`, `SELORA_EVAL_HOST`,
+  default `http://localhost:11434`): the window the server reports is the one
+  judged, so a prompt meant for a small local model is judged on one.
   `SELORA_EVAL_MODEL` picks a model, `SELORA_EVAL_RUNS` repeats each case, and
   `SELORA_EVAL_REPORT=<file>` appends each turn (tools, reply, failures) as
   JSON lines to compare two prompts.
