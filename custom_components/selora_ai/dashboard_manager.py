@@ -79,6 +79,7 @@ __all__ = ["DASHBOARD_LOCK"]
 # a whole VIEW record popped rather than being trimmed. Counts stay exact.
 _MAX_VIEWS: Final = 30
 _MAX_CARDS_PER_VIEW: Final = 40
+_MAX_OTHER_DASHBOARDS: Final = 30
 
 # Ceiling on a single card fetched for editing, for the same reason and with the
 # same margin — the executor trims the assembled result, not the card alone.
@@ -775,10 +776,65 @@ def _describe_card(card: Any, index: int) -> dict[str, Any]:
 # ── Read ────────────────────────────────────────────────────────────────────
 
 
+def _other_dashboards(hass: HomeAssistant, config: Any) -> list[dict[str, Any]]:
+    """The dashboards besides ``config`` the caller can see, by url_path and title.
+
+    A read of one dashboard otherwise says nothing of the rest, and an
+    unqualified read lands on the Overview: asked about "my Pool dashboard", the
+    model read the Overview, found no Pool page and told the user it could not
+    see their dashboard — never calling `list_dashboards`, because nothing it
+    had read suggested another board existed.
+    """
+    from homeassistant.components.lovelace.const import LOVELACE_DATA  # noqa: PLC0415
+
+    data = hass.data.get(LOVELACE_DATA)
+    if data is None:
+        return []
+    default_key = default_dashboard_key(data.dashboards)
+    others = [
+        {"url_path": url_path, "title": _dashboard_title(other, url_path)}
+        for url_path, other in data.dashboards.items()
+        if other is not config
+        # The emptied placeholder HA's migration leaves under None — see
+        # `list_dashboards`.
+        and not (url_path is None and default_key is not None)
+        and not _hidden_from_caller(other)
+    ]
+    others.sort(key=lambda d: (d["url_path"] is not None, str(d["url_path"] or "")))
+    return others
+
+
 async def async_get_dashboard(
     hass: HomeAssistant, target: str | None = None, view: object = None
 ) -> dict[str, Any]:
     """Return a dashboard's views, and the cards in one of them.
+
+    An unqualified read, or one whose view is not found, also names the other
+    dashboards (:func:`_other_dashboards`).
+    """
+    config, error = _lovelace_dashboard(hass, target)
+    if error or config is None:
+        return {"error": error or "Dashboard not found."}
+    result = await _read_dashboard(config, target, view)
+    if (target in (None, "", "lovelace") or "error" in result) and (
+        others := _other_dashboards(hass, config)
+    ):
+        result["other_dashboards"] = others[:_MAX_OTHER_DASHBOARDS]
+        note = (
+            "Separate dashboards, not views of this one. If the user named a "
+            "dashboard or page you did not find here, read the matching one "
+            "with dashboard_target set to its url_path."
+        )
+        if len(others) > _MAX_OTHER_DASHBOARDS:
+            # A cut list that looks whole brings back the false "not there".
+            result["other_dashboards_omitted"] = len(others) - _MAX_OTHER_DASHBOARDS
+            note += " More exist than are listed: call list_dashboards for all of them."
+        result["other_dashboards_note"] = note
+    return result
+
+
+async def _read_dashboard(config: Any, target: str | None, view: object) -> dict[str, Any]:
+    """One dashboard's views, and the cards in one of them.
 
     Cards are returned for a single view at a time. Returning every card on
     every view is what makes a dashboard unreadable — a modest home runs to
@@ -786,10 +842,6 @@ async def async_get_dashboard(
     when you know it; without one you get the view list and card counts, which
     is what you need to pick.
     """
-    config, error = _lovelace_dashboard(hass, target)
-    if error or config is None:
-        return {"error": error or "Dashboard not found."}
-
     document, error = await _load_config(config)
     if error == _STRATEGY_NOTE:
         return await _describe_strategy(config, target)

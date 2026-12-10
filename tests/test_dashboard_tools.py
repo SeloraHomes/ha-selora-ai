@@ -162,6 +162,82 @@ async def test_unknown_dashboard_names_the_real_ones(board: HomeAssistant) -> No
     assert "No dashboard" in result["error"]
 
 
+def _pool_board(hass: HomeAssistant) -> None:
+    from homeassistant.components.lovelace.const import LOVELACE_DATA
+
+    pool = MagicMock()
+    pool.mode = "storage"
+    pool.config = {"title": "Pool", "url_path": "dashboard-pool"}
+    pool.async_load = AsyncMock(return_value={"views": [{"title": "Pool", "cards": []}]})
+    hass.data[LOVELACE_DATA].dashboards["dashboard-pool"] = pool
+
+
+async def test_a_default_read_names_the_other_dashboards(board: HomeAssistant) -> None:
+    """Asked about "my Pool dashboard", the model read the Overview, found no
+    Pool page and said it could not see the dashboard. The unqualified read is
+    where it looks first, so that read has to say other boards exist."""
+    _pool_board(board)
+
+    result = await _make_executor(board).execute("get_dashboard", {})
+
+    assert result["other_dashboards"] == [{"url_path": "dashboard-pool", "title": "Pool"}]
+    assert "dashboard_target" in result["other_dashboards_note"]
+
+
+async def test_a_missing_view_names_the_other_dashboards(board: HomeAssistant) -> None:
+    _pool_board(board)
+
+    result = await _make_executor(board).execute("get_dashboard", {"view": "Pool"})
+
+    assert "error" in result
+    assert [d["url_path"] for d in result["other_dashboards"]] == ["dashboard-pool"]
+
+
+async def test_a_named_read_does_not_list_the_others(board: HomeAssistant) -> None:
+    _pool_board(board)
+
+    result = await _make_executor(board).execute(
+        "get_dashboard", {"dashboard_target": "dashboard-pool"}
+    )
+
+    assert result["title"] == "Pool"
+    assert "other_dashboards" not in result
+
+
+async def test_other_dashboards_hide_an_admin_only_one(board: HomeAssistant) -> None:
+    _pool_board(board)
+    _admin_only_board(board)
+
+    hidden = await _make_executor(board, is_admin=False).execute("get_dashboard", {})
+    shown = await _make_executor(board, is_admin=True).execute("get_dashboard", {})
+
+    assert [d["url_path"] for d in hidden["other_dashboards"]] == ["dashboard-pool"]
+    assert [d["url_path"] for d in shown["other_dashboards"]] == ["cameras", "dashboard-pool"]
+
+
+async def test_a_capped_list_says_more_exist(board: HomeAssistant) -> None:
+    """Past the cap, a list that looks whole would bring back the false
+    "your dashboard isn't there" this list exists to prevent."""
+    from homeassistant.components.lovelace.const import LOVELACE_DATA
+
+    for n in range(dm._MAX_OTHER_DASHBOARDS + 3):
+        extra = MagicMock()
+        extra.mode = "storage"
+        extra.config = {"title": f"Board {n}", "url_path": f"board-{n:02d}"}
+        board.data[LOVELACE_DATA].dashboards[f"board-{n:02d}"] = extra
+
+    result = await _make_executor(board).execute("get_dashboard", {})
+
+    assert len(result["other_dashboards"]) == dm._MAX_OTHER_DASHBOARDS
+    assert result["other_dashboards_omitted"] == 3
+    assert "list_dashboards" in result["other_dashboards_note"]
+
+
+async def test_a_lone_dashboard_reports_no_others(board: HomeAssistant) -> None:
+    result = await _make_executor(board).execute("get_dashboard", {})
+    assert "other_dashboards" not in result
+
+
 # ── View resolution ─────────────────────────────────────────────────────────
 
 
