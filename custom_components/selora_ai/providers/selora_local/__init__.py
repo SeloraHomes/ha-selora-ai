@@ -87,6 +87,7 @@ class _TurnSnapshot(NamedTuple):
     user_message: str
     chat_kind: str | None
     entities: list[Any]
+    speaker: SpeakerLocation | None = None
 
 
 _SELORA_LOCAL_PROMPT_FILENAMES: dict[str, str] = {
@@ -463,6 +464,14 @@ class SeloraLocalProvider(
         snapshot = self._turn_snapshot()
         return snapshot.user_message if snapshot else ""
 
+    def _current_speaker_area(self) -> str:
+        """The area of the Assist device this turn was spoken to, resolved like ``_current_user_message``."""
+        speaker = self._speaker_for_lora.get()
+        if speaker is None:
+            snapshot = self._turn_snapshot()
+            speaker = snapshot.speaker if snapshot else None
+        return str((speaker or {}).get("area_name") or "").strip()
+
     def _current_chat_kind(self) -> str | None:
         """This turn's chat kind, resolved like ``_current_user_message``."""
         ctx = self._chat_kind.get()
@@ -518,6 +527,7 @@ class SeloraLocalProvider(
                 user_message=user_message or "",
                 chat_kind=self._call_kind.get(),
                 entities=list(entities or []),
+                speaker=speaker,
             ),
         )
         self._entities_for_lora.set(list(entities or []))

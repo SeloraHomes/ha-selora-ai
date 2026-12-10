@@ -19,6 +19,7 @@ from ....const import (
     SELORA_LOCAL_OLLAMA_UNIFIED_MODEL_FAMILY,
     SELORA_LOCAL_UNIFIED_MODEL_ALIAS,
 )
+from ....entity_wording import state_word
 from ...base import _positive_int
 from ...ollama import modelfile_num_ctx
 from ...ollama_unified import resolve_unified_model
@@ -757,7 +758,15 @@ class _ServingMixin:
         )
 
     def _resolve_state_placeholder(self, entity_id: str) -> str:
-        """Look up the live state of ``entity_id`` for the answer specialist's ``{entity_id}`` template substitution."""
+        """The live state of ``entity_id``, for the answer specialist's ``{entity_id}`` template substitution.
+
+        The placeholder stands for the state alone: the models repo trains
+        "The {alias} is {entity_id}." (``gen_answer.py``), so the sentence
+        already names the device, and filling in "Back Door: on" made it say
+        the name twice. A binary sensor's state is worded through its device
+        class for the person reading it ("open"); the entity lines the model
+        reads keep ``on``/``off``.
+        """
         # Calendar entities never expose their event list as live state (synthetic_home / stock HA only serve events via calendar.get_events), so ``states.get("calendar.personal").state`` is just "on"/"off".
         if entity_id.startswith("calendar."):
             resolved = self._resolve_calendar_placeholder(entity_id)
@@ -766,9 +775,7 @@ class _ServingMixin:
         state = self._hass.states.get(entity_id)
         if state is None:
             return entity_id
-        attrs = state.attributes or {}
-        fname = attrs.get("friendly_name", entity_id)
-        return f"{fname}: {state.state}"
+        return state_word(entity_id, state.state, (state.attributes or {}).get("device_class"))
 
     def _resolve_truncated_placeholder(self, text: str) -> str | None:
         """Salvage an answer reply clipped mid-placeholder."""

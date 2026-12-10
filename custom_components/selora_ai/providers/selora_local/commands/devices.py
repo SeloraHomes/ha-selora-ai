@@ -149,6 +149,66 @@ class _CommandsDevicesMixin:
                     matched.add(area.id)
         return matched
 
+    def _named_scope_at(self, text: str, *, floor: bool = False) -> tuple[set[str], int]:
+        """The area-ids of the area or floor whose name ``text`` starts with, and that name's length.
+
+        The longest name wins, so "kids room" is not read as a "Kids" area
+        when both exist, and a floor brings every area on it. ``floor`` (the
+        place was said as "<name> floor") reads floors only, so a Ground area
+        does not stand in for the Ground floor. ``(set(), 0)`` when ``text``
+        starts with no name or alias, or with one an area and a floor share.
+        """
+        if not self._hass:
+            return set(), 0
+        try:
+            from homeassistant.helpers import area_registry as ar
+            from homeassistant.helpers import floor_registry as fr
+        except Exception:  # noqa: BLE001 — registries are best-effort here
+            return set(), 0
+        areas = list(ar.async_get(self._hass).async_list_areas())
+
+        def _starts(names: list[Any]) -> int:
+            """The length of the longest of ``names`` that ``text`` starts with, or 0."""
+            hits = [
+                len(nl)
+                for nl in (str(name or "").strip().lower() for name in names)
+                if len(nl) >= 3 and re.match(rf"{re.escape(nl)}\b", text)
+            ]
+            return max(hits, default=0)
+
+        def _longest(matches: list[tuple[set[str], int]]) -> tuple[set[str], int]:
+            """Every match of the longest length, combined: areas sharing an alias are all meant."""
+            top = max((n for _, n in matches), default=0)
+            if not top:
+                return set(), 0
+            return set().union(*(ids for ids, n in matches if n == top)), top
+
+        try:
+            floors = list(fr.async_get(self._hass).async_list_floors())
+        except Exception:  # noqa: BLE001 — floor registry is best-effort here
+            floors = []
+        floor_best = _longest(
+            [
+                (
+                    {a.id for a in areas if getattr(a, "floor_id", None) == fl.floor_id},
+                    _starts([fl.name, *(getattr(fl, "aliases", None) or ())]),
+                )
+                for fl in floors
+            ]
+        )
+        if floor:
+            return floor_best
+        best = _longest(
+            [
+                ({area.id}, _starts([area.name, *(getattr(area, "aliases", None) or ())]))
+                for area in areas
+            ]
+        )
+        if floor_best[1] and floor_best[1] == best[1]:
+            # An area and a floor of the same name: which one is meant is not said.
+            return set(), 0
+        return floor_best if floor_best[1] > best[1] else best
+
     def _entity_area_id(self, entity_id: str) -> str | None:
         """Return the registry area-id for ``entity_id`` (its own area, falling back to its device's area), or ``None`` when unknown."""
         if not self._hass:

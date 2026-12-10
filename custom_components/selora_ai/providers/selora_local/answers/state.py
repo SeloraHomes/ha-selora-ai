@@ -50,8 +50,43 @@ _SELORA_LOCAL_MISSING_DOMAIN_CATEGORIES: tuple[
 
 def _scope_phrases(prompt: str) -> list[str]:
     """The scope qualifiers (area / floor / adjective) in ``prompt``, lower-cased: "upstairs", "in the kitchen"."""
+    return [match.group(0) for match in _scope_matches(prompt)]
+
+
+def _scope_tails(prompt: str) -> list[tuple[str, str]]:
+    """Each scope qualifier in ``prompt`` as ``(lead, tail)``, lower-cased.
+
+    ``lead`` is the preposition and article before the place ("in the ",
+    "on the ", or "" for "upstairs"); ``tail`` is the rest of the prompt
+    from the place on. The qualifier pattern reads one word, so "in the
+    kids room" is seen as "in the kids": the caller matches a registry
+    name at the start of ``tail`` instead, which reads every word of it.
+    """
     msg = prompt.lower()
-    phrases: list[str] = []
+    tails: list[tuple[str, str]] = []
+    for match in _scope_matches(prompt):
+        lead = _SCOPE_LEAD_RE.match(match.group(0))
+        cut = match.start() + (lead.end() if lead else 0)
+        tails.append((msg[match.start() : cut], msg[cut:]))
+    return tails
+
+
+def _scope_name_is_whole(tail: str, length: int) -> int | None:
+    """The length of the place in ``tail`` when the name matched at its start (``length`` long) is the whole of it, else ``None``.
+
+    A floor said with its level word ("ground floor") takes the word in.
+    """
+    rest = tail[length:]
+    if rest.startswith(" floor") and not tail[:length].endswith("floor"):
+        length += len(" floor")
+        rest = tail[length:]
+    return length if _SCOPE_END_RE.fullmatch(rest) else None
+
+
+def _scope_matches(prompt: str) -> list[re.Match[str]]:
+    """The scope-qualifier matches in ``prompt``, minus the whole-home and pronoun shapes."""
+    msg = prompt.lower()
+    phrases: list[re.Match[str]] = []
     for match in _SCOPE_QUALIFIER_RE.finditer(msg):
         tokens = match.group(0).split()
         # "in total" / "in all" / "in every <X>" — expand, not narrow.
@@ -64,7 +99,7 @@ def _scope_phrases(prompt: str) -> list[str]:
             and tokens[1] in _BENIGN_INTERMEDIATE_AFTER_QUANTIFIER
         ):
             continue
-        phrases.append(match.group(0))
+        phrases.append(match)
     return phrases
 
 
@@ -256,9 +291,28 @@ _SCOPE_QUALIFIER_RE = re.compile(
     r"\bin\s+(?:the\s+|my\s+|our\s+|a\s+)?[a-z]+\b"
     # Common stand-alone location qualifiers that don't take "in".
     r"|\b(?:upstairs|downstairs|outside|inside|outdoor|indoor)\b"
+    # "on the ground floor", "the lower ground floor" — every word of the floor's name; not "floor lamp".
+    r"|\b(?:on\s+)?(?:the|my|our)\s+(?:[a-z]+\s+){1,3}floor\b(?!\s+lamps?\b)"
     # "kitchen lights" / "<adjective> <category>" — adjective directly in front of a category noun.
     rf"|\b(?:my|the|our|all)\s+[a-z]+\s+(?:{_CATEGORY_NOUN_PATTERN})\b",
     re.IGNORECASE,
+)
+
+# The preposition and article in front of the place a scope qualifier names.
+_SCOPE_LEAD_RE = re.compile(r"(?:(?:in|on)\s+)?(?:(?:the|my|our|a|all)\s+)?")
+
+# A place said as a floor: "ground floor", "lower ground floor".
+_FLOOR_TAIL_RE = re.compile(r"(?:[a-z]+\s+){1,3}floor\b(?!\s+lamps?\b)")
+
+# What may follow a place's name, up to the end of the question, for the name
+# to be the whole place: a time, the device category, or the state asked
+# about. Any other word may be more of a place the home lacks ("kids room
+# annex") or a second place ("right now and the guest room"), which a single
+# count would get wrong.
+_SCOPE_END_RE = re.compile(
+    r"(?:\s+(?:right\s+now|now|currently|at\s+the\s+moment|today|tonight|are|is"
+    rf"|on|off|open|closed|locked|unlocked|running|playing|{_CATEGORY_NOUN_PATTERN})\b)*"
+    r"\s*[?.!]*\s*"
 )
 
 # Words allowed in the intermediate slot of "<quantifier> X <category>" without counting as a scope adjective.

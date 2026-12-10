@@ -11,6 +11,9 @@ model was shown.
 from __future__ import annotations
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import floor_registry as fr
 import pytest
 
 from custom_components.selora_ai import _collect_entity_states
@@ -199,7 +202,7 @@ async def test_no_place_named_still_asks(hass: HomeAssistant) -> None:
 
 
 async def test_a_door_sensor_answers_open(hass: HomeAssistant) -> None:
-    build_large_home(hass, {"binary_sensor.back_door": "on"})
+    build_large_home(hass, {"binary_sensor.back_door": "on"}, joined_names=True)
     turn = await run_turn(hass, "Is the back door open?")
     response = turn.result["response"]
     assert response.startswith("Yes, Back Door Sensor is open.")
@@ -210,13 +213,41 @@ async def test_the_model_reads_the_name_once_and_the_state_as_trained(
     hass: HomeAssistant,
 ) -> None:
     """The line keeps ``state=on`` with its device class: the format the model reads."""
-    build_large_home(hass, {"binary_sensor.back_door": "on"})
+    build_large_home(hass, {"binary_sensor.back_door": "on"}, joined_names=True)
     turn = await run_turn(hass, "Is the back door open?", handlers=False)
     line = _line(turn.user_turn, "binary_sensor.back_door")
     assert line == (
         "  - entity_id=binary_sensor.back_door; state=on; friendly_name=Back Door Sensor; "
         "area=Kitchen; floor=Ground; device_class=door"
     )
+
+
+async def test_the_benchmark_home_shows_the_sensor_by_its_own_name(
+    hass: HomeAssistant,
+) -> None:
+    """The synthetic home names the entity alone: nothing joined, nothing repeated."""
+    build_large_home(hass, {"binary_sensor.back_door": "on"})
+    turn = await run_turn(hass, "Is the back door open?", handlers=False)
+    assert _line(turn.user_turn, "binary_sensor.back_door") == (
+        "  - entity_id=binary_sensor.back_door; state=on; friendly_name=Back Door; "
+        "area=Kitchen; floor=Ground; device_class=door"
+    )
+
+
+@pytest.mark.parametrize("handlers", [True, False])
+async def test_a_placeholder_is_the_state_alone(hass: HomeAssistant, handlers: bool) -> None:
+    """The model writes "The <name> is {entity_id}."; the name is not filled in a second time."""
+    build_large_home(hass, {"binary_sensor.back_door": "on"})
+    reply = {
+        "r": "The Back Door Sensor is {binary_sensor.back_door}.",
+        "q": ["binary_sensor.back_door"],
+    }
+    turn = await run_turn(hass, "Is the back door open?", reply=reply, handlers=handlers)
+    response = turn.result["response"]
+    assert "Back Door Sensor Back Door" not in response
+    assert "Back Door: on" not in response
+    if not handlers:
+        assert response.startswith("The Back Door Sensor is open.")
 
 
 @pytest.mark.parametrize(
@@ -282,9 +313,134 @@ async def test_a_floor_count_is_answered(hass: HomeAssistant) -> None:
     )
 
 
-async def test_a_scope_that_does_not_resolve_is_not_counted(hass: HomeAssistant) -> None:
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        (
+            "How many lights are on in the kids room?",
+            "1 light is on in the kids room: Kids Room Light.",
+        ),
+        (
+            "How many lights are on on the ground floor?",
+            "1 light is on on the ground floor: Kitchen Ceiling Light.",
+        ),
+        (
+            "How many lights are on in the kitchen?",
+            "1 light is on in the kitchen: Kitchen Ceiling Light.",
+        ),
+        (
+            "How many lights are on?",
+            "4 lights are on: Guest Room Light, Kids Room Light, Kitchen Ceiling Light, "
+            "and Upstairs Hallway Light.",
+        ),
+    ],
+)
+async def test_an_area_or_floor_of_several_words_is_counted(
+    hass: HomeAssistant, question: str, answer: str
+) -> None:
     build_large_home(hass, _UPSTAIRS_ON)
-    turn = await run_turn(hass, "How many lights are on in the den?")
+    turn = await run_turn(hass, question)
+    assert turn.result["response"].startswith(answer)
+
+
+def _add_light(
+    hass: HomeAssistant,
+    object_id: str,
+    name: str,
+    area: str,
+    floor: str | None,
+    aliases: set[str] | None = None,
+) -> None:
+    """One more lit light, in an area (and floor) the large home does not have."""
+    floor_id = None
+    if floor is not None:
+        floors = fr.async_get(hass)
+        found = floors.async_get_floor_by_name(floor)
+        floor_id = (found or floors.async_create(floor)).floor_id
+    area_id = ar.async_get(hass).async_create(area, floor_id=floor_id, aliases=aliases).id
+    entry = er.async_get(hass).async_get_or_create(
+        "light", "synthetic_home", object_id, suggested_object_id=object_id, original_name=name
+    )
+    er.async_get(hass).async_update_entity(entry.entity_id, area_id=area_id)
+    hass.states.async_set(entry.entity_id, "on", {"friendly_name": name})
+
+
+async def test_a_floor_of_several_words_is_read_whole(hass: HomeAssistant) -> None:
+    build_large_home(hass, _UPSTAIRS_ON)
+    _add_light(hass, "media_room_light", "Media Room Light", "Media Room", "Lower Ground")
+    turn = await run_turn(hass, "How many lights are on on the lower ground floor?")
+    assert turn.result["response"].startswith(
+        "1 light is on on the lower ground floor: Media Room Light."
+    )
+
+
+async def test_a_floor_said_as_a_floor_is_not_an_area_of_its_name(hass: HomeAssistant) -> None:
+    build_large_home(hass, _UPSTAIRS_ON)
+    _add_light(hass, "ground_light", "Ground Light", "Ground", "Basement")
+    turn = await run_turn(hass, "How many lights are on on the ground floor?")
+    assert turn.result["response"].startswith(
+        "1 light is on on the ground floor: Kitchen Ceiling Light."
+    )
+
+
+async def test_a_floor_the_home_lacks_is_not_an_area_of_its_name(hass: HomeAssistant) -> None:
+    build_large_home(hass, _UPSTAIRS_ON)
+    _add_light(hass, "lower_light", "Lower Light", "Lower", None)
+    turn = await run_turn(hass, "How many lights are on on the lower floor?")
+    assert turn.result["response"] == "The model's own answer."
+
+
+async def test_an_area_and_a_floor_of_one_name_are_not_guessed(hass: HomeAssistant) -> None:
+    build_large_home(hass, _UPSTAIRS_ON)
+    _add_light(hass, "loft_light", "Loft Light", "Upstairs", "Basement")
+    turn = await run_turn(hass, "How many lights are on upstairs?")
+    assert turn.result["response"] == "The model's own answer."
+
+
+async def test_a_time_after_the_place_is_still_one_place(hass: HomeAssistant) -> None:
+    build_large_home(hass, _UPSTAIRS_ON)
+    turn = await run_turn(hass, "How many lights are on in the kids room right now?")
+    assert turn.result["response"].startswith("1 light is on in the kids room: Kids Room Light.")
+
+
+async def test_areas_sharing_an_alias_are_counted_together(hass: HomeAssistant) -> None:
+    build_large_home(hass, _UPSTAIRS_ON)
+    _add_light(hass, "den_light", "Den Light", "Den", "Ground", {"lounge"})
+    _add_light(hass, "snug_light", "Snug Light", "Snug", "Ground", {"lounge"})
+    turn = await run_turn(hass, "How many lights are on in the lounge?")
+    assert turn.result["response"].startswith(
+        "2 lights are on in the lounge: Den Light and Snug Light."
+    )
+
+
+async def test_two_lights_are_joined_without_a_comma(hass: HomeAssistant) -> None:
+    build_large_home(hass, {"light.kids_room_light": "on", "light.guest_room_light": "on"})
+    turn = await run_turn(hass, "How many lights are on upstairs?")
+    assert turn.result["response"].startswith(
+        "2 lights are on upstairs: Guest Room Light and Kids Room Light."
+    )
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How many lights are on in the den?",
+        # The den does not resolve; "upstairs" after it must not stand in.
+        "How many lights are on in the den upstairs?",
+        "How many lights are on downstairs?",
+        # A known name followed by more of a place the home lacks.
+        "How many lights are on in the kids room annex?",
+        # Two places: nested or listed, one count over either would be wrong.
+        "How many lights are on in the kitchen on the ground floor?",
+        "How many lights are on in the kids room and guest room?",
+        "How many lights are on in the kitchen right now and the guest room?",
+    ],
+)
+async def test_a_scope_that_does_not_resolve_is_not_counted(
+    hass: HomeAssistant, question: str
+) -> None:
+    build_large_home(hass, _UPSTAIRS_ON)
+    turn = await run_turn(hass, question)
     assert turn.result["response"] == "The model's own answer."
 
 
@@ -298,3 +454,87 @@ async def test_each_light_line_carries_its_state_and_floor(hass: HomeAssistant) 
     ]
     assert len(upstairs) == 8
     assert sum("state=on;" in ln for ln in upstairs) == 3
+
+
+# ── 8. The room the sentence is said in ─────────────────────────────────────
+
+_OFFICE_ON = {
+    "light.office_lamp": "on",
+    "light.office_desk_lamp": "on",
+    "light.office_ceiling_light": "on",
+    "light.living_room_ceiling_light": "on",
+}
+_OFFICE_LIGHTS = {"light.office_lamp", "light.office_desk_lamp", "light.office_ceiling_light"}
+
+
+@pytest.mark.parametrize("sentence", ["Turn off the lights", "Lights off please"])
+async def test_the_lights_are_every_light_of_the_speakers_room(
+    hass: HomeAssistant, sentence: str
+) -> None:
+    devices = build_large_home(hass, _OFFICE_ON)
+    turn = await run_turn(hass, sentence, speaker_device_id=devices["Office Speaker"])
+    assert turn.result.get("intent") != "clarification"
+    assert [c["service"] for c in turn.calls] == ["light.turn_off"]
+    assert set(turn.calls[0]["target"]["entity_id"]) == _OFFICE_LIGHTS
+
+
+async def test_one_light_of_three_in_the_speakers_room_is_not_guessed(
+    hass: HomeAssistant,
+) -> None:
+    """A singular with several matches is the model's question to ask."""
+    devices = build_large_home(hass, _OFFICE_ON)
+    turn = await run_turn(hass, "Turn off the light", speaker_device_id=devices["Office Speaker"])
+    assert turn.calls == []
+    assert turn.result["response"] == "The model's own answer."
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Don't turn off the lights",
+        "Turn off the lights outside",
+        "Turn off all lights in the whole house",
+    ],
+)
+async def test_only_a_bare_plural_takes_the_speakers_room(
+    hass: HomeAssistant, sentence: str
+) -> None:
+    """A negation or a place the registry does not know is not the speaker's room."""
+    devices = build_large_home(hass, _OFFICE_ON)
+    turn = await run_turn(hass, sentence, speaker_device_id=devices["Office Speaker"])
+    office_targets = {
+        eid
+        for c in turn.calls
+        for eid in (
+            c["target"]["entity_id"]
+            if isinstance(c["target"]["entity_id"], list)
+            else [c["target"]["entity_id"]]
+        )
+    }
+    assert office_targets != _OFFICE_LIGHTS
+
+
+async def test_the_lights_without_a_speaker_room_are_not_guessed(hass: HomeAssistant) -> None:
+    build_large_home(hass, _OFFICE_ON)
+    turn = await run_turn(hass, "Turn off the lights")
+    assert not any(c["service"] == "light.turn_off" for c in turn.calls)
+
+
+@pytest.mark.parametrize("sentence", ["Turn off the lights", "Lights off please"])
+async def test_the_models_plural_command_is_kept(hass: HomeAssistant, sentence: str) -> None:
+    """With the overrides off the model sees the room and its three lights, and its calls run as sent."""
+    devices = build_large_home(hass, _OFFICE_ON)
+    reply = {"c": [{"s": "light.turn_off", "e": sorted(_OFFICE_LIGHTS)}], "r": "Done."}
+    turn = await run_turn(
+        hass,
+        sentence,
+        reply=reply,
+        handlers=False,
+        speaker_device_id=devices["Office Speaker"],
+    )
+    assert turn.user_turn is not None
+    assert "SPEAKER LOCATION:\n  area=Office; floor=Ground" in turn.user_turn
+    for eid in _OFFICE_LIGHTS:
+        assert "state=on;" in _line(turn.user_turn, eid)
+    assert turn.result.get("intent") != "clarification"
+    assert set(turn.calls[0]["target"]["entity_id"]) == _OFFICE_LIGHTS

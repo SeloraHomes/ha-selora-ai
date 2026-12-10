@@ -4,9 +4,11 @@ A three-floor house (Basement / Ground / Upstairs) copied from
 ``eval/datasets/selora/large-home/_fixtures.yaml`` in selora-ai/models, cut to
 the devices the regression tests in ``test_selora_local_large_home.py`` touch
 and their near-namesakes. Each entity is registered under its device the way
-the benchmark's synthetic home does it, so a sensor whose entity name differs
-from its device's gets Home Assistant's joined friendly name ("Back Door
-Sensor Back Door"), and areas reach entities through their device.
+the benchmark's synthetic home does it: ``has_entity_name`` off, so its
+friendly name is its own ("Back Door", on the device "Back Door Sensor"), and
+areas reach entities through their device. ``joined_names`` registers them the
+way most integrations do instead, where Home Assistant joins the device's name
+to the entity's ("Back Door Sensor Back Door").
 
 ``LargeHomeTurn`` drives one Assist turn through a real ``LLMClient`` and
 ``SeloraLocalProvider``, stubbing only the completion: it records the user
@@ -37,6 +39,7 @@ from custom_components.selora_ai.const import (
     DOMAIN,
     ENTRY_TYPE_LLM,
 )
+from custom_components.selora_ai.conversation import speaker_location
 from custom_components.selora_ai.llm_client import LLMClient
 from custom_components.selora_ai.providers import create_provider
 
@@ -73,6 +76,7 @@ _ENTITIES: tuple[tuple[str, str, str | None, str, str, dict[str, Any]], ...] = (
     ),
     ("light.hallway_light", "Hallway Light", None, "Hallway", "off", {}),
     ("light.office_lamp", "Office Lamp", None, "Office", "off", {}),
+    ("light.office_desk_lamp", "Office Desk Lamp", None, "Office", "off", {}),
     ("light.office_ceiling_light", "Office Ceiling Light", None, "Office", "off", {}),
     ("light.garage_light", "Garage Light", None, "Garage", "off", {}),
     ("light.basement_lights", "Basement Lights", None, "Basement", "off", {}),
@@ -156,6 +160,7 @@ _ENTITIES: tuple[tuple[str, str, str | None, str, str, dict[str, Any]], ...] = (
         {"device_class": "garage", "supported_features": 3},
     ),
     ("fan.office_fan", "Office Fan", None, "Office", "off", {"supported_features": 49}),
+    ("media_player.office_speaker", "Office Speaker", None, "Office", "idle", {}),
     (
         "fan.primary_bedroom_fan",
         "Primary Bedroom Fan",
@@ -200,13 +205,20 @@ _ENTITIES: tuple[tuple[str, str, str | None, str, str, dict[str, Any]], ...] = (
 )
 
 
-def friendly_name(device: str, name: str | None) -> str:
+def friendly_name(device: str, name: str | None, *, joined: bool) -> str:
     """Home Assistant's friendly name for an entity named under a device."""
-    return device if name is None else f"{device} {name}"
+    if name is None:
+        return device
+    return f"{device} {name}" if joined else name
 
 
-def build_large_home(hass: HomeAssistant, states: dict[str, str] | None = None) -> None:
-    """Register the floors, areas, devices and entities, and set their states."""
+def build_large_home(
+    hass: HomeAssistant, states: dict[str, str] | None = None, *, joined_names: bool = False
+) -> dict[str, str]:
+    """Register the floors, areas, devices and entities, and set their states.
+
+    Returns each device's registry id by its name, for a speaker.
+    """
     states = states or {}
     entry = MockConfigEntry(domain="synthetic_home")
     entry.add_to_hass(hass)
@@ -219,6 +231,7 @@ def build_large_home(hass: HomeAssistant, states: dict[str, str] | None = None) 
         name: area_reg.async_create(name, floor_id=floor_ids[floor]).id
         for name, floor in AREAS.items()
     }
+    device_ids: dict[str, str] = {}
     for entity_id, device, name, area, state, attrs in _ENTITIES:
         domain, object_id = entity_id.split(".", 1)
         dev = dev_reg.async_get_or_create(
@@ -227,6 +240,7 @@ def build_large_home(hass: HomeAssistant, states: dict[str, str] | None = None) 
             name=device,
         )
         dev_reg.async_update_device(dev.id, area_id=area_ids[area])
+        device_ids[device] = dev.id
         ent_reg.async_get_or_create(
             domain,
             "synthetic_home",
@@ -234,14 +248,15 @@ def build_large_home(hass: HomeAssistant, states: dict[str, str] | None = None) 
             suggested_object_id=object_id,
             config_entry=entry,
             device_id=dev.id,
-            has_entity_name=True,
-            original_name=name,
+            has_entity_name=joined_names,
+            original_name=name if joined_names else friendly_name(device, name, joined=False),
         )
         hass.states.async_set(
             entity_id,
             states.get(entity_id, state),
-            {"friendly_name": friendly_name(device, name), **attrs},
+            {"friendly_name": friendly_name(device, name, joined=joined_names), **attrs},
         )
+    return device_ids
 
 
 class _TodoList(TodoListEntity):
@@ -286,8 +301,12 @@ async def run_turn(
     *,
     reply: str | dict[str, Any] | None = None,
     handlers: bool = True,
+    speaker_device_id: str | None = None,
 ) -> LargeHomeTurn:
-    """One Assist turn: real client and provider, a canned completion."""
+    """One Assist turn: real client and provider, a canned completion.
+
+    ``speaker_device_id`` is the Assist device the sentence was said to.
+    """
     if not hass.config_entries.async_entries(DOMAIN):
         MockConfigEntry(
             domain=DOMAIN,
@@ -310,6 +329,9 @@ async def run_turn(
 
     provider.send_request = send_request  # type: ignore[method-assign]
     result = await LLMClient(hass, provider).architect_chat(
-        message, entities=_collect_entity_states(hass), for_assist=True
+        message,
+        entities=_collect_entity_states(hass),
+        for_assist=True,
+        speaker=speaker_location(hass, speaker_device_id),
     )
     return LargeHomeTurn(result=result, kind=seen.get("kind"), user_turn=seen.get("turn"))
