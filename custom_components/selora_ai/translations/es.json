@@ -1376,7 +1376,11 @@
     "file_access_mark_reviewed": "Marcar como revisado",
     "file_access_any_action": "cualquier acción",
     "file_access_actions_sensitive": "Puede abrir, desbloquear o desarmar",
-    "file_access_actions_routine": "Controles habituales"
+    "file_access_actions_routine": "Controles habituales",
+    "chat_steps_summary_one": "{count} paso",
+    "chat_steps_summary_few": "{count} pasos",
+    "chat_steps_summary_many": "{count} pasos",
+    "chat_steps_summary_other": "{count} pasos"
   },
   "options": {
     "step": {

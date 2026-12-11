@@ -1376,7 +1376,11 @@
     "file_access_mark_reviewed": "Marquer comme vérifié",
     "file_access_any_action": "toute action",
     "file_access_actions_sensitive": "Peut ouvrir, déverrouiller ou désarmer",
-    "file_access_actions_routine": "Commandes courantes"
+    "file_access_actions_routine": "Commandes courantes",
+    "chat_steps_summary_one": "{count} étape",
+    "chat_steps_summary_few": "{count} étapes",
+    "chat_steps_summary_many": "{count} étapes",
+    "chat_steps_summary_other": "{count} étapes"
   },
   "options": {
     "step": {

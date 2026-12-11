@@ -1376,7 +1376,11 @@
     "file_access_mark_reviewed": "標記為已檢視",
     "file_access_any_action": "任意操作",
     "file_access_actions_sensitive": "可以開啟、解鎖或解除警戒",
-    "file_access_actions_routine": "日常控制"
+    "file_access_actions_routine": "日常控制",
+    "chat_steps_summary_one": "{count} 個步驟",
+    "chat_steps_summary_few": "{count} 個步驟",
+    "chat_steps_summary_many": "{count} 個步驟",
+    "chat_steps_summary_other": "{count} 個步驟"
   },
   "options": {
     "step": {

@@ -1396,6 +1396,10 @@
     "file_access_mark_reviewed": "Megjelölés átnézettként",
     "file_access_any_action": "bármilyen művelet",
     "file_access_actions_sensitive": "Nyithat, feloldhat vagy hatástalaníthat",
-    "file_access_actions_routine": "Mindennapi vezérlés"
+    "file_access_actions_routine": "Mindennapi vezérlés",
+    "chat_steps_summary_one": "{count} lépés",
+    "chat_steps_summary_few": "{count} lépés",
+    "chat_steps_summary_many": "{count} lépés",
+    "chat_steps_summary_other": "{count} lépés"
   }
 }

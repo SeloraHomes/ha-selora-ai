@@ -301,7 +301,13 @@ export function renderChat(host) {
         ${host._messages.map((msg, idx) => renderMessage(host, msg, idx))}
         ${host._deviceDetail ? renderDeviceDetail(host) : ""}
         ${
-          host._loading
+          // A reply with steps shows its current one, spinner included, so
+          // the dots would only repeat that it is working.
+          host._loading &&
+          !(
+            host._messages.at(-1)?._streaming &&
+            host._messages.at(-1).steps?.length
+          )
             ? html`
                 <div class="typing-bubble">
                   <div class="typing-dot"></div>
@@ -1290,8 +1296,13 @@ function _renderComposer(host, opts = {}) {
 
 export function renderMessage(host, msg, idx) {
   const isUser = msg.role === "user";
-  // Hide empty streaming messages (typing indicator shown separately)
-  if (msg._streaming && !msg.content) return html``;
+  // A streaming reply with no words yet shows only the step it is on, which
+  // stands in for the typing indicator.
+  if (msg._streaming && !msg.content) {
+    return msg.steps?.length
+      ? html`<div class="assistant-wrap">${renderAgentSteps(host, msg)}</div>`
+      : html``;
+  }
 
   // Strip automation/scene JSON blocks from display, show spinner while generating
   let displayContent = msg.content;
@@ -1428,7 +1439,7 @@ export function renderMessage(host, msg, idx) {
                   sceneIsSingleTile ? " assistant-wrap--scene-single" : ""
                 }"
               >
-                ${renderAgentSteps(host, msg.steps)}
+                ${renderAgentSteps(host, msg)}
                 <div
                   class="bubble assistant${
                     guide

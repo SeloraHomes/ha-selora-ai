@@ -1376,7 +1376,11 @@
     "file_access_mark_reviewed": "確認済みにする",
     "file_access_any_action": "任意の操作",
     "file_access_actions_sensitive": "開ける・解錠・警備解除ができる",
-    "file_access_actions_routine": "日常の操作"
+    "file_access_actions_routine": "日常の操作",
+    "chat_steps_summary_one": "{count} ステップ",
+    "chat_steps_summary_few": "{count} ステップ",
+    "chat_steps_summary_many": "{count} ステップ",
+    "chat_steps_summary_other": "{count} ステップ"
   },
   "options": {
     "step": {

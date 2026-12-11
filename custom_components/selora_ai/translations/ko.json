@@ -1376,7 +1376,11 @@
     "file_access_mark_reviewed": "검토 완료로 표시",
     "file_access_any_action": "모든 동작",
     "file_access_actions_sensitive": "열기, 잠금 해제, 경비 해제 가능",
-    "file_access_actions_routine": "일상 제어"
+    "file_access_actions_routine": "일상 제어",
+    "chat_steps_summary_one": "{count}단계",
+    "chat_steps_summary_few": "{count}단계",
+    "chat_steps_summary_many": "{count}단계",
+    "chat_steps_summary_other": "{count}단계"
   },
   "options": {
     "step": {

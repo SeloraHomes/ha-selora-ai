@@ -1376,7 +1376,11 @@
     "file_access_mark_reviewed": "标记为已查看",
     "file_access_any_action": "任意操作",
     "file_access_actions_sensitive": "可以打开、解锁或撤防",
-    "file_access_actions_routine": "日常控制"
+    "file_access_actions_routine": "日常控制",
+    "chat_steps_summary_one": "{count} 个步骤",
+    "chat_steps_summary_few": "{count} 个步骤",
+    "chat_steps_summary_many": "{count} 个步骤",
+    "chat_steps_summary_other": "{count} 个步骤"
   },
   "options": {
     "step": {
