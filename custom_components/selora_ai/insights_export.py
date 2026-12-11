@@ -55,6 +55,7 @@ from .const import (
     INSIGHTS_EXPORT_TMP_PREFIX,
 )
 from .insights_roster import build_home_roster
+from .repairs_manager import async_open_repairs, failing_integration_domains
 from .system_log_export import collect as collect_system_log
 
 if TYPE_CHECKING:
@@ -298,6 +299,14 @@ class InsightsExporter:
 
         apps = self._gather_apps()
         app_repositories = self._gather_app_repositories() if apps else {}
+        # English, like the signals' evidence: the export is read without HA's
+        # translation catalogs. Omitted (not empty) when unreadable, since an
+        # empty list reads as "no repairs open".
+        try:
+            repairs = await async_open_repairs(self._hass, language="en")
+        except Exception:  # noqa: BLE001 — best-effort, never fail the export
+            _LOGGER.debug("Could not read repairs; exporting the roster without them")
+            repairs = None
 
         roster = build_home_roster(
             self._hass,
@@ -307,6 +316,8 @@ class InsightsExporter:
             integration_versions,
             apps,
             app_repositories,
+            repairs,
+            failing_integration_domains(signals),
         )
         if roster["truncated"]:
             collection = {**collection, "roster_truncated": True}

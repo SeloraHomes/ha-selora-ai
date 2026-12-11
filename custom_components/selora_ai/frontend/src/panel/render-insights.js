@@ -190,7 +190,7 @@ function _recCard(host, rec) {
               : ""
           }
           ${
-            rec.device_id || (rec.entities && rec.entities.length)
+            rec.repair || rec.device_id || (rec.entities && rec.entities.length)
               ? renderActionButton({
                   label: host._t("insights_ignore_short", "Ignore"),
                   mark: "mdi:bell-off-outline",

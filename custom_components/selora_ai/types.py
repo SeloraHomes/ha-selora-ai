@@ -1268,6 +1268,15 @@ class Finding(TypedDict, total=False):
     removable: bool  # offline long enough AND its integration can delete it
     device_name: str  # bare device name, for the delete confirmation (removable only)
     score_points: float  # points this finding took off the health score (set by scoring)
+    repair: RepairRef  # repairs findings: the HA issue Ignore ignores (not an exclude)
+    repairs: list[RepairRef]  # integration_errors: the repairs about it, told on this card
+
+
+class RepairRef(TypedDict):
+    """Which Home Assistant repair a finding is: the issue registry's key."""
+
+    domain: str  # the integration that raised it
+    issue_id: str
 
 
 class CheckResult(TypedDict):
@@ -1613,10 +1622,30 @@ class RosterScene(TypedDict):
     name: str
 
 
+class RosterRepair(TypedDict):
+    """One open (not ignored) Home Assistant repair, its text in English."""
+
+    domain: str  # the integration that raised it
+    issue_domain: str  # the integration it is about (often the same)
+    # issue_domain is failing: Health tells this repair on that integration's
+    # card (integration_errors), never as a Repairs finding of its own
+    integration_failing: bool
+    issue_id: str
+    severity: str  # critical | error | warning
+    title: str
+    description: str  # "" when the issue has none
+    fixable: bool  # HA offers a fix flow for it
+    learn_more_url: str  # "" when none
+    breaks_in_ha_version: str  # "" when none
+    created: str | None  # ISO-8601, when HA first raised it
+    entities: list[str]  # existing entities its text names
+
+
 class HomeRoster(TypedDict):
     """The complete device-plane inventory shipped in the export envelope."""
 
     integrations: list[RosterIntegration]
+    repairs: NotRequired[list[RosterRepair]]  # most severe first; absent when unreadable
     apps: list[RosterApp]  # Supervisor apps (add-ons); empty on unsupervised installs
     devices: list[RosterDevice]
     entities: list[RosterEntity]

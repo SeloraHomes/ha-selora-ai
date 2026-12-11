@@ -1277,6 +1277,7 @@
     "insights_ignore_failed": "무시하지 못했습니다",
     "insights_ignore_short": "무시",
     "insights_ignored": "무시했습니다. 설정 → 무시 목록에서 되돌릴 수 있습니다",
+    "insights_repair_ignored": "무시했습니다. 설정 → 수리에서 다시 표시할 수 있습니다",
     "insights_issue_many": "개 문제",
     "insights_issue_one": "개 문제",
     "insights_just_now": "방금",

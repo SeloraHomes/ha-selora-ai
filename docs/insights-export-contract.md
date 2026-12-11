@@ -300,6 +300,21 @@ Additive within v2 (nullable/optional, no version bump):
 - `roster.integrations[].version` — integration manifest version. Populated for
   custom components (which declare a `version`); empty for core integrations,
   which are unversioned and track the `producer.ha_version`.
+- `roster.repairs` — open **Home Assistant repairs** (Settings → Repairs), every
+  severity (`critical`/`error`/`warning`), ignored ones left out, most severe
+  first. Each entry: `domain` (raised it), `issue_domain` (it is about),
+  `integration_failing`, `issue_id`, `severity`, `title` and `description`
+  (English, redacted), `fixable`, `learn_more_url`, `breaks_in_ha_version`,
+  `created`, and `entities` (existing entity_ids its text names).
+  `integrations[].has_issue` stays the per-integration flag. Absent when the
+  repairs could not be read (unknown, not "none open"), and on older
+  producers.
+- `roster.repairs[].integration_failing` — `true` when `issue_domain` has an
+  `integration_error` signal. Such a repair is part of that integration's
+  failure: Health names it on the `integration_errors` finding and gives it no
+  `repairs` finding or score points of its own, so a consumer shows it under
+  that integration and never as a second problem. Only the repairs with
+  `false` make up the `repairs` health section.
 - `roster.apps` — installed **Supervisor apps** (formerly "add-ons"). Present
   only on supervised installs; an **empty array** on Core/Container installs (no
   Supervisor). Each entry: `slug`, `name`, `version` (installed), `version_latest`,

@@ -14,6 +14,7 @@ from unittest.mock import patch
 from homeassistant.components.update import UpdateEntityFeature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 import yaml as pyyaml
@@ -1250,3 +1251,169 @@ async def test_failed_check_reported_as_error_not_clear(hass: HomeAssistant, mon
     assert len(results) == 1
     assert results[0]["status"] == "error"  # NOT "clear"
     assert results[0]["findings"] == []
+
+
+def _units_changed_repair(hass: HomeAssistant) -> None:
+    """Core's statistics repair from the Repairs page: a sensor's unit changed."""
+    ir.async_create_issue(
+        hass,
+        "sensor",
+        "units_changed_sensor.solar_today",
+        is_fixable=True,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="units_changed",
+        translation_placeholders={
+            "statistic_id": "sensor.solar_today",
+            "state_unit": "kWh",
+            "metadata_unit": "",
+        },
+    )
+
+
+_REPAIR_TEXTS = {
+    "component.sensor.issues.units_changed.title": "The unit has changed",
+    "component.sensor.issues.units_changed.description": (
+        "The unit of {statistic_id} changed to '{state_unit}'."
+    ),
+}
+
+
+@pytest.mark.asyncio
+async def test_a_warning_repair_is_a_health_finding(hass: HomeAssistant) -> None:
+    """A warning-level repair (no integration failing) still reaches Health, with
+    the entity it names and the issue Ignore acts on."""
+    hass.states.async_set("sensor.solar_today", "12.3", {"friendly_name": "Solar today"})
+    _units_changed_repair(hass)
+    with patch(
+        "custom_components.selora_ai.repairs_manager.async_get_translations",
+        return_value=_REPAIR_TEXTS,
+    ):
+        results = {r["check_id"]: r for r in await async_run_checks(hass)}
+    repairs = results["repairs"]
+    assert repairs["status"] == "issues"
+    [finding] = repairs["findings"]
+    assert finding["title"] == "The unit has changed"
+    assert finding["detail"] == "The unit of sensor.solar_today changed to 'kWh'."
+    assert finding["severity"] == "info"
+    assert finding["entities"] == ["sensor.solar_today"]
+    assert finding["repair"] == {
+        "domain": "sensor",
+        "issue_id": "units_changed_sensor.solar_today",
+    }
+    assert finding["link"] == "/config/repairs"
+
+
+@pytest.mark.asyncio
+async def test_an_ignored_repair_is_not_a_finding(hass: HomeAssistant) -> None:
+    _units_changed_repair(hass)
+    ir.async_ignore_issue(hass, "sensor", "units_changed_sensor.solar_today", True)
+    results = {r["check_id"]: r for r in await async_run_checks(hass)}
+    assert results["repairs"]["status"] == "clear"
+
+
+@pytest.mark.asyncio
+async def test_a_repair_on_an_integration_error_card_is_not_repeated(
+    hass: HomeAssistant, health_store
+) -> None:
+    """An error repair the monitor already turned into an integration error card
+    is not listed a second time under Repairs."""
+    hass.data.setdefault(DOMAIN, {})["e1"] = {"health_store": health_store}
+    ir.async_create_issue(
+        hass,
+        "zwave_js",
+        "invalid_server_version",
+        is_fixable=False,
+        severity=ir.IssueSeverity.ERROR,
+        translation_key="invalid_server_version",
+    )
+    await health_store.record_signal(
+        kind="integration_error",
+        target="zwave_js",
+        target_kind="integration",
+        severity="critical",
+        evidence={"source": "repair_issue", "issue_id": "invalid_server_version"},
+    )
+    results = {r["check_id"]: r for r in await async_run_checks(hass)}
+    assert results["integration_errors"]["status"] == "issues"
+    assert results["repairs"]["status"] == "clear"
+    [card] = results["integration_errors"]["findings"]
+    # The lead already is that repair: it is linked, not named a second time.
+    assert card["repairs"] == [{"domain": "zwave_js", "issue_id": "invalid_server_version"}]
+    assert "also lists it under Repairs" not in card["detail"]
+
+
+@pytest.mark.asyncio
+async def test_repairs_about_a_failing_integration_are_told_on_its_card(
+    hass: HomeAssistant, health_store
+) -> None:
+    """A failing integration is one problem: HA's reauth repair (raised by
+    ``homeassistant`` on its behalf) and its own warning repair are named on
+    its card and linked to it, get no Repairs card, and cost no points of their
+    own. A repair about a working integration still gets its card."""
+    hass.data.setdefault(DOMAIN, {})["e1"] = {"health_store": health_store}
+    await health_store.record_signal(
+        kind="integration_error",
+        target="ring",
+        target_kind="integration",
+        severity="critical",
+        evidence={"source": "config_entry", "state": "setup_error", "reason": "Timeout"},
+    )
+    ir.async_create_issue(
+        hass,
+        "homeassistant",
+        "config_entry_reauth_ring_x",
+        issue_domain="ring",
+        is_fixable=False,
+        severity=ir.IssueSeverity.ERROR,
+        translation_key="config_entry_reauth",
+    )
+    ir.async_create_issue(
+        hass,
+        "ring",
+        "deprecated_api",
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="deprecated_api",
+    )
+    _units_changed_repair(hass)
+    texts = {
+        **_REPAIR_TEXTS,
+        "component.homeassistant.issues.config_entry_reauth.title": "Ring needs a new login",
+        "component.ring.issues.deprecated_api.title": "Ring's old API is going away",
+    }
+    with patch(
+        "custom_components.selora_ai.repairs_manager.async_get_translations",
+        return_value=texts,
+    ):
+        results = await async_run_checks(hass)
+    by_id = {r["check_id"]: r for r in results}
+
+    [card] = by_id["integration_errors"]["findings"]
+    assert "Ring needs a new login" in card["detail"]
+    assert "Ring's old API is going away" in card["detail"]
+    assert sorted(r["issue_id"] for r in card["repairs"]) == [
+        "config_entry_reauth_ring_x",
+        "deprecated_api",
+    ]
+    assert [f["repair"]["issue_id"] for f in by_id["repairs"]["findings"]] == [
+        "units_changed_sensor.solar_today"
+    ]
+    # Scored once: the integration's section holds one finding, and the
+    # repairs section only the unrelated one.
+    sections = {
+        s["check_id"]: s
+        for s in score_breakdown_from_findings(flatten_findings(results), 0)["sections"]
+    }
+    assert sections["integration_errors"]["count"] == 1
+    assert sections["repairs"]["count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_unreadable_repairs_are_an_errored_check(hass: HomeAssistant) -> None:
+    """Failing to read repairs is never reported as no repairs."""
+    with patch(
+        "custom_components.selora_ai.insights_checks.async_open_repairs",
+        side_effect=RuntimeError("boom"),
+    ):
+        results = {r["check_id"]: r for r in await async_run_checks(hass)}
+    assert results["repairs"]["status"] == "error"

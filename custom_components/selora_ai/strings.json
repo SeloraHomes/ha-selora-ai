@@ -1277,6 +1277,7 @@
     "insights_ignore_failed": "Couldn't ignore that",
     "insights_ignore_short": "Ignore",
     "insights_ignored": "Ignored — undo it in Settings → Ignore list",
+    "insights_repair_ignored": "Ignored — show it again from Settings → Repairs",
     "insights_issue_many": "issues",
     "insights_issue_one": "issue",
     "insights_just_now": "just now",

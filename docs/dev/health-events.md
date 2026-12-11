@@ -25,13 +25,21 @@ never "no problem".
 - **The source is the audit's findings**, the device-collapsed cards the Health
   view shows (`NOTIFY_CHECKS`), not the raw per-entity signals, so a push
   reads like the card, and a dead device with five entities is one push.
-  Automation hygiene and pending updates are advice and are not announced.
+  Automation hygiene and pending updates are advice and are not announced,
+  and neither are HA repairs: HA lists them itself, most are deprecations or
+  data fixes, and an error repair that breaks an integration already reaches
+  the owner as that integration's card.
 - **A device down only because its integration failed is the integration's
   issue.** Every device of a config entry in error or awaiting reauth goes
   unavailable with it; the integration card names them, and none gets an
   offline card that sends the owner to check its power. A rejected login reads
   as one ("needs you to sign in again"), recognised from a reauth flow or, for
   integrations that never start one, from the failure text (`is_auth_failure`).
+- **So is a repair about a failing integration.** Every open repair whose
+  `issue_domain` has an integration error (HA's own reauth repair included)
+  is named on that integration's card and linked from it (`repairs`), and gets
+  no Repairs card or score points of its own. The export marks it
+  `integration_failing`, so Connect can draw the same link.
 - **`issue_id` is `<check>:<device_id | entity | link>`** and stays stable across
   audits; automations use it as the notification `tag`.
 - **Evidence is a health scan, not an audit.** The device checks read the

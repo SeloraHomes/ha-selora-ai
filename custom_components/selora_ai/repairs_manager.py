@@ -23,6 +23,7 @@ from homeassistant.data_entry_flow import InvalidData, UnknownFlow
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.translation import async_get_translations
 
+from .const import HEALTH_KIND_INTEGRATION_ERROR
 from .flow_sessions import keep_open, owner_of, release
 from .helper_flow import _FLOW_ERRORS, _describe_fields
 from .helpers import sanitize_untrusted_text
@@ -42,13 +43,15 @@ def _fill(text: str, placeholders: dict[str, Any] | None) -> str:
     return _PLACEHOLDER.sub(lambda m: str(values.get(m.group(1), m.group(0))), text)
 
 
-async def _texts(hass: HomeAssistant, issues: list[ir.IssueEntry]) -> dict[str, str]:
+async def _texts(
+    hass: HomeAssistant, issues: list[ir.IssueEntry], language: str | None = None
+) -> dict[str, str]:
     # The creator's catalog holds the text; ``issue_domain`` only names the
     # integration the issue is about.
     domains = {issue.domain for issue in issues if issue.translation_key}
     if not domains:
         return {}
-    return await async_get_translations(hass, hass.config.language, "issues", domains)
+    return await async_get_translations(hass, language or hass.config.language, "issues", domains)
 
 
 def _row(issue: ir.IssueEntry, texts: dict[str, str]) -> dict[str, Any]:
@@ -76,19 +79,72 @@ def _row(issue: ir.IssueEntry, texts: dict[str, str]) -> dict[str, Any]:
     return row
 
 
-async def async_list_repairs(
-    hass: HomeAssistant, *, include_ignored: bool = False
-) -> dict[str, Any]:
-    """Open repairs, most severe first, with their text."""
+async def async_open_repairs(
+    hass: HomeAssistant, *, include_ignored: bool = False, language: str | None = None
+) -> list[tuple[ir.IssueEntry, dict[str, Any]]]:
+    """Open repairs with their rendered row, most severe first.
+
+    ``language`` defaults to the home's; the insights export asks for English.
+    """
     issues = [
         issue
         for issue in ir.async_get(hass).issues.values()
         if issue.active and (include_ignored or not issue.dismissed_version)
     ]
-    texts = await _texts(hass, issues)
-    rows = [_row(issue, texts) for issue in issues]
-    rows.sort(key=lambda r: (_SEVERITY_ORDER.get(r["severity"] or "", 3), r["domain"]))
-    return {"repairs": rows}
+    texts = await _texts(hass, issues, language)
+    pairs = [(issue, _row(issue, texts)) for issue in issues]
+    pairs.sort(key=lambda p: (_SEVERITY_ORDER.get(p[1]["severity"] or "", 3), p[1]["domain"]))
+    return pairs
+
+
+def repair_target_domain(issue: ir.IssueEntry) -> str:
+    """The integration a repair is about.
+
+    ``domain`` is the creator; an issue raised on another's behalf (HA's own
+    ``config_entry_reauth``) names the affected one in ``issue_domain``.
+    """
+    return issue.issue_domain or issue.domain
+
+
+def failing_integration_domains(signals: list[dict[str, Any]]) -> set[str]:
+    """Integrations the health monitor reports as failing.
+
+    Each has its own integration error card, and every repair about it is
+    told on that card rather than as a repair of its own, so the owner sees
+    one problem once and the score counts it once.
+    """
+    return {
+        str(sig.get("target", ""))
+        for sig in signals
+        if sig.get("kind") == HEALTH_KIND_INTEGRATION_ERROR and sig.get("target")
+    }
+
+
+def repair_entity_ids(hass: HomeAssistant, issue: ir.IssueEntry) -> list[str]:
+    """Entities a repair names in its placeholders and that still exist.
+
+    Repairs have no entity field; core's statistics issues (``units_changed``,
+    ``state_class_removed``…) carry the entity as ``statistic_id`` or
+    ``entity_id``, and other integrations name it the same way.
+    """
+    found: list[str] = []
+    for value in (issue.translation_placeholders or {}).values():
+        if (
+            isinstance(value, str)
+            and value not in found
+            and "." in value
+            and hass.states.get(value) is not None
+        ):
+            found.append(value)
+    return found
+
+
+async def async_list_repairs(
+    hass: HomeAssistant, *, include_ignored: bool = False
+) -> dict[str, Any]:
+    """Open repairs, most severe first, with their text."""
+    pairs = await async_open_repairs(hass, include_ignored=include_ignored)
+    return {"repairs": [row for _issue, row in pairs]}
 
 
 def _issue(hass: HomeAssistant, domain: str, issue_id: str) -> ir.IssueEntry | str:

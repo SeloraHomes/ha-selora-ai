@@ -1297,6 +1297,7 @@
     "insights_ignore_failed": "Nem sikerült figyelmen kívül hagyni",
     "insights_ignore_short": "Figyelmen kívül",
     "insights_ignored": "Figyelmen kívül hagyva – visszavonható: Beállítások → Kizárási lista",
+    "insights_repair_ignored": "Figyelmen kívül hagyva – újra megjeleníthető: Beállítások → Javítások",
     "insights_issue_many": "probléma",
     "insights_issue_one": "probléma",
     "insights_just_now": "épp most",

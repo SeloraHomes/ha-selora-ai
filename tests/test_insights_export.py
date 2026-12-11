@@ -615,3 +615,29 @@ async def test_publish_survives_a_failing_system_log(hass: HomeAssistant) -> Non
 
     assert "system_log" not in envelope
     assert "roster" in envelope
+
+
+@pytest.mark.asyncio
+async def test_unreadable_repairs_are_left_out_not_emptied(hass: HomeAssistant) -> None:
+    """An empty list would tell Connect no repairs are open; unknown is no key."""
+    store = _FakeStore(None)
+    exporter = InsightsExporter(hass, health_store=store, insights_engine=_FakeInsights())  # type: ignore[arg-type]
+    exporter.base_dir.mkdir(parents=True, exist_ok=True)
+    exporter.marker_path.write_text("")
+    captured: dict = {}
+
+    def capture(*args: object, **kwargs: object) -> dict:
+        captured["envelope"] = args[4]
+        return {"sequence": args[3]}
+
+    with (
+        patch("custom_components.selora_ai.insights_export._publish_blocking", capture),
+        patch(
+            "custom_components.selora_ai.insights_export.async_open_repairs",
+            side_effect=RuntimeError("boom"),
+        ),
+    ):
+        await exporter.async_publish()
+
+    assert "repairs" not in captured["envelope"]["roster"]
+    assert "integrations" in captured["envelope"]["roster"]
