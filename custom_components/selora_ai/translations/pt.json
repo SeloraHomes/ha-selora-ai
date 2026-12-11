@@ -1375,7 +1375,11 @@
     "file_access_mark_reviewed": "Marcar como revisto",
     "file_access_any_action": "qualquer ação",
     "file_access_actions_sensitive": "Pode abrir, desbloquear ou desarmar",
-    "file_access_actions_routine": "Controlos do dia a dia"
+    "file_access_actions_routine": "Controlos do dia a dia",
+    "chat_steps_summary_one": "{count} etapa",
+    "chat_steps_summary_few": "{count} etapas",
+    "chat_steps_summary_many": "{count} etapas",
+    "chat_steps_summary_other": "{count} etapas"
   },
   "options": {
     "step": {

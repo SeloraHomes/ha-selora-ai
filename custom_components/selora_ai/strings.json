@@ -1375,7 +1375,11 @@
     "file_access_mark_reviewed": "Mark as reviewed",
     "file_access_any_action": "any action",
     "file_access_actions_sensitive": "Can open, unlock or disarm",
-    "file_access_actions_routine": "Everyday controls"
+    "file_access_actions_routine": "Everyday controls",
+    "chat_steps_summary_one": "{count} step",
+    "chat_steps_summary_few": "{count} steps",
+    "chat_steps_summary_many": "{count} steps",
+    "chat_steps_summary_other": "{count} steps"
   },
   "options": {
     "step": {

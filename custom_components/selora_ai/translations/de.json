@@ -1375,7 +1375,11 @@
     "file_access_mark_reviewed": "Als geprüft markieren",
     "file_access_any_action": "jede Aktion",
     "file_access_actions_sensitive": "Kann öffnen, entsperren oder unscharf schalten",
-    "file_access_actions_routine": "Alltägliche Steuerung"
+    "file_access_actions_routine": "Alltägliche Steuerung",
+    "chat_steps_summary_one": "{count} Schritt",
+    "chat_steps_summary_few": "{count} Schritte",
+    "chat_steps_summary_many": "{count} Schritte",
+    "chat_steps_summary_other": "{count} Schritte"
   },
   "options": {
     "step": {

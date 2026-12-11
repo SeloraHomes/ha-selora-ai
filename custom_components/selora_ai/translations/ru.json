@@ -1375,7 +1375,11 @@
     "file_access_mark_reviewed": "Отметить как проверенное",
     "file_access_any_action": "любое действие",
     "file_access_actions_sensitive": "Может открывать, отпирать или снимать с охраны",
-    "file_access_actions_routine": "Обычное управление"
+    "file_access_actions_routine": "Обычное управление",
+    "chat_steps_summary_one": "{count} шаг",
+    "chat_steps_summary_few": "{count} шага",
+    "chat_steps_summary_many": "{count} шагов",
+    "chat_steps_summary_other": "{count} шага"
   },
   "options": {
     "step": {

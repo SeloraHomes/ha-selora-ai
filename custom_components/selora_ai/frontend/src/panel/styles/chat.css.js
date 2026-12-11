@@ -169,6 +169,112 @@ export const chatStyles = css`
       animation: none;
     }
   }
+  /* Agent steps above a reply (render-agent-steps.js). While the reply waits
+     for words, one line names the current step: the old label is wiped off
+     left to right and the next one written in the same way. The summary
+     fades in when that line folds into it, its chevron turns rather than
+     swapping, and opening it cascades the rows, each rail drawing down. */
+  .agent-steps-live {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 2px 2px 10px;
+    font-size: 12px;
+    line-height: 1.3;
+    color: var(--secondary-text-color);
+  }
+  .agent-steps-live-text {
+    display: grid;
+    min-width: 0;
+  }
+  .agent-steps-live-in,
+  .agent-steps-live-out {
+    grid-area: 1 / 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0.9;
+  }
+  .agent-steps-live-out {
+    animation: agentLabelWipeOut 0.28s ease-in both;
+  }
+  .agent-steps-live-in {
+    animation: agentLabelWipeIn 0.36s ease-out both;
+  }
+  .agent-steps-live-in.after-out {
+    animation-delay: 0.2s;
+  }
+  @keyframes agentLabelWipeOut {
+    from {
+      clip-path: inset(0 0 0 0);
+    }
+    to {
+      clip-path: inset(0 0 0 100%);
+    }
+  }
+  @keyframes agentLabelWipeIn {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0 0 0 0);
+    }
+  }
+  .agent-step {
+    animation: agentStepIn 0.24s ease-out both;
+    animation-delay: calc(min(var(--i, 0), 8) * 35ms);
+  }
+  .agent-step-rail {
+    transform-origin: top;
+    animation: agentRailDraw 0.24s ease-out both;
+  }
+  .agent-step-spin {
+    animation: agentStepSpin 0.9s linear infinite;
+  }
+  .agent-steps-summary {
+    animation: agentStepIn 0.24s ease-out both;
+  }
+  .agent-steps-chevron {
+    transition: rotate 0.2s ease;
+  }
+  .agent-steps-summary[aria-expanded="true"] .agent-steps-chevron {
+    rotate: 180deg;
+  }
+  /* No "to": the row ends on its own opacity (the summary's is 0.9). */
+  @keyframes agentStepIn {
+    from {
+      opacity: 0;
+      translate: 0 4px;
+    }
+  }
+  @keyframes agentRailDraw {
+    from {
+      scale: 1 0;
+    }
+    to {
+      scale: 1 1;
+    }
+  }
+  @keyframes agentStepSpin {
+    to {
+      rotate: 360deg;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .agent-step,
+    .agent-step-rail,
+    .agent-steps-summary,
+    .agent-steps-live-in {
+      animation: none;
+    }
+    .agent-steps-live-out {
+      animation: none;
+      visibility: hidden;
+    }
+    .agent-steps-chevron {
+      transition: none;
+    }
+  }
   .home-suggestions-other {
     align-self: flex-start;
     display: inline-flex;

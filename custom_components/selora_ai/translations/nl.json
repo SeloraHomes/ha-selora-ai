@@ -1395,6 +1395,10 @@
     "file_access_mark_reviewed": "Markeren als nagekeken",
     "file_access_any_action": "elke actie",
     "file_access_actions_sensitive": "Kan openen, ontgrendelen of uitschakelen",
-    "file_access_actions_routine": "Dagelijkse bediening"
+    "file_access_actions_routine": "Dagelijkse bediening",
+    "chat_steps_summary_one": "{count} stap",
+    "chat_steps_summary_few": "{count} stappen",
+    "chat_steps_summary_many": "{count} stappen",
+    "chat_steps_summary_other": "{count} stappen"
   }
 }
