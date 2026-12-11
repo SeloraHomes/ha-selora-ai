@@ -1277,6 +1277,7 @@
     "insights_ignore_failed": "無法忽略",
     "insights_ignore_short": "忽略",
     "insights_ignored": "已忽略，可在「設定 → 忽略清單」中復原",
+    "insights_repair_ignored": "已忽略，可在「設定 → 修復」中重新顯示",
     "insights_issue_many": "個問題",
     "insights_issue_one": "個問題",
     "insights_just_now": "剛剛",

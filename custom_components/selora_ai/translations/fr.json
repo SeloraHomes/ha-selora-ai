@@ -1277,6 +1277,7 @@
     "insights_ignore_failed": "Impossible d'ignorer cet élément",
     "insights_ignore_short": "Ignorer",
     "insights_ignored": "Ignoré : annulez-le dans Paramètres → Liste d'exclusion",
+    "insights_repair_ignored": "Ignoré : réaffichez-le depuis Paramètres → Réparations",
     "insights_issue_many": "problèmes",
     "insights_issue_one": "problème",
     "insights_just_now": "à l'instant",

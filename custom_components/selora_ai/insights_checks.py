@@ -32,6 +32,7 @@ from homeassistant.components.update import UpdateEntityFeature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from .automation_utils import (
@@ -65,6 +66,12 @@ from .frigate.analysis import (
 from .frigate.client import hub_managed_entity_ids
 from .health_store import get_health_store
 from .helpers import integration_error_detail, integration_error_title, is_auth_failure
+from .repairs_manager import (
+    async_open_repairs,
+    failing_integration_domains,
+    repair_entity_ids,
+    repair_target_domain,
+)
 
 if TYPE_CHECKING:
     from .types import (
@@ -98,6 +105,8 @@ class _CheckContext:
     excluded: frozenset[str]  # entities muted via the Selora-exclude label
     signals: list[dict[str, Any]]  # active Layer-1 health signals
     cameras: CameraReports  # how Frigate analyses each camera
+    # Open repairs with their rendered row; None when they couldn't be read.
+    repairs: list[tuple[ir.IssueEntry, dict[str, Any]]] | None
 
 
 @dataclass(frozen=True)
@@ -146,6 +155,7 @@ CHECKS: list[Check] = [
         KIND_DETERMINISTIC,
         lambda c: _check_broken_automations(c),
     ),
+    Check("repairs", "Repairs", KIND_DETERMINISTIC, lambda c: _check_repairs(c)),
     Check(
         "camera_analysis",
         "Camera analysis",
@@ -208,8 +218,23 @@ async def async_run_checks(
     store = get_health_store(hass)
     signals = await store.get_active_signals() if store is not None else []
 
+    # Read here because the checks are synchronous and the text needs the
+    # integrations' translation catalogs.
+    repairs: list[tuple[ir.IssueEntry, dict[str, Any]]] | None
+    try:
+        repairs = await async_open_repairs(hass)
+    except Exception:  # noqa: BLE001 — the repairs check reports it as errored
+        _LOGGER.debug("Could not read repairs for checks", exc_info=True)
+        repairs = None
+
     ctx = _CheckContext(
-        hass, automations, id_to_entity, excluded, signals, cameras or CameraReports(None)
+        hass,
+        automations,
+        id_to_entity,
+        excluded,
+        signals,
+        cameras or CameraReports(None),
+        repairs,
     )
 
     results: list[CheckResult] = []
@@ -963,23 +988,44 @@ def _check_integration_errors(ctx: _CheckContext) -> list[Finding]:
         # Lead with the concrete failure HA recorded (connection error, repair
         # issue text) so the card — and the exported insight — say WHAT went
         # wrong. Shared with the primary insight renderer so both surfaces agree.
-        findings.append(
-            {
-                "check_id": "integration_errors",
-                "severity": sig.get("severity", "critical"),
-                "category": "issue",
-                "title": integration_error_title(domain, evidence),
-                "detail": integration_error_detail(domain, evidence, [g["name"] for g in groups]),
-                "entities": [
-                    eid for g in groups for eid in _primary_entities(ctx.hass, g["entities"])
-                ][:_MAX_LISTED],
-                "action": "Sign in again in Settings → Devices & Services"
-                if is_auth_failure(evidence)
-                else "Open Settings → Devices & Services",
-                "link": f"/config/integrations/integration/{domain}",
-                "link_label": "Open in Settings",
-            }
-        )
+        detail = integration_error_detail(domain, evidence, [g["name"] for g in groups])
+        repairs = [
+            (issue, row)
+            for issue, row in ctx.repairs or []
+            if repair_target_domain(issue) == domain
+        ]
+        # The repair the monitor read the failure from is already the lead;
+        # the others are named so the Repairs page and this card agree.
+        others = [
+            row["title"]
+            for issue, row in repairs
+            if not (
+                evidence.get("source") == "repair_issue"
+                and evidence.get("issue_id") == issue.issue_id
+            )
+        ]
+        if others:
+            detail += f" Home Assistant also lists it under Repairs: {_join(others)}."
+        finding: Finding = {
+            "check_id": "integration_errors",
+            "severity": sig.get("severity", "critical"),
+            "category": "issue",
+            "title": integration_error_title(domain, evidence),
+            "detail": detail,
+            "entities": [eid for g in groups for eid in _primary_entities(ctx.hass, g["entities"])][
+                :_MAX_LISTED
+            ],
+            "action": "Sign in again in Settings → Devices & Services"
+            if is_auth_failure(evidence)
+            else "Open Settings → Devices & Services",
+            "link": f"/config/integrations/integration/{domain}",
+            "link_label": "Open in Settings",
+        }
+        if repairs:
+            finding["repairs"] = [
+                {"domain": issue.domain, "issue_id": issue.issue_id} for issue, _row in repairs
+            ]
+        findings.append(finding)
     return findings
 
 
@@ -1181,6 +1227,53 @@ def _check_updates_available(ctx: _CheckContext) -> list[Finding]:
         if features & UpdateEntityFeature.INSTALL:
             finding["update_entity"] = st.entity_id
         findings.append(finding)
+    return findings
+
+
+# HA repair severity -> finding severity. A repair is HA asking the owner to
+# act, but most are about data or configuration, not something broken now.
+_REPAIR_SEVERITY = {"critical": "critical", "error": "warning", "warning": "info"}
+
+
+class _RepairsUnreadable(Exception):
+    """The issue registry or its texts could not be read this run."""
+
+
+def _check_repairs(ctx: _CheckContext) -> list[Finding]:
+    """Open Home Assistant repairs (Settings → Repairs), one finding each.
+
+    Every severity, so a ``warning`` repair (a sensor's unit changed under its
+    statistics, a deprecation) shows up too. A repair about an integration
+    that is failing belongs to that integration's card, as its devices do:
+    the owner sees the problem once and the score counts it once.
+    Ignored repairs are not open; Ignore on the card ignores it in HA too.
+    """
+    if ctx.repairs is None:
+        raise _RepairsUnreadable
+    failing = failing_integration_domains(ctx.signals)
+    findings: list[Finding] = []
+    for issue, row in ctx.repairs:
+        if repair_target_domain(issue) in failing:
+            continue
+        entities = repair_entity_ids(ctx.hass, issue)
+        if entities and all(e in ctx.excluded for e in entities):
+            continue
+        findings.append(
+            {
+                "check_id": "repairs",
+                "severity": _REPAIR_SEVERITY.get(row["severity"] or "", "info"),
+                "category": "fix",
+                "title": row["title"],
+                "detail": row.get("description", ""),
+                "entities": entities[:_MAX_LISTED],
+                "action": "Fix it in Settings → Repairs"
+                if row["fixable"]
+                else "Review it in Settings → Repairs",
+                "link": "/config/repairs",
+                "link_label": "Open Repairs",
+                "repair": {"domain": issue.domain, "issue_id": issue.issue_id},
+            }
+        )
     return findings
 
 

@@ -149,6 +149,27 @@ async function _applyExclude(host, { device_id, entity_ids }) {
   );
 }
 
+// A repair card's Ignore is HA's own: excluding the sensor it names would
+// hide that sensor from Selora everywhere, and HA's Repairs page would still
+// list the repair. Undone from the Repairs page's "show ignored".
+async function _ignoreRepair(host, { domain, issue_id }) {
+  await host.hass.callWS({
+    type: "repairs/ignore_issue",
+    domain,
+    issue_id,
+    ignore: true,
+  });
+  await host.hass.callWS({ type: "selora_ai/insights/rescan" });
+  await Promise.all([host._loadInsights(), host._loadAudit()]);
+  host._showToast(
+    host._t(
+      "insights_repair_ignored",
+      "Ignored — show it again from Settings → Repairs",
+    ),
+    "success",
+  );
+}
+
 // UpdateEntityFeature.BACKUP: the entity can back up before installing.
 const _UPDATE_BACKUP = 8;
 
@@ -195,6 +216,10 @@ export async function _installUpdate(fix) {
 
 export async function _ignoreFix(fix) {
   try {
+    if (fix.repair) {
+      await _ignoreRepair(this, fix.repair);
+      return;
+    }
     await _applyExclude(this, {
       device_id: fix.device_id,
       entity_ids: fix.entities || [],

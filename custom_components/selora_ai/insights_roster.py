@@ -46,6 +46,7 @@ from .const import (
 )
 from .helpers import device_config_entry_ids, device_entries, device_primary_config_entry
 from .matter_node import entry_matter_client
+from .repairs_manager import repair_entity_ids, repair_target_domain
 from .system_log_export import redact
 
 if TYPE_CHECKING:
@@ -57,6 +58,7 @@ if TYPE_CHECKING:
         RosterEntity,
         RosterIntegration,
         RosterMatterIds,
+        RosterRepair,
         RosterScene,
         RosterScript,
     )
@@ -233,6 +235,28 @@ def _device_matter_ids(
     return None
 
 
+def _roster_repair(
+    hass: HomeAssistant, issue: ir.IssueEntry, row: dict[str, Any], failing_domains: set[str]
+) -> RosterRepair:
+    # The text is filled from outside data (a host, a device name), so it is
+    # redacted like an entry's failure reason.
+    target = repair_target_domain(issue)
+    return {
+        "domain": issue.domain,
+        "issue_domain": target,
+        "integration_failing": target in failing_domains,
+        "issue_id": issue.issue_id,
+        "severity": row["severity"] or "",
+        "title": redact(row["title"]),
+        "description": redact(row.get("description", "")),
+        "fixable": row["fixable"],
+        "learn_more_url": _strip_url_credentials(row.get("learn_more_url", "")),
+        "breaks_in_ha_version": issue.breaks_in_ha_version or "",
+        "created": _iso_or_none(issue.created),
+        "entities": repair_entity_ids(hass, issue),
+    }
+
+
 def build_home_roster(
     hass: HomeAssistant,
     custom_domains: set[str] | None = None,
@@ -241,8 +265,18 @@ def build_home_roster(
     integration_versions: dict[str, str] | None = None,
     apps: list[dict[str, Any]] | None = None,
     app_repositories: dict[str, dict[str, Any]] | None = None,
+    repairs: list[tuple[ir.IssueEntry, dict[str, Any]]] | None = None,
+    failing_domains: set[str] | None = None,
 ) -> HomeRoster:
     """Build the full home roster. Must run on the event loop (registry reads).
+
+    ``repairs`` is ``repairs_manager.async_open_repairs`` read in English by the
+    async caller, since rendering a repair's text needs translation catalogs.
+    Absent → no ``repairs`` key (an empty list would read as "none open");
+    ``has_issue`` still reads the registry.
+    ``failing_domains`` are the integrations with an integration error signal;
+    a repair about one is marked ``integration_failing``, because the health
+    check tells it on that integration's card and not as a repair of its own.
 
     ``custom_domains`` (set of custom-component domains), ``integration_names``
     (domain -> manifest name), ``integration_urls`` (domain -> manifest
@@ -530,7 +564,7 @@ def build_home_roster(
             }
         )
 
-    return {
+    roster: HomeRoster = {
         "integrations": integrations,
         "apps": roster_apps,
         "devices": devices,
@@ -542,3 +576,8 @@ def build_home_roster(
         "unavailable_total": unavailable_total,
         "disabled_total": disabled_total,
     }
+    if repairs is not None:
+        roster["repairs"] = [
+            _roster_repair(hass, issue, row, failing_domains or set()) for issue, row in repairs
+        ]
+    return roster

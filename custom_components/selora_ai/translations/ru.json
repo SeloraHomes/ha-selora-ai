@@ -1277,6 +1277,7 @@
     "insights_ignore_failed": "Не удалось игнорировать",
     "insights_ignore_short": "Игнорировать",
     "insights_ignored": "Игнорируется — отменить можно в Настройки → Список игнорирования",
+    "insights_repair_ignored": "Игнорируется — снова показать можно в Настройки → Исправления",
     "insights_issue_many": "проблем",
     "insights_issue_one": "проблема",
     "insights_just_now": "только что",

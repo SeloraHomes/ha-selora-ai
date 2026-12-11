@@ -356,6 +356,29 @@
             }
           }
         },
+        "repairs": {
+          "type": "array",
+          "description": "Open Home Assistant repairs (Settings → Repairs), every severity, ignored ones left out, most severe first. Text rendered in English and redacted. Optional (additive to v2); absent on older producers, treat as [].",
+          "items": {
+            "type": "object",
+            "required": ["domain", "issue_domain", "integration_failing", "issue_id", "severity", "title", "fixable"],
+            "additionalProperties": true,
+            "properties": {
+              "domain": { "type": "string", "description": "Integration that raised the repair." },
+              "issue_domain": { "type": "string", "description": "Integration the repair is about; equals domain unless raised on its behalf." },
+              "integration_failing": { "type": "boolean", "description": "issue_domain has an integration_error signal. Health tells the repair on that integration's integration_errors finding and gives it no repairs finding (and no score points) of its own: show it under that integration, never as a separate problem." },
+              "issue_id": { "type": "string" },
+              "severity": { "type": "string", "description": "critical | error | warning" },
+              "title": { "type": "string" },
+              "description": { "type": "string", "description": "Empty string when the repair has none." },
+              "fixable": { "type": "boolean", "description": "Home Assistant offers a fix flow for it." },
+              "learn_more_url": { "type": "string", "description": "Credential-stripped; empty string when none." },
+              "breaks_in_ha_version": { "type": "string", "description": "Empty string when none." },
+              "created": { "type": ["string", "null"], "format": "date-time" },
+              "entities": { "type": "array", "items": { "type": "string" }, "description": "Existing entity_ids the repair's text names (e.g. the sensor whose unit changed)." }
+            }
+          }
+        },
         "apps": {
           "type": "array",
           "description": "Installed Supervisor apps (formerly 'add-ons'). Present only on supervised installs; empty array on Core/Container installs. Optional (additive to v2); absent on older producers, treat as [].",

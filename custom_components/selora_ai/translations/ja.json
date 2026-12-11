@@ -1277,6 +1277,7 @@
     "insights_ignore_failed": "無視できませんでした",
     "insights_ignore_short": "無視",
     "insights_ignored": "無視しました — 設定 → 無視リストで元に戻せます",
+    "insights_repair_ignored": "無視しました — 設定 → 修復 から再表示できます",
     "insights_issue_many": "件の問題",
     "insights_issue_one": "件の問題",
     "insights_just_now": "たった今",

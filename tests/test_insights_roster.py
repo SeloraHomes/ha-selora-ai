@@ -883,3 +883,75 @@ async def test_roster_exports_redacted_reason_of_failed_entry(hass: HomeAssistan
     assert reason.startswith("Connect call failed")
     assert "192.168" not in reason and "hunter2" not in reason
     assert by_domain["hue"]["reason"] == ""
+
+
+@pytest.mark.asyncio
+async def test_roster_lists_open_repairs(hass: HomeAssistant) -> None:
+    """Every open repair is exported, whatever its severity and whether or not
+    an integration row exists for its domain; ignored ones are left out."""
+    from unittest.mock import patch
+
+    from homeassistant.helpers import issue_registry as ir
+
+    from custom_components.selora_ai.repairs_manager import async_open_repairs
+
+    hass.states.async_set("sensor.solar_today", "12.3")
+    ir.async_create_issue(
+        hass,
+        "sensor",
+        "units_changed_sensor.solar_today",
+        is_fixable=True,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="units_changed",
+        translation_placeholders={"statistic_id": "sensor.solar_today", "state_unit": "kWh"},
+    )
+    ir.async_create_issue(
+        hass,
+        "hue",
+        "hue_bad",
+        is_fixable=False,
+        severity=ir.IssueSeverity.ERROR,
+        translation_key="hue_bad",
+    )
+    ir.async_ignore_issue(hass, "hue", "hue_bad", True)
+    ir.async_create_issue(
+        hass,
+        "watchman",
+        "hue_down",
+        issue_domain="hue",
+        is_fixable=False,
+        severity=ir.IssueSeverity.CRITICAL,
+        translation_key="hue_down",
+        learn_more_url="https://admin:secret@example.com/docs",
+    )
+    texts = {"component.sensor.issues.units_changed.title": "The unit has changed"}
+    with patch(
+        "custom_components.selora_ai.repairs_manager.async_get_translations",
+        return_value=texts,
+    ) as get_translations:
+        repairs = await async_open_repairs(hass, language="en")
+    assert get_translations.call_args.args[1] == "en"
+
+    rows = build_home_roster(hass, repairs=repairs, failing_domains={"hue"})["repairs"]
+    assert [r["issue_id"] for r in rows] == ["hue_down", "units_changed_sensor.solar_today"]
+    down, units = rows
+    assert (down["domain"], down["issue_domain"], down["severity"]) == (
+        "watchman",
+        "hue",
+        "critical",
+    )
+    # Hue is failing: its repair belongs to the Hue card, not a card of its own.
+    assert down["integration_failing"] is True
+    assert units["integration_failing"] is False
+    assert down["learn_more_url"] == "https://example.com/docs"
+    assert units["title"] == "The unit has changed"
+    assert units["fixable"] is True
+    assert units["entities"] == ["sensor.solar_today"]
+    assert units["created"] is not None
+    json.dumps(rows)  # the export serializes it as-is
+
+
+@pytest.mark.asyncio
+async def test_roster_omits_repairs_it_was_not_given(hass: HomeAssistant) -> None:
+    assert "repairs" not in build_home_roster(hass)
+    assert build_home_roster(hass, repairs=[])["repairs"] == []

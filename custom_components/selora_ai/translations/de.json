@@ -1277,6 +1277,7 @@
     "insights_ignore_failed": "Konnte das nicht ignorieren",
     "insights_ignore_short": "Ignorieren",
     "insights_ignored": "Ignoriert – rückgängig in Einstellungen → Ignorierliste",
+    "insights_repair_ignored": "Ignoriert – wieder anzeigen unter Einstellungen → Reparaturen",
     "insights_issue_many": "Probleme",
     "insights_issue_one": "Problem",
     "insights_just_now": "gerade eben",

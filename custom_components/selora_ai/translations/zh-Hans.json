@@ -1277,6 +1277,7 @@
     "insights_ignore_failed": "无法忽略",
     "insights_ignore_short": "忽略",
     "insights_ignored": "已忽略，可在“设置 → 忽略列表”中撤销",
+    "insights_repair_ignored": "已忽略，可在“设置 → 修复”中重新显示",
     "insights_issue_many": "个问题",
     "insights_issue_one": "个问题",
     "insights_just_now": "刚刚",
