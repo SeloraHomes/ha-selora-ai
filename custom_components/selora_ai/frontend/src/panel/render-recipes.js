@@ -5785,6 +5785,15 @@ function _renderStep2Settings(host) {
   // ``derive_items`` payload on the backend.
   const inputs = (manifest.inputs || []).filter((i) => !i.resolver);
   const required = inputs.some((i) => i.required !== false);
+  const canContinue = host._canAdvanceFromStep(2) && !host._recipesBusy;
+  // Enter (or Cmd/Ctrl+Enter) in a field presses Continue, as in a form.
+  // A <select> keeps Enter for its own list; IME composition keeps it too.
+  const onFieldKeydown = (e) => {
+    if (e.key !== "Enter" || e.isComposing) return;
+    if (e.target.tagName === "SELECT" && !(e.metaKey || e.ctrlKey)) return;
+    e.preventDefault();
+    if (canContinue) host._advanceRecipeStep();
+  };
   return html`
     <div class="step-pane">
       ${_renderStepHeading(
@@ -5807,7 +5816,7 @@ function _renderStep2Settings(host) {
           ? ""
           : html`
               <section class="overview-card">
-                <div class="panel-fields">
+                <div class="panel-fields" @keydown=${onFieldKeydown}>
                   ${inputs.map((input) => _renderInputField(host, input))}
                 </div>
               </section>
@@ -5819,7 +5828,7 @@ function _renderStep2Settings(host) {
           icon: "mdi:arrow-right",
           onClick: () => host._advanceRecipeStep(),
         },
-        primaryDisabled: !host._canAdvanceFromStep(2) || host._recipesBusy,
+        primaryDisabled: !canContinue,
         hint: "",
       })}
     </div>
