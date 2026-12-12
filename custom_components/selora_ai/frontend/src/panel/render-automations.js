@@ -1026,26 +1026,20 @@ export function renderProposalActions(host, msg, msgIndex) {
     }
 
     return html`
-      <div class="automation-card-actions">
-        <button
-          class="btn btn-success"
-          ?disabled=${toggling}
-          @click=${() =>
-            host._enableSavedAutomation(created.entity_id, savedAutomationId)}
-        >
-          <ha-icon
-            icon=${toggling ? "mdi:loading" : "mdi:toggle-switch-outline"}
-            style="--mdc-icon-size:14px;"
-          ></ha-icon>
-          ${
-            toggling
-              ? host._t("automations_action_enabling", "Enabling…")
-              : host._t(
-                  "automations_action_enable_automation",
-                  "Enable automation",
-                )
-          }
-        </button>
+      <div class="qa-group automation-card-actions">
+        ${renderActionButton({
+          label: toggling
+            ? host._t("automations_action_enabling", "Enabling…")
+            : host._t(
+                "automations_action_enable_automation",
+                "Enable automation",
+              ),
+          mark: "mdi:toggle-switch-outline",
+          tone: "primary",
+          disabled: !!toggling,
+          onClick: () =>
+            host._enableSavedAutomation(created.entity_id, savedAutomationId),
+        })}
       </div>
       ${
         elevated
@@ -1072,19 +1066,18 @@ export function renderProposalActions(host, msg, msgIndex) {
   // built in renderProposalCard so an edited YAML round-trip lines up.
   const yamlKey = `proposal_${msgIndex}`;
   return html`<div
-    class="automation-card-actions ${
+    class="qa-group automation-card-actions ${
       (host._acceptAnimating || {})[msgIndex] ? "exiting" : ""
     }"
   >
-    <button
-      class="btn btn-success"
-      ?disabled=${(host._acceptAnimating || {})[msgIndex]}
-      @click=${() =>
-        host._acceptAutomationWithEdits(msgIndex, automation, yamlKey)}
-    >
-      <ha-icon icon="mdi:check" style="--mdc-icon-size:14px;"></ha-icon>
-      ${host._t("automations_action_accept_and_save", "Accept & Save")}
-    </button>
+    ${renderActionButton({
+      label: host._t("automations_action_accept_and_save", "Accept & Save"),
+      mark: "mdi:check",
+      tone: "primary",
+      disabled: !!(host._acceptAnimating || {})[msgIndex],
+      onClick: () =>
+        host._acceptAutomationWithEdits(msgIndex, automation, yamlKey),
+    })}
   </div>`;
 }
 
@@ -1585,7 +1578,7 @@ export function renderAutomations(host) {
                           host._highlightedAutomation === a.entity_id
                             ? " highlighted"
                             : ""
-                        }"
+                        }${burgerOpen ? " menu-open" : ""}"
                         data-entity-id="${a.entity_id}"
                       >
                         <div

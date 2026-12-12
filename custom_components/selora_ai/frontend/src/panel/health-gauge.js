@@ -21,7 +21,7 @@ const _BAND_COLOR = {
   F: "#ef4444",
 };
 
-function _bandColor(band) {
+export function bandColor(band) {
   return _BAND_COLOR[band] || _BAND_COLOR.A;
 }
 
@@ -29,7 +29,7 @@ export function renderHealthGauge(host) {
   const score = host._auditScore;
   if (typeof score !== "number") return "";
   const band = host._auditBand || "A";
-  const color = _bandColor(band);
+  const color = bandColor(band);
   const pct = Math.max(0, Math.min(100, score)) / 100;
   const valueLen = TRACK_LEN * pct;
   // Re-key the SVG on the score so a new audit rebuilds the node and the

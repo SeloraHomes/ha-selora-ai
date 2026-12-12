@@ -474,7 +474,6 @@
     "scenes_view_yaml": "Ver YAML",
     "scenes_card_proposal_badge": "Propuesta",
     "scenes_card_accept_save_button": "Aceptar y guardar",
-    "scenes_section_title": "Sus escenas",
     "scenes_filter_placeholder": "Buscar escenas, dispositivos, áreas…",
     "scenes_search_no_match": "Ninguna escena coincide con «{query}»",
     "search_match_reason": "coincide con {targets}",

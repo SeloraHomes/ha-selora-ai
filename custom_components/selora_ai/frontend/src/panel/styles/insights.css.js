@@ -683,6 +683,130 @@ export const insightsStyles = css`
     /* Fade the whole card up as it enters, echoing the gauge pop above it. */
     animation: sb-card-in 0.45s ease-out both;
   }
+  /* With the gauge inside: the score on the left, the rows beside it,
+     stacked again on a narrow screen. */
+  .score-breakdown.has-gauge {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    padding: 16px 20px 16px 16px;
+  }
+  .score-breakdown.has-gauge .health-gauge {
+    flex: 0 0 auto;
+    width: 120px;
+    height: 120px;
+    margin: 0;
+  }
+  .score-breakdown.has-gauge .health-gauge-score {
+    font-size: 34px;
+  }
+  .sb-main {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  @media (max-width: 600px) {
+    .score-breakdown.has-gauge {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 12px;
+    }
+    .score-breakdown.has-gauge .health-gauge {
+      align-self: center;
+    }
+  }
+  /* The bar pinned at the top once the score card has scrolled away. */
+  .score-bar-anchor {
+    position: sticky;
+    top: 0;
+    height: 0;
+    z-index: 5;
+  }
+  .score-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 7px 10px 7px 16px;
+    border: 1px solid var(--divider-color);
+    border-radius: 14px;
+    background: var(--card-background-color);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-8px);
+    pointer-events: none;
+    transition:
+      opacity 0.2s ease,
+      transform 0.2s ease,
+      visibility 0.2s;
+  }
+  .score-bar.is-shown {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    pointer-events: auto;
+  }
+  .score-bar-score {
+    flex: 0 0 auto;
+    font-size: 20px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+  }
+  .score-bar-max {
+    margin-left: 1px;
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0.5;
+  }
+  .score-bar-chips {
+    display: flex;
+    gap: 6px;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .score-bar-chips::-webkit-scrollbar {
+    display: none;
+  }
+  .score-bar-chip {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border: 1px solid var(--divider-color);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--primary-text-color);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      border-color 0.15s ease,
+      background 0.15s ease;
+  }
+  .score-bar-chip:hover {
+    border-color: color-mix(in srgb, var(--selora-accent) 50%, transparent);
+    background: color-mix(in srgb, var(--selora-accent) 8%, transparent);
+  }
+  .score-bar-pts {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  /* A check jumped to from the bar lands below it, not under it. */
+  .check-item {
+    scroll-margin-top: 64px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .score-bar {
+      transition: none;
+    }
+  }
   @keyframes sb-card-in {
     from {
       opacity: 0;

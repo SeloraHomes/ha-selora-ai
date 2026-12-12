@@ -474,7 +474,6 @@
     "scenes_view_yaml": "查看 YAML",
     "scenes_card_proposal_badge": "提议",
     "scenes_card_accept_save_button": "接受并保存",
-    "scenes_section_title": "您的场景",
     "scenes_filter_placeholder": "搜索场景、设备、区域…",
     "scenes_search_no_match": "没有与“{query}”匹配的场景",
     "search_match_reason": "匹配 {targets}",

@@ -115,6 +115,44 @@ export const sharedButtons = css`
     background: var(--selora-accent-light);
     border-color: var(--selora-accent-light);
   }
+  /* The gold pill at toolbar size (a page's "New …", "Add from URL or
+     file", "Check for updates"): .btn-accent's look, fixed to the 36px
+     height of the filter row it sits in. */
+  .filter-row-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 16px;
+    border-radius: 999px;
+    border: 1px solid rgba(251, 191, 36, 0.35);
+    background: rgba(251, 191, 36, 0.08);
+    color: var(--selora-accent-text);
+    font-size: 13px;
+    font-weight: 500;
+    font-family: inherit;
+    line-height: 1;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .filter-row-action:hover:not(:disabled) {
+    background: rgba(251, 191, 36, 0.14);
+    border-color: var(--selora-accent);
+  }
+  .filter-row-action:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  :host(:not([dark])) .filter-row-action {
+    background: var(--selora-accent);
+    border-color: var(--selora-accent);
+    color: #000;
+  }
+  :host(:not([dark])) .filter-row-action:hover:not(:disabled) {
+    background: var(--selora-accent-light);
+    border-color: var(--selora-accent-light);
+  }
   .btn-ghost {
     border-color: transparent;
     color: var(--secondary-text-color);
@@ -132,6 +170,9 @@ export const sharedButtons = css`
     border-color: rgba(251, 191, 36, 0.35);
     background: rgba(251, 191, 36, 0.05);
   }
+
+  /* In dark mode every button but the solid gold one is a pane of glass:
+     shared/styles/glass.css.js, with the panel's other surfaces. */
 
   /* ── Every button moves the same way: it lifts under the pointer, gives
      under the press, and one ring ripples out of a click (press-ripple.js

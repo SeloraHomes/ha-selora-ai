@@ -2,6 +2,7 @@ import { LitElement, html } from "lit";
 import { seloraTokens } from "./shared/design-tokens.css.js";
 import { sharedAnimations } from "./shared/styles/animations.css.js";
 import { sharedButtons } from "./shared/styles/buttons.css.js";
+import { sharedGlass } from "./shared/styles/glass.css.js";
 import { armPressRipple } from "./shared/press-ripple.js";
 import { planTiles } from "./panel/tile-plan.js";
 
@@ -400,6 +401,8 @@ class SeloraAIPanel extends LitElement {
       _auditScore: { type: Number },
       _auditBand: { type: String },
       _auditBreakdown: { type: Object },
+      // The Health score card is scrolled out of view: its sticky bar shows.
+      _scoreBarShown: { type: Boolean, state: true },
       _auditQuickActions: { type: Array },
       _auditGeneratedAt: { type: String },
       _auditError: { type: String },
@@ -2184,6 +2187,13 @@ class SeloraAIPanel extends LitElement {
     return super.shouldUpdate(changedProps);
   }
 
+  willUpdate(changedProps) {
+    super.willUpdate?.(changedProps);
+    // A tab switch rebuilds the Health page scrolled to the top, with its
+    // score card in view: the sticky score bar starts hidden again.
+    if (changedProps.has("_activeTab")) this._scoreBarShown = false;
+  }
+
   updated(changedProps) {
     // Reflect "no LLM configured" as a host attribute so CSS can suppress
     // decorative effects (header glow, particles) until the user finishes
@@ -3114,6 +3124,8 @@ class SeloraAIPanel extends LitElement {
       sharedLoaders,
       sharedScrollbar,
       ...allPanelStyles,
+      // Last: the dark-mode glass is painted over the surfaces above.
+      sharedGlass,
     ];
   }
 

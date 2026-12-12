@@ -494,7 +494,6 @@
     "scenes_view_yaml": "YAML megtekintése",
     "scenes_card_proposal_badge": "Javaslat",
     "scenes_card_accept_save_button": "Elfogadás és mentés",
-    "scenes_section_title": "Az Ön jelenetei",
     "scenes_filter_placeholder": "Jelenetek, eszközök, területek keresése…",
     "scenes_search_no_match": "Egyetlen jelenet sem felel meg ennek: „{query}”",
     "search_match_reason": "egyezik: {targets}",

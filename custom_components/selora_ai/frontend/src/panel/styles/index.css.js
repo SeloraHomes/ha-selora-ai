@@ -12,6 +12,7 @@ import { quickActionStyles } from "./quick-actions.css.js";
 import { fileAccessStyles } from "./file-access.css.js";
 import { recipeGridStyles } from "./recipes.css.js";
 import { dashboardsStyles } from "./dashboards.css.js";
+import { glassLayoutStyles } from "./glass-layout.css.js";
 
 export {
   layoutStyles,
@@ -28,6 +29,7 @@ export {
   fileAccessStyles,
   recipeGridStyles,
   dashboardsStyles,
+  glassLayoutStyles,
 };
 
 export const allPanelStyles = [
@@ -45,4 +47,5 @@ export const allPanelStyles = [
   fileAccessStyles,
   recipeGridStyles,
   dashboardsStyles,
+  glassLayoutStyles,
 ];

@@ -474,7 +474,6 @@
     "scenes_view_yaml": "Показать YAML",
     "scenes_card_proposal_badge": "Предложение",
     "scenes_card_accept_save_button": "Принять и сохранить",
-    "scenes_section_title": "Ваши сцены",
     "scenes_filter_placeholder": "Поиск сцен, устройств, зон…",
     "scenes_search_no_match": "Нет сцен, соответствующих «{query}»",
     "search_match_reason": "совпадает с {targets}",

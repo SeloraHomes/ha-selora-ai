@@ -7,6 +7,7 @@ import {
   paginate,
   recipeFilters,
   recipeItems,
+  renderFilterChips,
   renderRecipeCard,
   sortItems,
 } from "../recipe-grid.js";
@@ -253,5 +254,42 @@ describe("catalogPending", () => {
         _recipesCatalog: { recipes: [LOCK] },
       }),
     ).toBe(false);
+  });
+});
+
+describe("renderFilterChips", () => {
+  // The click handlers in the order the chips are drawn: All, then each
+  // category (no installed or update chips here).
+  function handlers(node, out = []) {
+    if (Array.isArray(node)) node.forEach((n) => handlers(n, out));
+    else if (node && typeof node === "object" && "values" in node)
+      node.values.forEach((v) =>
+        typeof v === "function" ? out.push(v) : handlers(v, out),
+      );
+    return out;
+  }
+  const host = () => ({
+    _t: (_k, fallback) => fallback,
+    _recipesFilter: "all",
+  });
+  const counts = {
+    installed: 0,
+    updates: 0,
+    categories: [{ id: "comfort", title: "Comfort" }],
+  };
+  const press = (h, index) => handlers(renderFilterChips(h, counts))[index]();
+
+  it("selects a category, and a second press goes back to all", () => {
+    const h = host();
+    press(h, 1);
+    expect(h._recipesFilter).toBe("category:comfort");
+    press(h, 1);
+    expect(h._recipesFilter).toBe("all");
+  });
+
+  it("keeps all when all is pressed again", () => {
+    const h = host();
+    press(h, 0);
+    expect(h._recipesFilter).toBe("all");
   });
 });

@@ -474,7 +474,6 @@
     "scenes_view_yaml": "檢視 YAML",
     "scenes_card_proposal_badge": "提案",
     "scenes_card_accept_save_button": "接受並儲存",
-    "scenes_section_title": "您的情境",
     "scenes_filter_placeholder": "搜尋場景、裝置、區域…",
     "scenes_search_no_match": "沒有符合「{query}」的場景",
     "search_match_reason": "符合 {targets}",

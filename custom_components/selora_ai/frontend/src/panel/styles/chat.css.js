@@ -542,9 +542,8 @@ export const chatStyles = css`
   }
   /* "Accepted" / "Enabled" status indicator on the workflow row. NOT
      a button — just a quiet check + label that reads as state, with
-     the live action (Enable automation) staying a standard
-     btn-success so the row matches the rest of the app's
-     button language. */
+     the live action (Enable automation) staying the chat's action
+     button. */
   .automation-workflow-done {
     display: inline-flex;
     align-items: center;
@@ -1533,13 +1532,69 @@ export const chatStyles = css`
   .composer-send:active {
     transform: scale(0.96);
   }
+  /* Hover, when there is something to send: light crosses the orb and the
+     arrow takes off, coming back in from below. The sheen is a band on a
+     layer three times the orb's width, moved across by background-position;
+     the orb clips it (overflow) but not its own glow (box-shadow). */
+  .composer-send {
+    overflow: hidden;
+  }
+  .composer-send::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(
+        105deg,
+        transparent 38%,
+        rgba(255, 255, 255, 0.55) 50%,
+        transparent 62%
+      )
+      100% 0 / 300% 100% no-repeat;
+    pointer-events: none;
+  }
+  .composer-send:hover:not(:disabled)::after {
+    background-position: 0 0;
+    transition: background-position 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .composer-send:hover:not(:disabled) ha-icon[icon="mdi:arrow-up"] {
+    animation: composer-send-launch 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes composer-send-launch {
+    0% {
+      transform: translateY(0);
+      opacity: 1;
+    }
+    40% {
+      transform: translateY(-150%);
+      opacity: 0;
+    }
+    41% {
+      transform: translateY(150%);
+      opacity: 0;
+    }
+    100% {
+      transform: translateY(0);
+      opacity: 1;
+    }
+  }
+  /* Nothing to send: a quiet glass orb, so it reads as resting rather than as
+     a gold button that ignores the pointer. It turns gold once there is
+     something to send. */
   .composer-send:disabled {
     cursor: default;
     transform: none;
-    opacity: 0.7;
+    background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
+    color: var(--secondary-text-color);
+    box-shadow: inset 0 0 0 1px
+      color-mix(in srgb, var(--primary-text-color) 12%, transparent);
+  }
+  :host([dark]) .composer-send:disabled {
+    background: rgba(255, 244, 222, 0.07);
+    color: rgba(255, 244, 222, 0.45);
     box-shadow:
-      0 1px 2px rgba(0, 0, 0, 0.25),
-      inset 0 1px 0 rgba(255, 255, 255, 0.2);
+      inset 0 0 0 1px rgba(255, 236, 200, 0.14),
+      var(--selora-glass-edges, 0 0 #0000);
   }
   .composer-send:disabled:hover {
     transform: none;
@@ -1814,6 +1869,24 @@ export const chatStyles = css`
   .composer-attach:hover:not(:disabled) {
     color: var(--primary-text-color);
     background: rgba(251, 191, 36, 0.12);
+  }
+  .composer-attach ha-icon {
+    transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .composer-attach:hover:not(:disabled) ha-icon {
+    transform: scale(1.1) rotate(-8deg);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .composer-send:hover:not(:disabled)::after,
+    .composer-attach ha-icon {
+      transition: none;
+    }
+    .composer-send:hover:not(:disabled) ha-icon[icon="mdi:arrow-up"] {
+      animation: none;
+    }
+    .composer-attach:hover:not(:disabled) ha-icon {
+      transform: none;
+    }
   }
   .composer-attach:disabled {
     opacity: 0.4;

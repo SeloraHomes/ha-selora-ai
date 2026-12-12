@@ -7,7 +7,11 @@ import {
 } from "./health-agent-buttons.js";
 import { renderQuickActions } from "./quick-actions.js";
 import { renderHealthGauge } from "./health-gauge.js";
-import { renderScoreBreakdown } from "./health-score-breakdown.js";
+import {
+  renderScoreBar,
+  renderScoreBreakdown,
+  syncScoreBar,
+} from "./health-score-breakdown.js";
 import { renderDeleteDeviceModal } from "./render-delete-device-modal.js";
 
 // Health tab.
@@ -409,7 +413,10 @@ export function renderInsights(host) {
   }
 
   return html`
-    <div class="scroll-view">
+    <div
+      class="scroll-view"
+      @scroll=${(e) => syncScoreBar(host, e.currentTarget)}
+    >
       <div class="page-root">
         <div class="page-header">
           <h1 class="page-h1">${host._t("insights_title", "Health")}</h1>
@@ -428,9 +435,9 @@ export function renderInsights(host) {
           ${_relativeTime(host, host._auditGeneratedAt)}
         </div>
 
-        ${renderHealthGauge(host)} ${renderScoreBreakdown(host)}
-        ${_auditBody(host)} ${renderDeleteDeviceModal(host)}
-        ${renderAskAgentModal(host)}
+        ${renderScoreBreakdown(host, renderHealthGauge(host))}
+        ${renderScoreBar(host)} ${_auditBody(host)}
+        ${renderDeleteDeviceModal(host)} ${renderAskAgentModal(host)}
       </div>
     </div>
   `;
