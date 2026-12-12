@@ -246,7 +246,8 @@ export function renderFilterChips(host, counts) {
       class="recipe-chip ${active === id ? "active" : ""}"
       aria-pressed=${active === id}
       @click=${() => {
-        host._recipesFilter = id;
+        // Pressing the active chip again lets go of it: back to all.
+        host._recipesFilter = active === id ? "all" : id;
         host._catalogPage = 1;
       }}
     >

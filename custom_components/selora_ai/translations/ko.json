@@ -474,7 +474,6 @@
     "scenes_view_yaml": "YAML 보기",
     "scenes_card_proposal_badge": "제안",
     "scenes_card_accept_save_button": "수락 및 저장",
-    "scenes_section_title": "내 장면",
     "scenes_filter_placeholder": "씬, 기기, 영역 검색…",
     "scenes_search_no_match": "\"{query}\"과(와) 일치하는 씬이 없습니다",
     "search_match_reason": "일치: {targets}",

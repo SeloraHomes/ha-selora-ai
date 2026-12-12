@@ -4464,6 +4464,17 @@ function _renderRoleSelectionPanel(host, item) {
   const hiddenCount = ordered.length - shown.length;
   const showFilter = candidatesT.length > CHIP_CAP;
 
+  // How to pick follows the role's description in the same paragraph: one
+  // block of prose above the chips instead of two.
+  const pickHint = `${host._t("recipes_role_pick_one_or_more", "Pick one or more")}${filterLabel ? ` ${filterLabel}` : ""}${
+    role.max_count
+      ? ` (${host._t("recipes_role_up_to", "up to")} ${role.max_count})`
+      : ""
+  }. ${host._t(
+    "recipes_role_run_against",
+    "Selora will run the recipe against the ones you tick.",
+  )}`;
+
   // Show pinned chips locked, then candidates as toggles.
   return _panelShell(
     host,
@@ -4471,8 +4482,15 @@ function _renderRoleSelectionPanel(host, item) {
     item.status,
     html`
       ${
-        role.description
-          ? html`<p class="panel-prose">${role.description}</p>`
+        role.description || candidates.length > 0
+          ? html`<p class="panel-prose">
+              ${role.description || ""}
+              ${
+                candidates.length > 0
+                  ? html`<span class="panel-muted">${pickHint}</span>`
+                  : ""
+              }
+            </p>`
           : ""
       }
       ${
@@ -4512,18 +4530,6 @@ function _renderRoleSelectionPanel(host, item) {
       ${
         candidates.length > 0
           ? html`
-              <p class="panel-prose panel-muted">
-                ${host._t("recipes_role_pick_one_or_more", "Pick one or more")}
-                ${filterLabel}${
-                  role.max_count
-                    ? ` (${host._t("recipes_role_up_to", "up to")} ${role.max_count})`
-                    : ""
-                }.
-                ${host._t(
-                  "recipes_role_run_against",
-                  "Selora will run the recipe against the ones you tick.",
-                )}
-              </p>
               ${
                 showFilter
                   ? html`<input

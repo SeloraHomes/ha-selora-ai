@@ -1,4 +1,5 @@
 import { html } from "lit";
+import { bandColor } from "./health-gauge.js";
 
 // "Why this score" — a compact, readable decomposition of the deterministic
 // health score, shown under the gauge. It answers the two questions the bare
@@ -78,16 +79,23 @@ function _sectionRow(host, section, maxPoints, linkable, index) {
     : html`<div class="sb-row" style="animation-delay:${delay};">${body}</div>`;
 }
 
-export function renderScoreBreakdown(host) {
+// The score and what costs it points, in one card: the gauge on the left,
+// the rows on the right. `gauge` is the rendered gauge (health-gauge.js),
+// shown alone when there is nothing to explain.
+// What costs the score points, biggest first; empty without a scored audit.
+function _sections(host) {
   const bd = host._auditBreakdown;
-  const score = host._auditScore;
-  if (!bd || typeof score !== "number") return "";
-  const sections = Array.isArray(bd.sections)
+  if (!bd || typeof host._auditScore !== "number") return [];
+  return Array.isArray(bd.sections)
     ? bd.sections.filter((s) => s && s.points > 0)
     : [];
-  // A clean 100 (nothing flagged) has nothing to explain — skip the card
-  // entirely so a healthy home isn't handed an empty "breakdown".
-  if (!sections.length) return "";
+}
+
+export function renderScoreBreakdown(host, gauge = "") {
+  const sections = _sections(host);
+  // A clean 100 (nothing flagged) has nothing to explain — no card, so a
+  // healthy home isn't handed an empty "breakdown"; just the gauge.
+  if (!sections.length) return gauge;
 
   // Only rows whose check actually renders below get an anchor link.
   const checkIds = new Set(
@@ -96,17 +104,79 @@ export function renderScoreBreakdown(host) {
   const maxPoints = sections[0].points || 1;
 
   return html`
-    <div class="score-breakdown">
-      <div class="sb-head">
-        <span class="sb-title">
-          ${host._t("insights_score_breakdown", "What's affecting your score")}
-        </span>
-      </div>
-      <div class="sb-rows">
-        ${sections.map((s, i) =>
-          _sectionRow(host, s, maxPoints, checkIds.has(s.check_id), i),
-        )}
+    <div class="score-breakdown ${gauge ? "has-gauge" : ""}">
+      ${gauge}
+      <div class="sb-main">
+        <div class="sb-head">
+          <span class="sb-title">
+            ${host._t("insights_score_breakdown", "What's affecting your score")}
+          </span>
+        </div>
+        <div class="sb-rows">
+          ${sections.map((s, i) =>
+            _sectionRow(host, s, maxPoints, checkIds.has(s.check_id), i),
+          )}
+        </div>
       </div>
     </div>
   `;
+}
+
+// Once the score card has scrolled away, a bar pinned to the top of the page
+// keeps the score and a chip per penalty, each jumping to its check like the
+// card's rows. The anchor is sticky with no height, so the bar takes no room
+// where it sits in the page; it is only shown once the card is out of view.
+export function renderScoreBar(host) {
+  const sections = _sections(host);
+  const checkIds = new Set(
+    (host._auditChecks || []).map((c) => c.check_id).filter(Boolean),
+  );
+  const linked = sections.filter((s) => checkIds.has(s.check_id));
+  if (!linked.length) return "";
+  const shown = !!host._scoreBarShown;
+  return html`
+    <div class="score-bar-anchor">
+      <nav
+        class="score-bar ${shown ? "is-shown" : ""}"
+        aria-hidden=${shown ? "false" : "true"}
+        aria-label=${host._t("insights_score_breakdown", "What's affecting your score")}
+      >
+        <span
+          class="score-bar-score"
+          style="color:${bandColor(host._auditBand || "A")};"
+          >${Math.round(host._auditScore)}<span class="score-bar-max"
+            >/100</span
+          ></span
+        >
+        <div class="score-bar-chips">
+          ${linked.map(
+            (s) =>
+              html`<button
+                class="score-bar-chip"
+                tabindex=${shown ? "0" : "-1"}
+                @click=${() => _jumpToCheck(host, s.check_id)}
+              >
+                ${s.title}
+                <span
+                  class="score-bar-pts"
+                  style="color:${_barColor(s.points)};"
+                  >−${_round(s.points)}</span
+                >
+              </button>`,
+          )}
+        </div>
+      </nav>
+    </div>
+  `;
+}
+
+// Called on the Health page's scroll: show the bar once the score card's
+// bottom has passed the top of the scroller. Only a change re-renders.
+export function syncScoreBar(host, scroller) {
+  const card = scroller.querySelector(".score-breakdown");
+  const shown =
+    !!card &&
+    card.getBoundingClientRect().bottom <
+      scroller.getBoundingClientRect().top + 8;
+  if (shown !== !!host._scoreBarShown) host._scoreBarShown = shown;
 }

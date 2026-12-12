@@ -144,7 +144,8 @@ export const dashboardsStyles = css`
       border-color 0.15s ease,
       box-shadow 0.15s ease;
   }
-  .dash-card:hover {
+  .dash-card:hover,
+  .dash-card:focus-visible {
     transform: translateY(-2px);
     border-color: color-mix(in srgb, var(--selora-accent) 45%, transparent);
     box-shadow: 0 10px 28px rgb(0 0 0 / 28%);
@@ -166,7 +167,8 @@ export const dashboardsStyles = css`
   .dash-card-media .dash-card-img {
     transition: transform 0.4s ease;
   }
-  .dash-card:hover .dash-card-media .dash-card-img {
+  .dash-card:hover .dash-card-media .dash-card-img,
+  .dash-card:focus-visible .dash-card-media .dash-card-img {
     transform: scale(1.03);
   }
   .dash-card-spinner {

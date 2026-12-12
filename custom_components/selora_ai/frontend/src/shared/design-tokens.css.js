@@ -34,6 +34,72 @@ export const seloraTokens = css`
       Roboto,
       sans-serif;
   }
+  /* Frosted glass (dark mode): a translucent fill, a backdrop blur, and
+     light caught on the edges — two thin inset highlights on opposite
+     corners and a faint inner glow — over a soft depth shadow. */
+  :host([dark]) {
+    --selora-glass-fill: linear-gradient(
+      180deg,
+      rgba(255, 244, 222, 0.07) 0%,
+      rgba(255, 244, 222, 0.025) 100%
+    );
+    --selora-glass-border: rgba(255, 236, 200, 0.14);
+    --selora-glass-blur: blur(14px) saturate(1.3);
+    --selora-glass-depth:
+      0 14px 38px rgba(0, 0, 0, 0.34), 0 2px 10px rgba(0, 0, 0, 0.24);
+    /* For surfaces that stack (list rows, grids): the full depth would
+       pool into a dark band between neighbours. */
+    --selora-glass-depth-sm:
+      0 6px 18px rgba(0, 0, 0, 0.26), 0 1px 4px rgba(0, 0, 0, 0.2);
+    --selora-glass-edges:
+      3px 3px 0.5px -3.5px rgba(255, 255, 255, 0.3) inset,
+      -2px -2px 0.5px -2px rgba(255, 255, 255, 0.2) inset,
+      0 0 8px 1px rgba(255, 255, 255, 0.05) inset;
+    --selora-glass-edges-gold:
+      3px 3px 0.5px -3.5px rgba(253, 230, 138, 0.55) inset,
+      -2px -2px 0.5px -2px rgba(253, 230, 138, 0.3) inset,
+      0 0 12px 1px rgba(251, 191, 36, 0.1) inset;
+
+    /* Hover: light passes over the glass. The sheen is a band on a layer
+       2.5× the surface's width, parked off its left edge; hovering moves the
+       layer (background-position: 0 0) so the band sweeps across and off the
+       right edge, while the edges catch more light. The sweep is on the hover
+       rule only, so leaving snaps it back unseen instead of sweeping in
+       reverse. Use as: background: var(--selora-glass-sheen-layer), <fill>. */
+    --selora-glass-sheen: linear-gradient(
+      105deg,
+      transparent 35%,
+      rgba(255, 248, 230, 0.14) 47%,
+      rgba(255, 248, 230, 0.05) 53%,
+      transparent 65%
+    );
+    --selora-glass-sheen-gold: linear-gradient(
+      105deg,
+      transparent 35%,
+      rgba(253, 230, 138, 0.3) 47%,
+      rgba(253, 230, 138, 0.1) 53%,
+      transparent 65%
+    );
+    --selora-glass-sheen-layer: var(--selora-glass-sheen) 100% 0 / 250% 100%
+      no-repeat;
+    --selora-glass-sheen-gold-layer: var(--selora-glass-sheen-gold) 100% 0 /
+      250% 100% no-repeat;
+    --selora-glass-sweep: background-position 0.9s
+      cubic-bezier(0.22, 1, 0.36, 1);
+    --selora-glass-edges-lit:
+      3px 3px 0.5px -3.5px rgba(255, 255, 255, 0.55) inset,
+      -2px -2px 0.5px -2px rgba(255, 255, 255, 0.34) inset,
+      0 0 14px 1px rgba(255, 255, 255, 0.08) inset;
+    --selora-glass-edges-gold-lit:
+      3px 3px 0.5px -3.5px rgba(253, 230, 138, 0.8) inset,
+      -2px -2px 0.5px -2px rgba(253, 230, 138, 0.5) inset,
+      0 0 16px 1px rgba(251, 191, 36, 0.16) inset;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :host([dark]) {
+      --selora-glass-sweep: background-position 0s;
+    }
+  }
   * {
     font-family: inherit;
   }

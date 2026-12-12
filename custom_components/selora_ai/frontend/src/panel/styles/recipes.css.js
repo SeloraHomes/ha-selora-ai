@@ -166,13 +166,15 @@ export const recipeGridStyles = css`
     object-position: top;
     transition: transform 400ms ease;
   }
-  .recipe-tile:hover .recipe-tile-media > img {
+  .recipe-tile:hover .recipe-tile-media > img,
+  .recipe-tile:focus-visible .recipe-tile-media > img {
     transform: scale(1.04);
   }
   .recipe-brand-logo {
     transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
-  .recipe-tile:hover .recipe-tile-logos .recipe-brand-logo {
+  .recipe-tile:hover .recipe-tile-logos .recipe-brand-logo,
+  .recipe-tile:focus-visible .recipe-tile-logos .recipe-brand-logo {
     transform: scale(1.08);
   }
   @media (prefers-reduced-motion: reduce) {

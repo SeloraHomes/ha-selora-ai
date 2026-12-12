@@ -7,6 +7,7 @@ import {
   renderProposalDiffPanel,
 } from "./render-proposal-diff.js";
 import { burgerMenuAnchor } from "./automation-management.js";
+import { renderActionButton } from "../shared/action-button.js";
 import { formatTimeAgo } from "../shared/date-utils.js";
 import { renderCreatedCheck } from "../shared/created-check.js";
 import {
@@ -257,10 +258,11 @@ export function renderSceneCard(host, msg, msgIndex) {
                   }`
               : ""
           }
-          <div class="proposal-actions" style="margin-top:14px;">
-            <button
-              class="btn btn-success"
-              @click=${() => {
+          <div class="qa-group proposal-actions" style="margin-top:14px;">
+            ${renderActionButton({
+              label: host._t("scenes_card_test_button", "Test Scene"),
+              mark: "mdi:play",
+              onClick: () => {
                 // Prefer the resolved entity_id HA assigned at save time —
                 // it can differ from scene.<scene_id> when the alias slug
                 // wins or a collision suffix is applied.
@@ -268,24 +270,16 @@ export function renderSceneCard(host, msg, msgIndex) {
                   ? msg.entity_id.replace(/^scene\./, "")
                   : msg.scene_id;
                 host._activateScene(id, scene.name);
-              }}
-            >
-              <ha-icon icon="mdi:play" style="--mdc-icon-size:14px;"></ha-icon>
-              ${host._t("scenes_card_test_button", "Test Scene")}
-            </button>
-            <button
-              class="btn btn-outline"
-              @click=${() => {
+              },
+            })}
+            ${renderActionButton({
+              label: host._t("scenes_card_view_in_ha_button", "View in HA"),
+              mark: "mdi:open-in-new",
+              onClick: () => {
                 window.history.pushState(null, "", "/config/scene/dashboard");
                 window.dispatchEvent(new Event("location-changed"));
-              }}
-            >
-              <ha-icon
-                icon="mdi:open-in-new"
-                style="--mdc-icon-size:14px;"
-              ></ha-icon>
-              ${host._t("scenes_card_view_in_ha_button", "View in HA")}
-            </button>
+              },
+            })}
           </div>
         </div>
       </div>
@@ -404,14 +398,16 @@ export function renderSceneCard(host, msg, msgIndex) {
               `
             : ""
         }
-        <div style="display:flex;justify-content:flex-end;margin-top:12px;">
-          <button
-            class="btn btn-success"
-            @click=${() => host._acceptScene(msgIndex)}
-          >
-            <ha-icon icon="mdi:check" style="--mdc-icon-size:14px;"></ha-icon>
-            ${host._t("scenes_card_accept_save_button", "Accept & Save")}
-          </button>
+        <div
+          class="qa-group"
+          style="display:flex;justify-content:flex-end;margin-top:12px;"
+        >
+          ${renderActionButton({
+            label: host._t("scenes_card_accept_save_button", "Accept & Save"),
+            mark: "mdi:check",
+            tone: "primary",
+            onClick: () => host._acceptScene(msgIndex),
+          })}
         </div>
       </div>
     </div>
@@ -485,9 +481,7 @@ export function renderScenes(host) {
     <div class="scroll-view">
       <div class="page-root">
         <div class="page-header">
-          <h1 class="page-h1">
-            ${host._t("scenes_section_title", "Your Scenes")}
-          </h1>
+          <h1 class="page-h1">${host._t("nav_scenes", "Scenes")}</h1>
           ${
             (host._scenes || []).length > 0
               ? html`<button
@@ -683,7 +677,7 @@ export function renderScenes(host) {
                           host._highlightedScene === sceneId
                             ? " highlighted"
                             : ""
-                        }"
+                        }${burgerOpen ? " menu-open" : ""}"
                         data-scene-id="${sceneId}"
                       >
                         <div

@@ -494,7 +494,6 @@
     "scenes_view_yaml": "YAML bekijken",
     "scenes_card_proposal_badge": "Voorstel",
     "scenes_card_accept_save_button": "Accepteren & opslaan",
-    "scenes_section_title": "Uw scènes",
     "scenes_filter_placeholder": "Zoek scènes, apparaten, gebieden…",
     "scenes_search_no_match": "Geen scènes komen overeen met \"{query}\"",
     "search_match_reason": "komt overeen met {targets}",

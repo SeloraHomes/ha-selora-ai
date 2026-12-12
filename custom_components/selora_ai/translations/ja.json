@@ -474,7 +474,6 @@
     "scenes_view_yaml": "YAML を表示",
     "scenes_card_proposal_badge": "提案",
     "scenes_card_accept_save_button": "承認して保存",
-    "scenes_section_title": "あなたのシーン",
     "scenes_filter_placeholder": "シーン・デバイス・エリアを検索…",
     "scenes_search_no_match": "「{query}」に一致するシーンはありません",
     "search_match_reason": "一致: {targets}",
