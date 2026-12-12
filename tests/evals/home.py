@@ -21,7 +21,7 @@ from typing import Any
 from unittest.mock import patch
 
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -44,6 +44,8 @@ ENTITIES: tuple[tuple[str, str, str | None, str, dict[str, Any]], ...] = (
     ("camera.e1_zoom", "E1 Zoom", "Kitchen", "recording", {}),
     ("camera.front_door", "Front Door", "Entrance", "recording", {}),
     ("lock.front_door", "Front Door", "Entrance", "locked", {}),
+    # The doorbell's button, named the way Reolink names it.
+    ("binary_sensor.front_door_visitor", "Front Door Visitor", "Entrance", "off", {}),
     ("light.kitchen", "Kitchen", "Kitchen", "off", {}),
     ("light.living_room_lamp", "Living Room Lamp", "Living Room", "on", {}),
     ("person.sam", "Sam", None, "home", {}),
@@ -52,6 +54,9 @@ ENTITIES: tuple[tuple[str, str, str | None, str, dict[str, Any]], ...] = (
 )
 
 LAST_CAMERA = "sensor.frigate_sam_last_camera"
+
+# The companion app on Sam's phone: a notifier that can carry a picture.
+PHONE_NOTIFY = "mobile_app_sams_iphone"
 
 # A Matter plug on node 31 (0x1F): the Matter server and Thread views call it
 # "Node 31 @1:1f", a name nothing in Home Assistant shows.
@@ -241,6 +246,11 @@ async def build_home(hass: HomeAssistant) -> None:
         device_id=plug.id,
     )
     hass.states.async_set(MATTER_PLUG, "off", {"friendly_name": "Office Plug"})
+
+    async def _notify(_call: ServiceCall) -> None:
+        return None
+
+    hass.services.async_register("notify", PHONE_NOTIFY, _notify)
 
     frigate = MockConfigEntry(domain="frigate", data={"url": FRIGATE})
     frigate.add_to_hass(hass)

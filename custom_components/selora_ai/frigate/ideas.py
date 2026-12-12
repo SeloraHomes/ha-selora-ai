@@ -223,19 +223,155 @@ def _area_light(hass: HomeAssistant, area_id: str | None, ignored: frozenset[str
     return None
 
 
-async def _automated_triggers(hass: HomeAssistant) -> set[str]:
+async def _automated_triggers(hass: HomeAssistant) -> tuple[set[str], set[str]]:
+    """(every entity an automation triggers on, those of them whose automation
+    notifies a phone — and the devices such an automation triggers on, since a
+    device trigger names the doorbell, not its button entity)."""
     path = Path(hass.config.config_dir) / "automations.yaml"
     automations = await hass.async_add_executor_job(_read_automations_yaml, path)
     used: set[str] = set()
+    phoned: set[str] = set()
     for automation in automations:
         if not isinstance(automation, dict):
             continue
         # Triggers only: a sensor used as a condition elsewhere does not mean
         # anything already fires when it detects something.
         triggers = automation.get("triggers") or automation.get("trigger")
-        if triggers:
-            used |= _collect_referenced_entity_ids({"triggers": triggers})
-    return used
+        if not triggers:
+            continue
+        entities = _collect_referenced_entity_ids({"triggers": triggers})
+        used |= entities
+        actions = automation.get("actions") or automation.get("action")
+        if _PHONE_NOTIFY in str(actions):
+            phoned |= entities | _trigger_devices(triggers)
+    return used, phoned
+
+
+_PHONE_NOTIFY: Final = "notify.mobile_app_"
+
+
+def _trigger_devices(node: Any) -> set[str]:
+    """Every ``device_id`` in a trigger list, however nested."""
+    found: set[str] = set()
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "device_id":
+                ids = value if isinstance(value, list) else [value]
+                found |= {i for i in ids if isinstance(i, str)}
+            else:
+                found |= _trigger_devices(value)
+    elif isinstance(node, list):
+        for item in node:
+            found |= _trigger_devices(item)
+    return found
+
+
+@dataclass(frozen=True)
+class _Doorbell:
+    ring: str
+    camera: _Camera
+
+
+def _ring_entity(entry: er.RegistryEntry) -> bool:
+    """Whether an entity is a doorbell's button: Reolink's `visitor` sensor,
+    or an event entity of the doorbell device class (Ring, UniFi Protect,
+    DoorBird, Aqara…)."""
+    if entry.disabled:
+        return False
+    if entry.domain == "binary_sensor":
+        return entry.platform == "reolink" and entry.translation_key == "visitor"
+    if entry.domain == "event":
+        return (entry.device_class or entry.original_device_class) == "doorbell"
+    return False
+
+
+def _doorbells(hass: HomeAssistant, ignored: frozenset[str]) -> list[_Doorbell]:
+    """Every doorbell button that has a camera on its own device."""
+    ent_reg, dev_reg = er.async_get(hass), dr.async_get(hass)
+    found: list[_Doorbell] = []
+    for entry in sorted(ent_reg.entities.values(), key=lambda e: e.entity_id):
+        if (
+            not entry.device_id
+            or entry.entity_id in ignored
+            or not hass.states.get(entry.entity_id)
+            or not _ring_entity(entry)
+        ):
+            continue
+        streams = [
+            e
+            for e in er.async_entries_for_device(ent_reg, entry.device_id)
+            if e.domain == "camera" and not e.disabled and e.entity_id not in ignored
+        ]
+        if not streams:
+            continue
+        # A stream with no state would put a missing camera in the alert.
+        streams.sort(key=lambda e: (hass.states.get(e.entity_id) is None, e.entity_id))
+        device = dev_reg.async_get(entry.device_id)
+        state = hass.states.get(streams[0].entity_id)
+        name = str(
+            (device.name_by_user or device.name if device else None)
+            or (state.name if state else None)
+            or streams[0].entity_id
+        )
+        found.append(
+            _Doorbell(
+                ring=entry.entity_id,
+                camera=_Camera(
+                    entity_id=streams[0].entity_id,
+                    name=name,
+                    device_id=entry.device_id,
+                    area_id=None,
+                    sensors={},
+                    platform=streams[0].platform,
+                    streams=tuple(e.entity_id for e in streams),
+                ),
+            )
+        )
+    return found
+
+
+def _phone_doorbells(
+    hass: HomeAssistant, camera_entity: str | None, ignored: frozenset[str]
+) -> list[_Doorbell]:
+    """The doorbells to offer a phone alert for, before automations are read.
+
+    Only with a phone to send it to: replacing the doorbell maker's app is the
+    point, and Home Assistant's own notifications carry no picture."""
+    if not _notify_service(hass)[1]:
+        return []
+    return [
+        d
+        for d in _doorbells(hass, ignored)
+        if camera_entity is None or camera_entity in d.camera.streams
+    ]
+
+
+def _doorbell_ideas(
+    hass: HomeAssistant, doorbells: list[_Doorbell], phoned: set[str]
+) -> list[CameraIdea]:
+    """A phone notification with the camera's picture when the doorbell rings.
+
+    A ring that already drives an announcement or a chime still gets it; one
+    whose automation already notifies a phone does not, whether it triggers on
+    the button entity or on the doorbell device."""
+    notify, takes_image = _notify_service(hass)
+    ideas: list[CameraIdea] = []
+    for doorbell in doorbells:
+        camera = doorbell.camera
+        if doorbell.ring in phoned or camera.device_id in phoned:
+            continue
+        ideas.append(
+            _idea(
+                "doorbell",
+                camera,
+                trigger=doorbell.ring,
+                # The companion app shows it live when the alert is expanded.
+                live=camera.entity_id,
+                notify=notify,
+                image=_snapshot(camera, takes_image),
+            )
+        )
+    return ideas
 
 
 def _snapshot(camera: _Camera, takes_image: bool) -> str | None:
@@ -262,13 +398,20 @@ async def async_camera_ideas(
         # camera's card does not resolve every other camera's streams.
         cameras = [c for c in cameras if camera_entity in (c.entity_id, *c.streams)]
     cameras = await _one_per_camera(hass, cameras)
-    if not cameras:
-        return []
-    used = await _automated_triggers(hass)
     ignored = resolve_ignored_entity_ids(hass)
+    # A doorbell needs no detection sensor, and Frigate watching its camera
+    # does not take its button away, so it is found apart from the cameras.
+    doorbells = _phone_doorbells(hass, camera_entity, ignored)
+    # Nothing to judge, so no reason to read automations.yaml, whose read
+    # error would fail every home suggestion with it.
+    if not cameras and not doorbells:
+        return []
+    used, phoned = await _automated_triggers(hass)
+    ideas: list[CameraIdea] = _doorbell_ideas(hass, doorbells, phoned)
+    if not cameras:
+        return ideas
     presence = _presence(hass, ignored)
     notify, takes_image = _notify_service(hass)
-    ideas: list[CameraIdea] = []
     seen_triggers: set[str] = set()
     for camera in cameras:
         found: list[CameraIdea] = []

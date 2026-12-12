@@ -499,3 +499,163 @@ async def test_any_stream_entity_of_a_camera_asks_for_its_ideas(
 
     for entity_id in (clear, fluent):
         assert [i["kind"] for i in await async_camera_ideas(hass, entity_id)] == ["vehicle"]
+
+
+def _reolink_doorbell(home: _Home) -> str:
+    """A Reolink doorbell: its camera and its `visitor` button, no AI sensor."""
+    device = home.device("Front Door")
+    camera = home.entity("camera", "reolink", "door_main", "front_door", device, "idle")
+    home.entity(
+        "binary_sensor",
+        "reolink",
+        "door_visitor",
+        "front_door_visitor",
+        device,
+        translation_key="visitor",
+    )
+    return camera
+
+
+async def test_a_doorbell_with_a_phone_suggests_a_ring_alert_with_its_picture(
+    hass: HomeAssistant, home: _Home
+) -> None:
+    camera = _reolink_doorbell(home)
+    home.phone()
+
+    ideas = await async_camera_ideas(hass)
+
+    assert ideas == [
+        {
+            "idea_id": "idea:doorbell:camera.front_door",
+            "kind": "doorbell",
+            "camera": {"entity_id": camera, "name": "Front Door"},
+            "facts": {
+                "trigger": "binary_sensor.front_door_visitor",
+                "live": camera,
+                "notify": "notify.mobile_app_pixel",
+                "image": f"/api/camera_proxy/{camera}",
+            },
+        }
+    ]
+    assert await async_camera_ideas(hass, camera) == ideas
+
+
+async def test_without_a_phone_a_doorbell_gets_no_ring_alert(
+    hass: HomeAssistant, home: _Home
+) -> None:
+    """HA's own notifications carry no picture, which is the point of it."""
+    _reolink_doorbell(home)
+
+    assert await async_camera_ideas(hass) == []
+
+
+async def test_a_doorbell_event_entity_is_its_button(hass: HomeAssistant, home: _Home) -> None:
+    device = home.device("Porch")
+    home.entity("camera", "ring", "porch_live", "porch_live", device, "idle")
+    registry = er.async_get(hass)
+    for unique_id, device_class in (("porch_ding", "doorbell"), ("porch_motion", "motion")):
+        entry = registry.async_get_or_create(
+            "event",
+            "ring",
+            unique_id,
+            suggested_object_id=unique_id,
+            device_id=device,
+            original_device_class=device_class,
+        )
+        hass.states.async_set(entry.entity_id, "unknown")
+    home.phone()
+
+    ideas = await async_camera_ideas(hass)
+
+    # The motion event on the same device is not the button.
+    assert [i["facts"]["trigger"] for i in ideas] == ["event.porch_ding"]
+
+
+async def test_a_ring_that_already_notifies_a_phone_is_not_offered(
+    hass: HomeAssistant, home: _Home
+) -> None:
+    _reolink_doorbell(home)
+    home.phone()
+    Path(hass.config.config_dir, "automations.yaml").write_text(
+        "- id: a1\n  alias: Ring\n  triggers:\n"
+        "    - trigger: state\n      entity_id: binary_sensor.front_door_visitor\n"
+        "      to: 'on'\n  actions:\n    - action: notify.mobile_app_pixel\n"
+        "      data: {message: ring}\n"
+    )
+
+    assert await async_camera_ideas(hass) == []
+
+
+async def test_a_ring_that_only_announces_is_still_offered(
+    hass: HomeAssistant, home: _Home
+) -> None:
+    """A chime or a speaker announcement on the ring is not a phone alert."""
+    _reolink_doorbell(home)
+    home.phone()
+    Path(hass.config.config_dir, "automations.yaml").write_text(
+        "- id: a1\n  alias: Announce\n  triggers:\n"
+        "    - trigger: state\n      entity_id: binary_sensor.front_door_visitor\n"
+        "      to: 'on'\n  actions:\n    - action: tts.speak\n"
+        "      data: {message: Someone is at the door}\n"
+    )
+
+    assert [i["kind"] for i in await async_camera_ideas(hass)] == ["doorbell"]
+
+
+async def test_a_doorbell_idea_is_a_home_suggestion_until_dismissed(
+    hass: HomeAssistant, home: _Home
+) -> None:
+    _reolink_doorbell(home)
+    home.phone()
+
+    rows = [s for s in await async_home_suggestions(hass) if s["type"] == "camera_idea"]
+
+    assert [r["suggestion_id"] for r in rows] == ["idea:doorbell:camera.front_door"]
+    await async_dismiss_home_suggestion(hass, "idea:doorbell:camera.front_door")
+    rows = [s for s in await async_home_suggestions(hass) if s["type"] == "camera_idea"]
+    assert rows == []
+
+
+async def test_a_device_triggered_phone_alert_counts_as_the_rings(
+    hass: HomeAssistant, home: _Home
+) -> None:
+    """The automation editor's "Device" trigger names the doorbell, not its
+    button entity."""
+    camera = _reolink_doorbell(home)
+    home.phone()
+    device = er.async_get(hass).async_get(camera).device_id
+    Path(hass.config.config_dir, "automations.yaml").write_text(
+        f"- id: a1\n  alias: Ring\n  triggers:\n"
+        f"    - trigger: device\n      device_id: {device}\n      domain: reolink\n"
+        f"      type: visitor\n  actions:\n    - action: notify.mobile_app_pixel\n"
+        f"      data: {{message: ring}}\n"
+    )
+
+    assert await async_camera_ideas(hass) == []
+
+
+async def test_a_doorbell_alert_shows_a_stream_that_has_a_state(
+    hass: HomeAssistant, home: _Home
+) -> None:
+    camera = _reolink_doorbell(home)
+    device = er.async_get(hass).async_get(camera).device_id
+    fluent = home.entity("camera", "reolink", "door_sub", "front_door_fluent", device, "idle")
+    hass.states.async_remove(camera)
+    home.phone()
+
+    (idea,) = await async_camera_ideas(hass)
+
+    assert (idea["facts"]["live"], idea["facts"]["image"]) == (
+        fluent,
+        f"/api/camera_proxy/{fluent}",
+    )
+
+
+async def test_without_cameras_a_broken_automations_file_is_not_read(
+    hass: HomeAssistant, home: _Home
+) -> None:
+    """Its read error would fail every home suggestion, not just the ideas."""
+    home.phone()
+    Path(hass.config.config_dir, "automations.yaml").write_text("- [unclosed\n")
+
+    assert await async_camera_ideas(hass) == []
