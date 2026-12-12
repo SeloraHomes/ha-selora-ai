@@ -157,6 +157,100 @@ async def test_get_card_returns_the_full_config(board: HomeAssistant) -> None:
     assert result["fingerprint"]
 
 
+async def test_a_small_view_is_read_with_every_cards_config(board: HomeAssistant) -> None:
+    """Three stacks to edit were four reads, one per round, and a turn ran out
+    of rounds before its last write."""
+    executor = _make_executor(board)
+
+    result = await executor.execute("get_dashboard", {"view": "living"})
+
+    cards = result["view"]["cards"]
+    assert [c["config"] for c in cards] == _document()["views"][0]["cards"]
+    assert result["view"]["configs_note"]
+    # The config read here is the card get_dashboard_card would return.
+    for card in cards:
+        fetched = await executor.execute(
+            "get_dashboard_card", {"view": "living", "card_index": card["index"]}
+        )
+        assert (fetched["card"], fetched["fingerprint"]) == (card["config"], card["fingerprint"])
+
+
+async def test_a_large_view_is_read_without_configs(board: HomeAssistant) -> None:
+    """All or none: a config cut to fit and written back deletes what was cut."""
+    from homeassistant.components.lovelace.const import LOVELACE_DATA
+
+    document = _document()
+    document["views"][0]["cards"].append(
+        {"type": "markdown", "content": "x" * (dm._MAX_WHOLE_VIEW_CHARS + 1)}
+    )
+    await board.data[LOVELACE_DATA].dashboards[None].async_save(document)
+
+    result = await _make_executor(board).execute("get_dashboard", {"view": "living"})
+
+    assert all("config" not in c for c in result["view"]["cards"])
+    assert "configs_note" not in result["view"]
+
+
+async def _stack_board(hass: HomeAssistant) -> None:
+    """The living view led by a stack: the camera to drop, a door to keep."""
+    from homeassistant.components.lovelace.const import LOVELACE_DATA
+
+    document = _document()
+    document["views"][0]["cards"].insert(
+        0,
+        {
+            "type": "vertical-stack",
+            "cards": [
+                {"type": "picture-entity", "entity": "camera.kitchen"},
+                {"type": "tile", "entity": "switch.door"},
+                {"type": "heading", "heading": "Doors"},
+            ],
+        },
+    )
+    await hass.data[LOVELACE_DATA].dashboards[None].async_save(document)
+
+
+async def test_a_stack_says_what_it_holds(board: HomeAssistant) -> None:
+    """Asked to drop the camera, the model saw a vertical-stack row and nothing
+    of the camera in it."""
+    await _stack_board(board)
+
+    result = await _make_executor(board).execute("get_dashboard", {"view": "living"})
+
+    assert result["view"]["cards"][0]["holds"] == [
+        "picture-entity camera.kitchen",
+        "tile switch.door",
+        'heading "Doors"',
+    ]
+    assert "holds" not in result["view"]["cards"][1]
+
+
+async def test_removing_a_stack_of_several_cards_is_refused(board: HomeAssistant) -> None:
+    """Told to drop the camera nested in a stack, the model removed the stack,
+    and the door tile beside the camera went with it."""
+    await _stack_board(board)
+    executor = _make_executor(board)
+
+    result = await executor.execute("remove_dashboard_card", {"view": "living", "card_index": 0})
+
+    assert "update_dashboard_card" in result["error"]
+    assert "tile switch.door" in result["holds"]
+    listing = await executor.execute("get_dashboard", {"view": "living"})
+    assert listing["view"]["cards"][0]["type"] == "vertical-stack"
+
+
+async def test_a_whole_stack_goes_when_asked(board: HomeAssistant) -> None:
+    await _stack_board(board)
+    executor = _make_executor(board)
+
+    result = await executor.execute(
+        "remove_dashboard_card", {"view": "living", "card_index": 0, "with_held_cards": True}
+    )
+
+    assert result["status"] == "deleted"
+    assert result["card_type"] == "vertical-stack"
+
+
 async def test_unknown_dashboard_names_the_real_ones(board: HomeAssistant) -> None:
     result = await _make_executor(board).execute("get_dashboard", {"dashboard_target": "nope"})
     assert "No dashboard" in result["error"]
