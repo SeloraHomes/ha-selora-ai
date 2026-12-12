@@ -53,13 +53,15 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# The checks about the home's devices. Automation hygiene and pending updates
-# are advice, not something to be woken up for.
+# The checks about the home's devices, and a sign-in about to take some down.
+# Automation hygiene and pending updates are advice, not something to be woken
+# up for.
 NOTIFY_CHECKS = frozenset(
     {
         "offline_devices",
         "low_batteries",
         "integration_errors",
+        "expiring_credentials",
         "unresponsive_sensors",
         "unstable_devices",
     }

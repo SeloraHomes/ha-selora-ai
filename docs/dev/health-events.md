@@ -25,6 +25,8 @@ never "no problem".
 - **The source is the audit's findings**, the device-collapsed cards the Health
   view shows (`NOTIFY_CHECKS`), not the raw per-entity signals, so a push
   reads like the card, and a dead device with five entities is one push.
+  An expiring sign-in is announced too (`credential-expiry.md`): its push
+  comes days before the integration fails.
   Automation hygiene and pending updates are advice and are not announced,
   and neither are HA repairs: HA lists them itself, most are deprecations or
   data fixes, and an error repair that breaks an integration already reaches

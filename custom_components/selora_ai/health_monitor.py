@@ -43,6 +43,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.loader import IntegrationNotLoaded, async_get_loaded_integration
 
+from . import credential_expiry
 from .const import (
     COLLECTOR_DOMAINS,
     DEFAULT_INSIGHTS_INTERVAL,
@@ -361,6 +362,7 @@ class HealthMonitor:
             await self._detect_silent(now_ts, area_of)
             await self._detect_battery(area_of)
             await self._detect_integration_health()
+            await self._observe_credentials(now)
 
             # Drop resolved signals past the retention window, then persist the
             # whole scan's changes in one write (set_last_scan calls _save).
@@ -709,6 +711,12 @@ class HealthMonitor:
             HEALTH_SEVERITY_WARNING,
             area_of,
         )
+
+    async def _observe_credentials(self, now: datetime) -> None:
+        """Learn how long each integration's sign-in lasts, for the expiry check."""
+        records = await self._store.get_credentials()
+        if credential_expiry.observe(self._hass, records, now):
+            await self._store.set_credentials(records, save=False)
 
     async def _detect_integration_health(self) -> None:
         offenders: dict[str, dict[str, Any]] = {}
