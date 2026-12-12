@@ -85,6 +85,11 @@ _MAX_OTHER_DASHBOARDS: Final = 30
 # same margin — the executor trims the assembled result, not the card alone.
 _MAX_CARD_CHARS: Final = MAX_TOOL_RESULT_CHARS - 2000
 
+# A view whose cards all fit in this much is read whole: `get_dashboard` gives
+# each card's config, so editing three cards is one read instead of four. All
+# or none: a config cut short and written back deletes what was cut.
+_MAX_WHOLE_VIEW_CHARS: Final = 6000
+
 
 def _lovelace_dashboard(hass: HomeAssistant, target: str | None) -> tuple[Any, str | None]:
     """Return ``(config, error)`` for a dashboard, readable or not.
@@ -770,7 +775,45 @@ def _describe_card(card: Any, index: int) -> dict[str, Any]:
     # reliably says. See `_card_domains`.
     if domains := _card_domains(card):
         described["domains"] = domains
+    # A stack is addressed as one card, so the cards inside it are what a user
+    # names it by ("the camera card") and what removing it would take along.
+    if held := _held_cards(card):
+        described["holds"] = _held_labels(held)
     return described
+
+
+# How many of a container's cards its summary names before it says how many
+# more there are.
+_MAX_HELD_LABELS: Final = 8
+
+
+def _held_cards(card: Any) -> list[Any]:
+    """The cards a stack, grid or conditional card holds directly."""
+    if not isinstance(card, dict):
+        return []
+    nested = card.get("cards")
+    if isinstance(nested, list):
+        return nested
+    child = card.get("card")
+    return [child] if isinstance(child, dict) else []
+
+
+def _held_labels(held: list[Any]) -> list[str]:
+    """Each held card as ``type entity`` (or ``type "title"``), position kept."""
+    labels: list[str] = []
+    for child in held[:_MAX_HELD_LABELS]:
+        if not isinstance(child, dict):
+            labels.append("(malformed)")
+            continue
+        label = str(child.get("type") or "(unspecified)")
+        if entity := child.get("entity"):
+            label += f" {entity}"
+        elif title := child.get("title") or child.get("name") or child.get("heading"):
+            label += f' "{sanitize_untrusted_text(title, 40)}"'
+        labels.append(label)
+    if len(held) > _MAX_HELD_LABELS:
+        labels.append(f"…and {len(held) - _MAX_HELD_LABELS} more")
+    return labels
 
 
 # ── Read ────────────────────────────────────────────────────────────────────
@@ -927,10 +970,26 @@ async def _read_dashboard(config: Any, target: str | None, view: object) -> dict
         result["view"]["sections"] = sections_summary(views[index])
     if len(cards) > _MAX_CARDS_PER_VIEW:
         result["view"]["cards_omitted"] = len(cards) - _MAX_CARDS_PER_VIEW
+    elif _whole_view_fits(cards):
+        for row, (_, _, card) in zip(described, cards, strict=True):
+            row["config"] = card
+        result["view"]["configs_note"] = (
+            "Every card's full config is here: edit from it with its "
+            "fingerprint, without get_dashboard_card."
+        )
     # The taxonomy rides on the read the model does BEFORE composing — this
     # tool's own description tells it to always call this first — so it arrives
     # once per turn rather than on every write.
     return with_card_reference(result)
+
+
+def _whole_view_fits(cards: list[tuple[list[Any], int, Any]]) -> bool:
+    """Whether every card's config fits in ``_MAX_WHOLE_VIEW_CHARS``."""
+    try:
+        size = len(json.dumps([card for _, _, card in cards], ensure_ascii=False))
+    except (TypeError, ValueError):
+        return False
+    return size <= _MAX_WHOLE_VIEW_CHARS
 
 
 async def async_get_card(
@@ -1685,8 +1744,14 @@ async def async_remove_card(
     view: object,
     card_index: int,
     expected_fingerprint: str | None = None,
+    with_held_cards: bool = False,
 ) -> dict[str, Any]:
-    """Remove one card from a view."""
+    """Remove one card from a view.
+
+    A stack or grid holding several cards is refused unless ``with_held_cards``
+    says to take them all: asked to drop one card nested in a stack, a model
+    removes the whole stack, and every card beside it goes too.
+    """
     async with DASHBOARD_LOCK:
         config, error = _writable_dashboard(hass, target)
         if error or config is None:
@@ -1708,6 +1773,17 @@ async def async_remove_card(
         owner, position, existing = cards[card_index]
         if error := _fingerprint_error(existing, expected_fingerprint):
             return {"error": error}
+        if not with_held_cards and len(held := _held_cards(existing)) > 1:
+            kind = str(existing.get("type") or "container")
+            return {
+                "error": (
+                    f"Card {card_index} is a {kind} holding {len(held)} cards, and "
+                    "removing it removes all of them. To drop only some, "
+                    "update_dashboard_card this card with its 'cards' minus those. "
+                    "To remove every one, call again with with_held_cards true."
+                ),
+                "holds": _held_labels(held),
+            }
 
         owner.pop(position)
         if error := await _save(config, document, before):

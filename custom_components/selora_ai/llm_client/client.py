@@ -65,6 +65,7 @@ from ..types import (
 )
 from .camera_question import asks_about_the_past, opening_search, points_at_cameras
 from .command_policy import (
+    _DASHBOARD_WRITE_TOOLS,
     _build_command_confirmation,
     _executed_service_calls_from_log,
     _friendly_name_resolver,
@@ -253,6 +254,12 @@ _LEAK_RETRY_DIRECTIVE = (
 # formatting slip, and falling through to a normal final answer beats burning
 # the budget on a model that cannot do structured calls at all.
 _MAX_LEAK_RETRIES = 2
+# Rounds a turn may add while its dashboard writes keep landing. A request
+# over several cards is a read and a write per card, and a turn spent at the
+# forced-final round with a write left to make tells the user it could not
+# finish. Bounded, so a model editing one card at a time cannot run forever.
+_MAX_PROGRESS_ROUNDS: Final = 2
+_MAX_ROUNDS: Final = MAX_TOOL_CALL_ROUNDS + _MAX_LEAK_RETRIES + _MAX_PROGRESS_ROUNDS
 # Tools that only tell the panel what to draw. A round of nothing else, with
 # the answer written beside it, has nothing left for the model to say: the
 # next round would only repeat the answer.
@@ -295,7 +302,23 @@ def _grant_leak_retry(
     if said.strip():
         messages.append({"role": "assistant", "content": said})
     messages.append({"role": "user", "content": _LEAK_RETRY_DIRECTIVE})
-    return min(round_budget + 1, MAX_TOOL_CALL_ROUNDS + _MAX_LEAK_RETRIES)
+    return min(round_budget + 1, _MAX_ROUNDS)
+
+
+def _landed_dashboard_writes(tool_calls: list[dict[str, Any]], results: list[Any]) -> bool:
+    """Whether a round wrote to a dashboard and every such write landed.
+
+    A refused write is not progress: the model is told why in the result and
+    corrects itself within the rounds it has.
+    """
+    writes = [
+        result
+        for call, result in zip(tool_calls, results, strict=False)
+        if call.get("name") in _DASHBOARD_WRITE_TOOLS
+    ]
+    return bool(writes) and all(
+        isinstance(r, dict) and not r.get("error") and r.get("ok") is not False for r in writes
+    )
 
 
 async def _grace_then_cancel(task: asyncio.Future[dict[str, Any]]) -> None:
@@ -2323,12 +2346,13 @@ class LLMClient:
         # would push the retry onto the forced-final round — which withholds
         # tools, leaving the model told to re-issue a call it has no way to make.
         round_budget = MAX_TOOL_CALL_ROUNDS
+        progress_rounds = 0
         # Once per turn: a refusal that states the window buys one retry.
         overflow_retried = False
         history_end = _current_turn_index(messages)
         latest_from = len(messages)
 
-        for _round in range(MAX_TOOL_CALL_ROUNDS + _MAX_LEAK_RETRIES + 1):
+        for _round in range(_MAX_ROUNDS + 1):
             if _round >= round_budget:
                 break
             # On the last permitted round, withhold tools so the model commits
@@ -2509,6 +2533,13 @@ class LLMClient:
                 if said and said.strip():
                     return said, None, tool_calls_log
 
+            if progress_rounds < _MAX_PROGRESS_ROUNDS and _landed_dashboard_writes(
+                requested_tools,
+                [e["result"] for e in tool_calls_log[-len(requested_tools) :]],
+            ):
+                progress_rounds += 1
+                round_budget = min(round_budget + 1, _MAX_ROUNDS)
+
         # Exhausted rounds
         _LOGGER.warning("Tool call loop exhausted after %d rounds", MAX_TOOL_CALL_ROUNDS)
         # _tool_failure_response handles both branches (executed-something
@@ -2562,6 +2593,7 @@ class LLMClient:
         # See _grant_leak_retry — a leaked round must not consume the budget
         # that funds the tool-enabled rounds.
         round_budget = MAX_TOOL_CALL_ROUNDS
+        progress_rounds = 0
         # Once: the condensing round is itself capped by CHAT_CONDENSE_MAX_TOKENS,
         # and a second rewrite would only repeat the first.
         condensing = False
@@ -2605,7 +2637,7 @@ class LLMClient:
                 "input": call["arguments"],
             }
             self._provider.append_streaming_tool_results(messages, [block], [call], [task.result()])
-        for _round in range(MAX_TOOL_CALL_ROUNDS + _MAX_LEAK_RETRIES + 2):
+        for _round in range(_MAX_ROUNDS + 2):
             if _round >= round_budget:
                 break
             # Final round withholds tools so the model streams a committed
@@ -2914,6 +2946,12 @@ class LLMClient:
                 and "".join(streamed_text_parts[text_len_before:]).strip()
             ):
                 return
+
+            if progress_rounds < _MAX_PROGRESS_ROUNDS and _landed_dashboard_writes(
+                tool_calls, results
+            ):
+                progress_rounds += 1
+                round_budget = min(round_budget + 1, _MAX_ROUNDS)
 
             # Another keepalive before the next provider round-trip so the
             # watchdog stays quiet during slow post-tool prefill.

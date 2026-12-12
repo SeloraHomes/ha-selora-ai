@@ -2912,7 +2912,8 @@ TOOL_GET_DASHBOARD = ToolDef(
         "already there, and every edit tool addresses cards by the index this "
         "returns. Each card summary names the entity domains that card shows, so you "
         "can pick out the media or lighting cards from this one call — do not fetch "
-        "cards one by one to find out what they are. Also the tool for answering "
+        "cards one by one to find out what they are. On a small view each card also "
+        "comes with its full 'config': edit from that directly. Also the tool for answering "
         "questions about a user's dashboard or advising on how to organise it. "
         "Works on YAML dashboards too (read-only)."
     ),
@@ -2944,7 +2945,8 @@ TOOL_GET_DASHBOARD_CARD = ToolDef(
         "before update_dashboard_card — that tool REPLACES a card outright, so you "
         "need the current config to keep the parts you are not changing. It is NOT "
         "needed to move or remove a card: those address it by the index "
-        "get_dashboard already gave you."
+        "get_dashboard already gave you, nor when get_dashboard returned the card's "
+        "'config'. For several cards, request them all in ONE response."
     ),
     params=(
         ToolParam(
@@ -3263,7 +3265,12 @@ TOOL_UPDATE_DASHBOARD_CARD = ToolDef(
         "Replace one card with a new config. This REPLACES it outright — call "
         "get_dashboard_card first and send back the whole card with your changes "
         "applied. Pass the fingerprint you were given so the edit cannot land on a "
-        "different card if the dashboard changed meanwhile."
+        "different card if the dashboard changed meanwhile. Changing several cards: "
+        "send every edit in ONE response — they run in order, each checked by its "
+        "own fingerprint. A removal shifts the cards after it down by one, so put "
+        "the updates first and the removals last, highest index first. A card "
+        "inside a stack or grid is "
+        "changed or removed by updating that container."
     ),
     params=(
         ToolParam(
@@ -3298,7 +3305,9 @@ TOOL_REMOVE_DASHBOARD_CARD = ToolDef(
     name="remove_dashboard_card",
     description=(
         "Remove one card from a view. The removed card's config comes back in the "
-        "result, so it can be put straight back if the user changes their mind."
+        "result, so it can be put straight back if the user changes their mind. "
+        "Removes only a card get_dashboard lists; one nested in a stack or grid "
+        "(see its 'holds') goes by updating that container without it."
     ),
     params=(
         ToolParam(
@@ -3317,6 +3326,15 @@ TOOL_REMOVE_DASHBOARD_CARD = ToolDef(
             name="expected_fingerprint",
             type="string",
             description="The fingerprint from get_dashboard/get_dashboard_card.",
+        ),
+        ToolParam(
+            name="with_held_cards",
+            type="boolean",
+            description=(
+                "Leave unset. Only after a refusal listed the cards a stack or "
+                "grid holds, and only if the user asked to remove every one of "
+                "them, not one card inside it."
+            ),
         ),
     ),
     requires_admin=True,

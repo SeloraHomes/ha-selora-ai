@@ -949,6 +949,7 @@ class ToolExecutor:
             view=arguments.get("view"),
             card_index=_as_index(arguments.get("card_index")),
             expected_fingerprint=_opt_str(arguments.get("expected_fingerprint")),
+            with_held_cards=_opt_bool(arguments.get("with_held_cards")) is True,
         )
 
     async def _move_dashboard_card(self, arguments: dict[str, Any]) -> dict[str, Any]:

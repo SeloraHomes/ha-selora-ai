@@ -139,6 +139,12 @@ non-streaming by `strip_leaked_tool_markup` and mid-stream by `MarkupLeakGuard`
   `strip_leaked_tool_markup` changing the text), append the stripped prose plus
   `_LEAK_RETRY_DIRECTIVE`, and `continue` — bounded by `_MAX_LEAK_RETRIES` (2)
   independently of the round budget.
+- **A round whose dashboard writes all landed buys one more**
+  (`_landed_dashboard_writes`, at most `_MAX_PROGRESS_ROUNDS`). The last of
+  `MAX_TOOL_CALL_ROUNDS` withholds tools, so a request still landing writes
+  was told to stop one write short ("I wasn't able to update the camera card in
+  this turn"). A refused write buys nothing: its result says why, and the
+  model corrects itself within the budget it has.
 
 ## Every tool round fits the window
 

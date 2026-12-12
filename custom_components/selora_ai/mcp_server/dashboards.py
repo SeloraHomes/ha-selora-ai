@@ -124,7 +124,7 @@ async def _tool_remove_dashboard_card(
 ) -> dict[str, Any]:
     """Remove one card."""
     from ..dashboard_manager import async_remove_card  # noqa: PLC0415
-    from ..tool_executor import _as_index, _opt_str  # noqa: PLC0415
+    from ..tool_executor import _as_index, _opt_bool, _opt_str  # noqa: PLC0415
 
     return await async_remove_card(
         hass,
@@ -132,6 +132,7 @@ async def _tool_remove_dashboard_card(
         view=arguments.get("view"),
         card_index=_as_index(arguments.get("card_index")),
         expected_fingerprint=_opt_str(arguments.get("expected_fingerprint")),
+        with_held_cards=_opt_bool(arguments.get("with_held_cards")) is True,
     )
 
 

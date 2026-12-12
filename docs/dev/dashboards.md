@@ -426,6 +426,19 @@ renders "Unknown type encountered: fan" on the wall. Three checks stand in:
 - **Reads are bounded and one view at a time.** `get_dashboard` returns cards
   only for the named view — `_find_longest_list` cannot reach cards inside view
   dicts and would pop a whole view record.
+- **A small view is read whole.** When every card's config fits in
+  `_MAX_WHOLE_VIEW_CHARS`, `get_dashboard` gives each summary its `config`, so
+  editing three cards is one read, not four rounds of `get_dashboard_card`. All
+  or none, for the same reason as below. Several edits go in ONE response (the
+  write descriptions say so); calls run in order and each card's fingerprint
+  pins only that card.
+- **A card nested in a stack or grid is not addressable.** `remove_dashboard_card`
+  takes what `get_dashboard` lists; a nested one goes by updating its
+  container. Saying so in the descriptions was not enough: asked to drop a
+  camera nested in a stack, the model removed the stack and the door tile
+  beside it. So a container's row lists what it `holds`, and removing one that
+  holds several cards is refused, naming them, unless `with_held_cards` says to
+  take them all.
 - **A card too big to return whole is refused, not truncated.**
   `get_dashboard_card` measures the assembled result against `_MAX_CARD_CHARS`.
   `_truncate_result` would trim an inner list while the fingerprint describes the
