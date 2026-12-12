@@ -53,6 +53,7 @@ Camera (camera.*)
 - States: idle, recording, streaming
 - Key attributes: is_recording, motion_detected, model, brand, frontend_stream_type
 - Configuration: set motion detection zones to reduce false alerts; adjust sensitivity per camera; set recording schedule (continuous vs motion-only); configure retention period for storage
+- A notification with the camera's picture goes to a phone's `notify.mobile_app_<phone>` (call `list_services` for `notify` to find them; never `notify.notify` or `persistent_notification`, which carry no picture). Put the picture in `data`: `image: /api/camera_proxy/camera.<name>` (the snapshot, both iOS and Android) and `entity_id: camera.<name>` (iOS shows the live view when the notification is expanded). For an alert that must reach the person (doorbell, intruder) add `push: {interruption-level: time-sensitive}` (iOS) and `ttl: 0` + `priority: high` (Android); a `tag` replaces the previous alert instead of stacking a new one. Run the automation in `mode: single` with a short `delay` (about 30 s) at the end, so a burst of events sends one notification.
 
 Doorbell (event.* / binary_sensor.* / camera.*)
 - A doorbell device combines several entities: a camera, motion/person detection, and — critically — the physical BUTTON PRESS. The button press is the entity you almost always want as the trigger for "someone is at the door" / "visitor" automations. It is NOT the motion or person sensor (those fire for anyone walking past).
@@ -63,6 +64,7 @@ Doorbell (event.* / binary_sensor.* / camera.*)
   - `ring` → button press is `event.<name>_ding` (event domain, or `binary_sensor.<name>_ding` on older setups). Aqara, DoorBird, and Hikvision similarly expose the press as an `event.*` entity.
 - IMPORTANT: `event.*` entities are NOT in the entity state list you are given. If the doorbell's button press is an event entity (ring/aqara/doorbird/etc.) and you cannot find a suitable `binary_sensor` press entity, call `get_device_triggers` with the doorbell's NAME (it also accepts a registry id) to get the correct `platform: device` trigger block — do not guess an entity_id, and never ask the user for a device id.
 - For a `binary_sensor` press entity, trigger on the off→on transition (`to: "on"`).
+- "Notify me when someone rings, with a camera preview" → trigger on the button press and notify the phone with the doorbell's OWN camera, as under Camera above. The camera entity is on the same device as the button; find it with `search_entities` rather than guessing.
 - Configuration: set motion zones to exclude street/sidewalk; adjust ring notification settings; pair with lock for remote unlock after visual confirmation
 
 ─── COVERS & OPENINGS ───

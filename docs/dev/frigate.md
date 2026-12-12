@@ -403,6 +403,24 @@ A new camera has no usage history for the pattern-based suggestions, so
 | `person_night_light` | a person sensor and a light in the camera's area |
 | `animal`, `vehicle` | an animal (dog/cat/bird/pet) or car sensor |
 | `watch_scene` | recording and detection switches on two or more Frigate cameras |
+| `doorbell` | a doorbell button with a camera on its device, and a phone |
+
+- **A doorbell is found by its button, not by detection:** Reolink's
+  `visitor` binary sensor or an `event` entity of the `doorbell` class, with
+  a camera on the same device. It is found apart from the cameras, so Frigate
+  watching the doorbell's stream does not drop it. Of the device's streams it
+  takes one that has a state, or the alert would point at a missing camera.
+- **The ring alert needs a phone** (`notify.mobile_app_*`): it replaces the
+  doorbell maker's app, whose point is the picture, and HA's own
+  notifications carry none. Besides `data.image` it asks for `data.entity_id`
+  (the companion app's live view), a time-sensitive push and a 30-second
+  single-mode wait so repeated rings send one alert.
+- **A ring that already drives an automation is still offered**, unless that
+  automation notifies a phone: a chime or a speaker announcement on the ring
+  is common, and is not what the idea replaces. That automation may trigger on
+  the button entity or on the doorbell device (the editor's "Device" trigger).
+- **`automations.yaml` is read only when there is a camera or doorbell to
+  judge.** Its read error would otherwise fail every home suggestion.
 
 - **Sensors come from the registry, never from guessed ids:** Frigate's
   `<entry>:occupancy_sensor:<camera>_<object>` on the camera's device, or

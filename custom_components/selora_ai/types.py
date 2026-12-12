@@ -370,7 +370,8 @@ class CameraIdea(TypedDict):
     exact entities the request names (trigger, presence, notify, light…)."""
 
     idea_id: str
-    kind: str  # "person_away" | "person_night_light" | "animal" | "vehicle" | "watch_scene"
+    # "doorbell" | "person_away" | "person_night_light" | "animal" | "vehicle" | "watch_scene"
+    kind: str
     camera: CameraIdeaCamera
     facts: dict[str, str]
 

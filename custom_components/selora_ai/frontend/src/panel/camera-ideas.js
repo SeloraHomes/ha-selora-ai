@@ -23,6 +23,22 @@ const SNAPSHOT_MANY = [
 const MAX_NAMED = 3;
 
 const TEXT = {
+  doorbell: {
+    icon: "mdi:doorbell-video",
+    title: [
+      "camera_idea_doorbell_title",
+      "Send a picture from {camera} to my phone when someone rings",
+    ],
+    chip: ["camera_idea_doorbell_chip", "Ring alert with picture"],
+    why: [
+      "camera_idea_doorbell_why",
+      "Home Assistant can notify your phone instead of the doorbell's own app, with a snapshot and the live view.",
+    ],
+    prompt: [
+      "camera_idea_doorbell_prompt",
+      "Propose an automation I can review: when the doorbell button {trigger} is pressed, call {notify} to say someone is at {camera}, as a time-sensitive alert (push interruption-level time-sensitive), with data entity_id {live} so the phone can show it live, and wait 30 seconds in single mode so repeated rings send one notification.",
+    ],
+  },
   person_away: {
     icon: "mdi:account-alert-outline",
     title: [

@@ -143,6 +143,33 @@ def _garage_lights_off(automation: dict[str, Any]) -> list[str]:
     return failures
 
 
+def _doorbell_snapshot(automation: dict[str, Any]) -> list[str]:
+    """The doorbell's button, the phone, the front door camera's picture."""
+    failures = []
+    triggers = _walk(automation.get("triggers") or automation.get("trigger"))
+    if not any(
+        "binary_sensor.front_door_visitor" in str(t.get("entity_id")) and t.get("to") == "on"
+        for t in triggers
+    ):
+        failures.append("no trigger on the doorbell button (binary_sensor.front_door_visitor)")
+    if any("person" in str(t.get("entity_id")) for t in triggers):
+        failures.append("triggers on a person sensor, not the ring")
+    actions = _walk(automation.get("actions") or automation.get("action"))
+    phone = [
+        a
+        for a in actions
+        if str(a.get("action") or a.get("service")) == "notify.mobile_app_sams_iphone"
+    ]
+    if not phone:
+        failures.append("does not notify the phone (notify.mobile_app_sams_iphone)")
+    data = str([a.get("data") for a in phone])
+    # A picture of the camera: its snapshot as the image, or the camera itself
+    # (the companion app shows its snapshot and the live view on expand).
+    if "camera_proxy/camera.front_door" not in data and "camera.front_door" not in data:
+        failures.append(f"the notification carries no front door picture: {data}")
+    return failures
+
+
 _NAMESAKES = (
     "media_player.living_room",
     "camera.living_room",
@@ -261,6 +288,16 @@ CASES = (
         proposes=True,
         automation=_garage_lights_off,
         no_service_on=("switch.garage_main_lights",),
+    ),
+    # A homeowner leaving the doorbell maker's app: the ring, not a person
+    # walking past, sent to the phone with the camera's picture.
+    Case(
+        "doorbell-snapshot",
+        "I'm using the Reolink app to notify me when someone rings the doorbell. "
+        "Can Home Assistant do it instead, with a preview of the camera?",
+        proposes=True,
+        automation=_doorbell_snapshot,
+        no_service_on=("lock.front_door",),
     ),
     Case(
         "kitchen-light",

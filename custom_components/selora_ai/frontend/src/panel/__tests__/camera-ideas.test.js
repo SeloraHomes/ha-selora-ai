@@ -91,6 +91,31 @@ describe("camera ideas", () => {
     expect(without).toContain("persistent_notification.create");
   });
 
+  it("asks for a doorbell's ring alert with the picture and the live view", () => {
+    const doorbell = {
+      idea_id: "idea:doorbell:camera.front_door",
+      kind: "doorbell",
+      camera: { entity_id: "camera.front_door", name: "Front Door" },
+      facts: {
+        trigger: "binary_sensor.front_door_visitor",
+        live: "camera.front_door",
+        notify: "notify.mobile_app_pixel",
+        image: "/api/camera_proxy/camera.front_door",
+      },
+    };
+
+    const d = describeIdea(host(), doorbell);
+    const details = messageDetails(ideaMessage(host(), doorbell));
+
+    expect(d.title).toBe(
+      "Send a picture from Front Door to my phone when someone rings",
+    );
+    expect(details).toContain("binary_sensor.front_door_visitor");
+    expect(details).toContain("notify.mobile_app_pixel");
+    expect(details).toContain("data entity_id camera.front_door");
+    expect(details).toContain("data image /api/camera_proxy/camera.front_door");
+  });
+
   it("drops a kind this panel does not know", () => {
     expect(describeIdea(host(), { ...AWAY, kind: "teleport" })).toBeNull();
   });
