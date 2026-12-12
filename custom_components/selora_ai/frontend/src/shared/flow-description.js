@@ -83,6 +83,13 @@ const PHRASES = {
     zone_leaves: "leaves",
     when_mqtt_topic: (t) => `When a device message arrives (${t})`,
     when_mqtt: "When a device message arrives",
+    when_vision_update: "When Selora Vision learns more about something it saw",
+    cond_vision_described: "The update is a description",
+    cond_vision_camera: (c) => `Seen by ${c}`,
+    cond_vision_mentions: (l) => `Its description mentions ${l}`,
+    cond_vision_pattern: "Its description matches a pattern",
+    vision_more: (n) => `${n} more`,
+    vision_word_except: (w, x) => `${w} (not ${x})`,
     when_webhook: "When an outside service sends an update",
     when_tag: (id) => `When a tag is scanned${id ? ` (${id})` : ""}`,
     when_geo: "When a location update is received",
@@ -236,6 +243,14 @@ const PHRASES = {
     zone_leaves: "quitte",
     when_mqtt_topic: (t) => `Quand un message d'appareil arrive (${t})`,
     when_mqtt: "Quand un message d'appareil arrive",
+    when_vision_update:
+      "Quand Selora Vision en apprend plus sur ce qu'elle a vu",
+    cond_vision_described: "La mise à jour est une description",
+    cond_vision_camera: (c) => `Vu par ${c}`,
+    cond_vision_mentions: (l) => `Sa description mentionne ${l}`,
+    cond_vision_pattern: "Sa description correspond à un motif",
+    vision_more: (n) => `${n} autres`,
+    vision_word_except: (w, x) => `${w} (pas ${x})`,
     when_webhook: "Quand un service externe envoie une mise à jour",
     when_tag: (id) => `Quand un tag est scanné${id ? ` (${id})` : ""}`,
     when_geo: "Quand une mise à jour de position est reçue",
@@ -389,6 +404,13 @@ const PHRASES = {
     zone_leaves: "verlässt",
     when_mqtt_topic: (t) => `Wenn eine Gerätenachricht eintrifft (${t})`,
     when_mqtt: "Wenn eine Gerätenachricht eintrifft",
+    when_vision_update: "Wenn Selora Vision mehr über etwas Gesehenes erfährt",
+    cond_vision_described: "Die Meldung ist eine Beschreibung",
+    cond_vision_camera: (c) => `Gesehen von ${c}`,
+    cond_vision_mentions: (l) => `Die Beschreibung erwähnt ${l}`,
+    cond_vision_pattern: "Die Beschreibung passt zu einem Muster",
+    vision_more: (n) => `${n} weitere`,
+    vision_word_except: (w, x) => `${w} (nicht ${x})`,
     when_webhook: "Wenn ein externer Dienst ein Update sendet",
     when_tag: (id) => `Wenn ein Tag gescannt wird${id ? ` (${id})` : ""}`,
     when_geo: "Wenn ein Standort-Update empfangen wird",
@@ -543,6 +565,13 @@ const PHRASES = {
     zone_leaves: "sale de",
     when_mqtt_topic: (t) => `Cuando llegue un mensaje de dispositivo (${t})`,
     when_mqtt: "Cuando llegue un mensaje de dispositivo",
+    when_vision_update: "Cuando Selora Vision sabe más de algo que vio",
+    cond_vision_described: "La actualización es una descripción",
+    cond_vision_camera: (c) => `Visto por ${c}`,
+    cond_vision_mentions: (l) => `Su descripción menciona ${l}`,
+    cond_vision_pattern: "Su descripción coincide con un patrón",
+    vision_more: (n) => `${n} más`,
+    vision_word_except: (w, x) => `${w} (no ${x})`,
     when_webhook: "Cuando un servicio externo envíe una actualización",
     when_tag: (id) => `Cuando se escanee una etiqueta${id ? ` (${id})` : ""}`,
     when_geo: "Cuando se reciba una actualización de ubicación",
@@ -699,6 +728,14 @@ const PHRASES = {
     zone_leaves: "esce da",
     when_mqtt_topic: (t) => `Quando arriva un messaggio del dispositivo (${t})`,
     when_mqtt: "Quando arriva un messaggio del dispositivo",
+    when_vision_update:
+      "Quando Selora Vision scopre di più su qualcosa che ha visto",
+    cond_vision_described: "L'aggiornamento è una descrizione",
+    cond_vision_camera: (c) => `Visto da ${c}`,
+    cond_vision_mentions: (l) => `La descrizione menziona ${l}`,
+    cond_vision_pattern: "La descrizione corrisponde a uno schema",
+    vision_more: (n) => `altri ${n}`,
+    vision_word_except: (w, x) => `${w} (non ${x})`,
     when_webhook: "Quando un servizio esterno invia un aggiornamento",
     when_tag: (id) => `Quando un tag viene scansionato${id ? ` (${id})` : ""}`,
     when_geo: "Quando si riceve un aggiornamento di posizione",
@@ -857,6 +894,14 @@ const PHRASES = {
     zone_leaves: "verlaat",
     when_mqtt_topic: (t) => `Wanneer er een apparaatbericht binnenkomt (${t})`,
     when_mqtt: "Wanneer er een apparaatbericht binnenkomt",
+    when_vision_update:
+      "Wanneer Selora Vision meer te weten komt over iets dat het zag",
+    cond_vision_described: "De update is een beschrijving",
+    cond_vision_camera: (c) => `Gezien door ${c}`,
+    cond_vision_mentions: (l) => `De beschrijving noemt ${l}`,
+    cond_vision_pattern: "De beschrijving past bij een patroon",
+    vision_more: (n) => `nog ${n}`,
+    vision_word_except: (w, x) => `${w} (niet ${x})`,
     when_webhook: "Wanneer een externe service een update stuurt",
     when_tag: (id) => `Wanneer een tag wordt gescand${id ? ` (${id})` : ""}`,
     when_geo: "Wanneer er een locatie-update binnenkomt",
@@ -1010,6 +1055,14 @@ const PHRASES = {
     zone_leaves: "elhagyja ezt:",
     when_mqtt_topic: (t) => `Amikor eszközüzenet érkezik (${t})`,
     when_mqtt: "Amikor eszközüzenet érkezik",
+    when_vision_update:
+      "Amikor a Selora Vision többet tud meg valamiről, amit látott",
+    cond_vision_described: "A frissítés egy leírás",
+    cond_vision_camera: (c) => `Látta: ${c}`,
+    cond_vision_mentions: (l) => `A leírás említi: ${l}`,
+    cond_vision_pattern: "A leírás egy mintára illeszkedik",
+    vision_more: (n) => `még ${n}`,
+    vision_word_except: (w, x) => `${w} (nem ${x})`,
     when_webhook: "Amikor egy külső szolgáltatás frissítést küld",
     when_tag: (id) => `Amikor egy címkét beolvasnak${id ? ` (${id})` : ""}`,
     when_geo: "Amikor helyfrissítés érkezik",
@@ -1454,10 +1507,10 @@ function _templateInner(template) {
     .trim();
 }
 
-// Split a Jinja expression on its top-level `and`s, skipping quoted text and
-// anything inside brackets. Null when a top-level `or` / `if` / `else` makes
-// the expression more than a plain conjunction.
-function _splitTopLevelAnd(expr) {
+// Split a Jinja expression on its top-level `joiner`s (`and` / `or`),
+// skipping quoted text and anything inside brackets. Null when another
+// top-level `and` / `or` / `if` / `else` makes it more than that one list.
+function _splitTopLevel(expr, joiner) {
   const parts = [];
   let depth = 0;
   let quote = null;
@@ -1474,7 +1527,7 @@ function _splitTopLevelAnd(expr) {
     else if (depth === 0) {
       const word = expr.slice(i).match(/^\s(and|or|if|else)\s/);
       if (!word) continue;
-      if (word[1] !== "and") return null;
+      if (word[1] !== joiner) return null;
       parts.push(expr.slice(start, i).trim());
       i += word[0].length - 1;
       start = i + 1;
@@ -1483,6 +1536,130 @@ function _splitTopLevelAnd(expr) {
   if (quote || depth !== 0) return null;
   parts.push(expr.slice(start).trim());
   return parts;
+}
+
+function _splitTopLevelAnd(expr) {
+  return _splitTopLevel(expr, "and");
+}
+
+// `( … )` around the whole expression, and only then: `(a) and (b)` keeps its
+// brackets.
+function _unwrapParens(expr) {
+  let e = expr.trim();
+  while (e.startsWith("(") && e.endsWith(")")) {
+    const inner = e.slice(1, -1);
+    let depth = 0;
+    let quote = null;
+    let wraps = true;
+    for (const c of inner) {
+      if (quote) {
+        if (c === quote) quote = null;
+      } else if (c === "'" || c === '"') quote = c;
+      else if ("([{".includes(c)) depth++;
+      else if (")]}".includes(c) && --depth < 0) {
+        wraps = false;
+        break;
+      }
+    }
+    if (!wraps) break;
+    e = inner.trim();
+  }
+  return e;
+}
+
+// Selora Vision (Frigate) posts what it learns about a tracked object on
+// `<topic_prefix>/tracked_object_update`: the camera, and for a `description`
+// update the text its GenAI wrote. An automation that reacts to one reads
+// `trigger.payload_json`.
+const _VISION_TOPIC_RE = /^[^/#+]+\/tracked_object_update$/;
+// The description, through the filters that only make a match safe or
+// case-blind: `(trigger.payload_json.description | default('') | lower)`.
+const _VISION_DESC = String.raw`\(?\s*trigger\.payload_json\.description(?:\s*\|\s*(?:default\([^()]*\)|lower|string|trim))*\s*\)?`;
+const _VISION_SEARCH_RES = [
+  new RegExp(
+    String.raw`^${_VISION_DESC}\s+is\s+(?:search|match)\(\s*(['"])(.*)\1\s*(?:,\s*ignorecase\s*=\s*\w+\s*)?\)$`,
+    "s",
+  ),
+  new RegExp(
+    String.raw`^${_VISION_DESC}\s*\|\s*regex_(?:search|match)\(\s*(['"])(.*)\1\s*(?:,\s*ignorecase\s*=\s*\w+\s*)?\)$`,
+    "s",
+  ),
+];
+const _VISION_IN_RE = new RegExp(
+  String.raw`^['"]([^'"]+)['"]\s+in\s+${_VISION_DESC}$`,
+);
+const _VISION_WORD_RE = /^[\p{L}\p{N}][\p{L}\p{N}' -]*$/u;
+
+// The words a pattern looks for, when it is only a list of them:
+// `\b(package|parcels?)\b|\bbox(es)?\b(?! truck)` → package, parcel, and box
+// where it is not "box truck". Word boundaries and plural endings are
+// dropped; a negative lookahead after a word is kept with that alternative,
+// since it limits only that match. Anything else (a character class, a
+// wildcard, another optional part or lookaround, a group with letters around
+// it like `deliver(y|ed)` or `(box|bag)es`) gives null, so the chart says the
+// description matches a pattern rather than misquote it.
+function _patternWords(pattern) {
+  const p = String(pattern)
+    .replace(/\\+b/g, "")
+    .replace(/\(\?:/g, "(")
+    .replace(/\((?:e?s)\)\?|s\?/g, "")
+    .replace(/\(\?!(\s*[\p{L}\p{N}][\p{L}\p{N} ]*)\)/gu, "~$1~");
+  if (p.includes("(?")) return null;
+  if (/[\p{L}\p{N}~)]\(|\)[\p{L}\p{N}~(]/u.test(p)) return null;
+  const alts = [];
+  for (const raw of p.replace(/[()]/g, "").split("|")) {
+    const m = raw.trim().match(/^([^~]+?)(?:~([^~]+)~)?$/);
+    if (!m) return null;
+    const word = m[1].trim().replace(/\s+/g, " ").toLowerCase();
+    if (!_VISION_WORD_RE.test(word)) return null;
+    alts.push({
+      word,
+      not: m[2] ? [`${word}${m[2]}`.replace(/\s+/g, " ").toLowerCase()] : [],
+    });
+  }
+  return alts;
+}
+
+// `description is search('…')`, `'parcel' in description`, or several of
+// those joined by `or`: the words the description must mention, each with
+// what it must not be part of (null for a pattern that is more than a list).
+// Null unless every alternative is one of those.
+function _visionMentions(part) {
+  const alts = _splitTopLevel(_unwrapParens(part), "or");
+  if (!alts) return null;
+  const found = [];
+  let listed = true;
+  for (const alt of alts) {
+    const a = _unwrapParens(alt);
+    const inMatch = a.match(_VISION_IN_RE);
+    if (inMatch) {
+      found.push({ word: inMatch[1].toLowerCase(), not: [] });
+      continue;
+    }
+    const search = _VISION_SEARCH_RES.map((re) => a.match(re)).find(Boolean);
+    if (!search) return null;
+    const words = _patternWords(search[2]);
+    if (!words) listed = false;
+    else found.push(...words);
+  }
+  if (!listed) return { visionMentions: null };
+  // A word listed twice is excluded only where every listing excludes it:
+  // `box(?! truck)|box` matches "box truck".
+  const merged = new Map();
+  for (const { word, not } of found) {
+    const prev = merged.get(word);
+    merged.set(word, prev ? prev.filter((x) => not.includes(x)) : not);
+  }
+  // "packages" next to an unrestricted "package" says nothing more.
+  const plural = (w) =>
+    [...merged].some(
+      ([u, not]) => !not.length && (w === `${u}s` || w === `${u}es`),
+    );
+  return {
+    visionMentions: [...merged]
+      .filter(([w, not]) => not.length || !plural(w))
+      .map(([word, not]) => ({ word, not })),
+  };
 }
 
 const _QUOTED_RE = /['"]([^'"]*)['"]/g;
@@ -1510,32 +1687,74 @@ const _CLAUSE_SHAPES = [
     /^states\(\s*['"]([^'"]+)['"]\s*\)\s*(==|!=)\s*['"]([^'"]*)['"]$/,
     (m) => ({ entity: m[1], negated: m[2] === "!=", state: m[3] }),
   ],
+  // An MQTT payload that is not JSON leaves `payload_json` undefined. Next to
+  // a check that reads the payload, which fails without it anyway, it only
+  // keeps that check from erroring; anywhere else it filters messages. A
+  // field's own `is defined` filters messages, so it is never one.
+  [/^trigger\.payload_json\s+is\s+defined$/, () => ({ payloadGuard: true })],
+  [
+    /^trigger\.payload_json\.type\s*==\s*['"]description['"]$/,
+    () => ({ visionDescribed: true }),
+  ],
+  [
+    /^trigger\.payload_json\.camera\s*==\s*['"]([^'"]+)['"]$/,
+    (m) => ({ visionCamera: [m[1]] }),
+  ],
+  [
+    /^trigger\.payload_json\.camera\s+in\s+[[(]((?:\s*['"][^'"]+['"]\s*,?)+)[\])]$/,
+    (m) => ({ visionCamera: [...m[1].matchAll(_QUOTED_RE)].map((q) => q[1]) }),
+  ],
 ];
 
 // The checks of a template that is a conjunction of shapes the chart can
 // phrase — the trigger that fired, the state it left or reached, an entity's
-// state, a numeric comparison. Null when any clause is something else, so a
-// template is either described in full or not at all.
+// state, a numeric comparison, what Selora Vision saw. Null when any clause
+// is something else, so a template is either described in full or not at all.
 function _templateClauses(template) {
   const inner = _templateInner(template);
   if (!inner) return null;
-  const parts = _splitTopLevelAnd(inner);
+  // A top-level `or` is a conjunction of one: the words a description may
+  // mention.
+  const parts =
+    _splitTopLevelAnd(inner) ?? (_visionMentions(inner) ? [inner] : null);
   if (!parts) return null;
   const clauses = [];
+  let payloadGuard = false;
   for (const part of parts) {
     const shape = _CLAUSE_SHAPES.find(([re]) => re.test(part));
     if (shape) {
       const clause = shape[1](part.match(shape[0]));
-      if (!clause.guard) clauses.push(clause);
+      if (clause.payloadGuard) payloadGuard = true;
+      else if (!clause.guard) clauses.push(clause);
     } else if (
       _describeComparisonTemplate(null, `{{ ${part} }}`, () => "x") != null
     ) {
       clauses.push({ comparison: part });
     } else {
-      return null;
+      const mentions = _visionMentions(part);
+      if (!mentions) return null;
+      clauses.push(mentions);
     }
   }
+  const readsPayload = clauses.some(
+    (c) => c.visionDescribed || c.visionCamera || "visionMentions" in c,
+  );
+  if (payloadGuard && !readsPayload) return null;
   return clauses.length ? clauses : null;
+}
+
+// "package, parcel or box"; past five words, "package, …, courier or 6 more".
+function _wordList(words, t) {
+  const shown = words.length > 5 ? words.slice(0, 5) : words.slice(0, -1);
+  const last =
+    words.length > 5 ? t("vision_more", words.length - 5) : words.at(-1);
+  return shown.length ? `${shown.join(", ")}${t("or")}${last}` : last;
+}
+
+// A Frigate camera is named like its entity in the Frigate integration.
+function _visionCameraName(hass, camera) {
+  const eid = `camera.${camera}`;
+  return hass?.states?.[eid] ? fmtEntity(hass, eid) : humanizeToken(camera);
 }
 
 function _describeTemplateClause(hass, clause, t, lang) {
@@ -1551,6 +1770,19 @@ function _describeTemplateClause(hass, clause, t, lang) {
       "cond_triggered_by",
       clause.triggeredBy.map((e) => fmtEntity(hass, e)).join(t("or")),
     );
+  if (clause.visionDescribed) return t("cond_vision_described");
+  if (clause.visionCamera)
+    return t(
+      "cond_vision_camera",
+      clause.visionCamera.map((c) => _visionCameraName(hass, c)).join(t("or")),
+    );
+  if ("visionMentions" in clause) {
+    if (!clause.visionMentions) return t("cond_vision_pattern");
+    const words = clause.visionMentions.map(({ word, not }) =>
+      not.length ? t("vision_word_except", word, not.join(t("or"))) : word,
+    );
+    return t("cond_vision_mentions", _wordList(words, t));
+  }
   const st = fmtState(clause.state, lang);
   if (clause.triggerState === "from")
     return t(clause.negated ? "cond_prev_is_not" : "cond_prev_is", st);
@@ -1879,8 +2111,11 @@ export function describeFlowItem(hass, item, ctx) {
           : humanizeToken(rawEvent).toLowerCase();
     return `${eid} ${ev} ${zone}`.trim();
   }
-  if (p === "mqtt")
+  if (p === "mqtt") {
+    if (_VISION_TOPIC_RE.test(String(item.topic || "")))
+      return t("when_vision_update");
     return item.topic ? t("when_mqtt_topic", item.topic) : t("when_mqtt");
+  }
   if (p === "webhook") return t("when_webhook");
   if (p === "tag") return t("when_tag", item.tag_id || "");
   if (p === "geo_location") return t("when_geo");
