@@ -15,6 +15,7 @@ Data layout::
             "export_sequence": int,   # monotonic, restart-proof
             "last_scan": str,         # ISO-8601
             "health_events": HealthEventState,
+            "credentials": {entry_id: CredentialRecord},
         },
     }
 """
@@ -37,7 +38,7 @@ from .const import (
 )
 
 if TYPE_CHECKING:
-    from .types import HealthEventState, HealthSignal, HealthStoreData
+    from .types import CredentialRecord, HealthEventState, HealthSignal, HealthStoreData
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -407,6 +408,22 @@ class HealthStore:
         the next save, for a change that is safe to lose in a crash."""
         data = await self._get_loaded_data()
         data["meta"]["health_events"] = deepcopy(state)
+        if save:
+            await self._save()
+
+    async def get_credentials(self) -> dict[str, CredentialRecord]:
+        """Each config entry's credential history, by entry id."""
+        data = await self._get_loaded_data()
+        records = data["meta"].get("credentials")
+        return deepcopy(records) if isinstance(records, dict) else {}
+
+    async def set_credentials(
+        self, records: dict[str, CredentialRecord], *, save: bool = True
+    ) -> None:
+        """Replace the credential history; ``save=False`` leaves the write to the
+        scan's own save."""
+        data = await self._get_loaded_data()
+        data["meta"]["credentials"] = deepcopy(records)
         if save:
             await self._save()
 

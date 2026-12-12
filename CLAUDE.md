@@ -245,6 +245,7 @@ because the obvious implementation shipped and broke something quietly.
   excluding rechargeables, and the recorder APIs behind them.
 - `health-events.md` — Health view problems as raised/cleared events and
   aggregate entities, debounced for notifications.
+- `credential-expiry.md` — warning before an integration's sign-in expires.
 - `next-prompt.md` — the predicted next message in the panel composer.
 - `alexa-credential.md` — the OS-delivered Alexa voice credential.
 - `recipe-updates.md` — updating an installed recipe to a newer catalog version.

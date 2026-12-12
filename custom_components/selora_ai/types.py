@@ -1215,6 +1215,16 @@ class HealthEventState(TypedDict):
     issues: dict[str, HealthIssueRecord]
 
 
+class CredentialRecord(TypedDict, total=False):
+    """One config entry's credential history (``health_store`` ``credentials``)."""
+
+    domain: str
+    fingerprint: str  # truncated SHA-256 of the entry's data, never the data
+    since: str  # ISO-8601: when the current credentials appeared
+    failed: bool  # HA already asked to sign in again with these credentials
+    lifetimes: list[float]  # seconds the last few credentials lasted, oldest first
+
+
 class HealthStoreData(TypedDict):
     """Persisted shape of ``health_store``."""
 

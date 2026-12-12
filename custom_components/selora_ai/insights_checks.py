@@ -51,6 +51,8 @@ from .const import (
     HEALTH_OFFLINE_REMOVABLE_SECS,
     HEALTH_STANDBY_REPORT_SECS,
 )
+from .credential_expiry import WARN_BEFORE
+from .credential_expiry import predict as predict_credential_expiries
 from .device_removal import device_is_removable
 from .entity_filter import resolve_ignored_entity_ids
 from .frigate.analysis import (
@@ -77,6 +79,7 @@ if TYPE_CHECKING:
     from .types import (
         CameraReport,
         CheckResult,
+        CredentialRecord,
         Finding,
         ScoreBreakdown,
         ScoreContribution,
@@ -107,6 +110,7 @@ class _CheckContext:
     cameras: CameraReports  # how Frigate analyses each camera
     # Open repairs with their rendered row; None when they couldn't be read.
     repairs: list[tuple[ir.IssueEntry, dict[str, Any]]] | None
+    credentials: dict[str, CredentialRecord]  # each entry's sign-in history
 
 
 @dataclass(frozen=True)
@@ -134,6 +138,12 @@ CHECKS: list[Check] = [
         "Integration errors",
         KIND_DETERMINISTIC,
         lambda c: _check_integration_errors(c),
+    ),
+    Check(
+        "expiring_credentials",
+        "Sign-ins expiring",
+        KIND_DETERMINISTIC,
+        lambda c: _check_expiring_credentials(c),
     ),
     Check(
         "unresponsive_sensors",
@@ -217,6 +227,7 @@ async def async_run_checks(
     # Active Layer-1 health signals feed the device-health checks.
     store = get_health_store(hass)
     signals = await store.get_active_signals() if store is not None else []
+    credentials = await store.get_credentials() if store is not None else {}
 
     # Read here because the checks are synchronous and the text needs the
     # integrations' translation catalogs.
@@ -235,6 +246,7 @@ async def async_run_checks(
         signals,
         cameras or CameraReports(None),
         repairs,
+        credentials,
     )
 
     results: list[CheckResult] = []
@@ -305,7 +317,8 @@ _FLEET_FRACTION_CHECKS = frozenset(
 )
 # Checks listed for information only: their findings never move the score. A
 # media device that is off or asleep is the home working as intended.
-_UNSCORED_CHECKS = frozenset({"standby_media"})
+# An expiring sign-in still works: it is a warning, not lost health.
+_UNSCORED_CHECKS = frozenset({"standby_media", "expiring_credentials"})
 # Relative weight of one affected device inside the fleet fraction, by severity.
 _DEVICE_SEVERITY_WEIGHT = {"critical": 3.0, "warning": 1.0, "info": 0.3}
 # Max points the fleet fraction can subtract (approached as the whole fleet goes
@@ -966,6 +979,53 @@ def _failed_integration_of(
     if not entry_ids or not entry_ids <= failing.keys():
         return None
     return failing[min(entry_ids)]
+
+
+def _check_expiring_credentials(ctx: _CheckContext) -> list[Finding]:
+    """Working integrations whose sign-in is due to expire soon.
+
+    The date is the token's own (a JWT ``exp``) or an estimate from how long
+    the entry's sign-in lasted before (``credential_expiry``). Once it has
+    expired, the integration errors check reports it instead.
+    """
+    now = dt_util.utcnow()
+    findings: list[Finding] = []
+    for exp in predict_credential_expiries(ctx.hass, ctx.credentials, now):
+        if now < exp.warn_from():
+            continue
+        # An estimate that has passed with the sign-in still working was
+        # early; stop warning after a grace period rather than forever.
+        if exp.lifetime is not None and now > exp.expires_at + WARN_BEFORE:
+            continue
+        local = dt_util.as_local(exp.expires_at)
+        day = f"{local:%b} {local.day}"
+        days = max(0, math.ceil((exp.expires_at - now).total_seconds() / 86400))
+        when = "today" if days == 0 else "tomorrow" if days == 1 else f"in {days} days"
+        if exp.exact:
+            detail = f"{exp.title}'s sign-in expires on {day} ({when})."
+        elif now >= exp.expires_at:
+            detail = f"{exp.title}'s sign-in is likely to expire any day now."
+        else:
+            detail = (
+                f"{exp.title}'s sign-in is likely to expire around {day} ({when}), "
+                "judging by how long it lasted before."
+            )
+        findings.append(
+            {
+                "check_id": "expiring_credentials",
+                "severity": "warning",
+                "category": "fix",
+                "title": f"{exp.title} needs you to sign in again soon",
+                "detail": f"{detail} Sign in again before then so its devices keep working.",
+                "entities": [],
+                "action": "Sign in again",
+                "link": f"/config/integrations/integration/{exp.domain}"
+                f"#config_entry={exp.entry_id}",
+                "link_label": "Open in Settings",
+                "ask_ai": False,
+            }
+        )
+    return findings
 
 
 def _check_integration_errors(ctx: _CheckContext) -> list[Finding]:
