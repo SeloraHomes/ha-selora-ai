@@ -112,16 +112,16 @@ describe("renderAgentSteps", () => {
     expect(out).not.toContain("Search entities");
   });
 
-  it("folds as soon as the first token streams in", () => {
+  it("keeps the current step while words stream in", () => {
     const out = ser(
       renderAgentSteps(host(), {
         _streaming: true,
-        content: "Yes",
+        content: "Let me check",
         steps: READS,
       }),
     );
-    expect(out).toContain("4 steps");
-    expect(out).not.toContain("List dashboards");
+    expect(out).toMatch(/agent-steps-live-in[^>]*>Search entities</);
+    expect(out).not.toContain("agent-steps-summary");
   });
 
   it("counts a repeated read once", () => {
@@ -147,16 +147,18 @@ describe("renderAgentSteps", () => {
     expect(msg._stepsOpen).toBe(false);
   });
 
-  it("names a step still running after the fold", () => {
-    const out = ser(
-      renderAgentSteps(host(), {
-        _streaming: true,
-        content: "Let me check",
-        steps: [...READS, step("5", "Update dashboard card", "active")],
-      }),
-    );
-    expect(out).toContain("5 steps · Update dashboard card");
-    expect(out).toContain("mdi:loading");
+  it("folds only once the turn has finished", () => {
+    const msg = {
+      _streaming: true,
+      content: "Let me check",
+      steps: [...READS, step("5", "Update dashboard card", "active")],
+    };
+    const live = ser(renderAgentSteps(host(), msg));
+    expect(live).toMatch(/agent-steps-live-in[^>]*>Update dashboard card</);
+    expect(live).not.toContain("5 steps");
+    msg._streaming = false;
+    msg.steps = [...READS, step("5", "Update dashboard card")];
+    expect(ser(renderAgentSteps(host(), msg))).toContain("5 steps");
   });
 
   it("tints the summary when a step warned", () => {

@@ -75,14 +75,13 @@ function _dedupeSteps(steps) {
 
 // Render a message's activity timeline, or "" when it has none.
 //
-// Most people don't care which reads the model made, so the timeline is
-// folded behind a one-line summary ("4 steps") once the reply has words to
-// show. Until then the steps ARE the progress (the turn would otherwise sit on
-// three dots and land all at once), so a reply still waiting for its first
-// token shows the step it is on, one line replaced in place as the next one
-// starts. A step still running after the fold (a later tool round) names
-// itself on the summary line with a spinner, and a warning or an error tints
-// the summary so the fold never hides one.
+// While the turn runs, the steps ARE the progress (it would otherwise sit on
+// three dots and land all at once), so it shows the step it is on, one line
+// replaced in place as the next one starts. Prose the model writes between
+// tool rounds does not end that: only the finished turn folds the steps
+// behind a one-line summary ("4 steps"), since most people don't care which
+// reads the model made. A warning or an error tints the summary so the fold
+// never hides one.
 export function renderAgentSteps(host, msg) {
   const steps = msg?.steps;
   if (!Array.isArray(steps) || steps.length === 0) return "";
@@ -90,7 +89,7 @@ export function renderAgentSteps(host, msg) {
   if (items.length === 0) return "";
   // The live line reads the steps in arrival order: deduping keeps a repeated
   // step at its FIRST position, so after A, B, A it would still name B.
-  if (msg._streaming && !msg.content) {
+  if (msg._streaming) {
     return _renderCurrent(
       msg,
       steps.filter((s) => s?.label),
