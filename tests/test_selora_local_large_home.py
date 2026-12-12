@@ -10,6 +10,8 @@ model was shown.
 
 from __future__ import annotations
 
+import re
+
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
@@ -538,3 +540,127 @@ async def test_the_models_plural_command_is_kept(hass: HomeAssistant, sentence: 
         assert "state=on;" in _line(turn.user_turn, eid)
     assert turn.result.get("intent") != "clarification"
     assert set(turn.calls[0]["target"]["entity_id"]) == _OFFICE_LIGHTS
+
+
+# What the benchmark's 14B was sent at e0204d43, where it turned the office
+# lights off, plus the stair light the IR exclude pattern hid then (section 3).
+# Its answer to this turn flips on changes this small, so the block is pinned.
+_PLURAL_FROM_THE_OFFICE = [
+    "light.kitchen_under_cabinet_lights",
+    "light.patio_lights",
+    "light.basement_lights",
+    "switch.christmas_lights",
+    "light.office_lamp",
+    "light.office_desk_lamp",
+    "light.office_ceiling_light",
+    "light.kitchen_ceiling_light",
+    "light.kitchen_island_pendants",
+    "light.living_room_ceiling_light",
+    "light.living_room_floor_lamp",
+    "light.dining_room_chandelier",
+    "light.hallway_light",
+    "light.entry_light",
+    "light.garage_light",
+    "light.front_porch_light",
+    "light.basement_stair_light",
+    "light.laundry_light",
+    "light.upstairs_hallway_light",
+    "light.primary_bedroom_ceiling_light",
+    "light.primary_bedroom_nightstand_lamp",
+    "light.primary_bathroom_vanity_light",
+    "light.kids_room_light",
+    "light.kids_room_nightlight",
+    "light.kids_bathroom_light",
+    "light.guest_room_light",
+]
+
+
+@pytest.mark.parametrize("sentence", ["Turn off the lights", "Lights off please"])
+async def test_the_plural_reaches_the_model_as_it_did(hass: HomeAssistant, sentence: str) -> None:
+    devices = build_large_home(hass, {**_OFFICE_ON, "light.living_room_floor_lamp": "on"})
+    turn = await run_turn(
+        hass, sentence, handlers=False, speaker_device_id=devices["Office Speaker"]
+    )
+    assert turn.user_turn is not None
+    head, block = turn.user_turn.split("AVAILABLE ENTITIES:\n", 1)
+    assert head.endswith("SPEAKER LOCATION:\n  area=Office; floor=Ground\n\n")
+    assert re.findall(r"entity_id=([^;]+);", block) == _PLURAL_FROM_THE_OFFICE
+
+
+# ── 9. A light named by the end of its name ─────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    ["Turn on the desk lamp", "Switch on the office desk lamp", "Turn on the desk lamp, please"],
+)
+async def test_the_desk_lamp_is_the_office_desk_lamp(hass: HomeAssistant, sentence: str) -> None:
+    """ "desk lamp" ends one light's name, next to "Office Lamp" and the bedroom lamps."""
+    build_large_home(hass)
+    turn = await run_turn(hass, sentence)
+    assert [(c["service"], c["target"]["entity_id"]) for c in turn.calls] == [
+        ("light.turn_on", "light.office_desk_lamp")
+    ]
+
+
+async def test_the_desk_lamp_reaches_the_model_first(hass: HomeAssistant) -> None:
+    build_large_home(hass)
+    turn = await run_turn(hass, "Turn on the desk lamp", handlers=False)
+    assert turn.user_turn is not None
+    entities = turn.user_turn.split("AVAILABLE ENTITIES:\n", 1)[1].splitlines()
+    assert "entity_id=light.office_desk_lamp;" in entities[0]
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # Four lights end in "ceiling light": a question for the model.
+        "Turn on the ceiling light",
+        # "light"/"lamp" alone names no light.
+        "Turn on the lamp",
+        # The light named is the one to leave alone.
+        "Turn off all lights except the desk lamp",
+        "Turn off all the lights except the office desk lamp",
+        "Don't turn on the desk lamp",
+        # The kitchen holds no desk lamp.
+        "Turn on the desk lamp in the kitchen",
+        # Two lights named: one target would drop the other.
+        "Turn on the office lamp and the desk lamp",
+        "Turn on the desk lamp and the vanity light",
+        "Turn on the desk lamp and the vanity light in the office",
+        # A fan too: a light-only command would drop it.
+        "Turn on the desk lamp and the fan",
+        "Turn on the desk lamp and the plug",
+        "Turn on the desk lamp and the chandelier",
+        "Turn on the desk lamp, plug",
+        # A clause left to the model takes the sentence with it.
+        "Turn on the desk lamp, then turn off the kitchen lights except the island pendants,"
+        " then turn off the office lamp",
+    ],
+)
+async def test_a_light_named_but_not_meant_is_left_to_the_model(
+    hass: HomeAssistant, sentence: str
+) -> None:
+    build_large_home(hass, {"light.office_desk_lamp": "on"})
+    turn = await run_turn(hass, sentence)
+    assert turn.calls == []
+
+
+async def test_the_longest_ending_wins(hass: HomeAssistant) -> None:
+    build_large_home(hass)
+    turn = await run_turn(hass, "Turn on the bedroom ceiling light")
+    assert [c["target"]["entity_id"] for c in turn.calls] == ["light.primary_bedroom_ceiling_light"]
+
+
+async def test_the_place_named_narrows_the_ending(hass: HomeAssistant) -> None:
+    """Four lights end in "ceiling light"; the office holds one."""
+    build_large_home(hass)
+    turn = await run_turn(hass, "Turn on the ceiling light in the office")
+    assert [c["target"]["entity_id"] for c in turn.calls] == ["light.office_ceiling_light"]
+
+
+async def test_a_place_without_lights_is_still_the_place_named(hass: HomeAssistant) -> None:
+    build_large_home(hass)
+    ar.async_get(hass).async_create("Workshop")
+    turn = await run_turn(hass, "Turn on the desk lamp in the workshop")
+    assert turn.calls == []

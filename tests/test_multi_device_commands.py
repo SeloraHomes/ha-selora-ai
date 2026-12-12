@@ -370,7 +370,7 @@ def test_the_local_model_turns_off_a_whole_floor_in_one_call() -> None:
     lights = [f"light.up_{i}" for i in range(16)]
     handler = _CommandsLightMixin()
     handler._light_scope_targets = lambda _msg, _lights: lights  # type: ignore[method-assign]
-    handler._resolve_named_light = lambda _msg, _lights: None  # type: ignore[method-assign]
+    handler._resolve_named_light = lambda _msg, _lights: (None, False)  # type: ignore[method-assign]
 
     calls, _response = handler._light_clause_calls("turn off the upstairs lights", [])
 
