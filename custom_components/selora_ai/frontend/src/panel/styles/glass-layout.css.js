@@ -35,17 +35,48 @@ export const glassLayoutStyles = css`
     background: transparent;
   }
 
-  /* The halos are centred on the composer's edges, their inner half meant to
-     sit under it. Glass would show that half through the middle of the
-     composer (unblurred while the page fades in), so only the outer half is
-     drawn. */
+  /* The halos rise from the composer's edges. The flat page centres an
+     ellipse on each edge, its inner half hidden under the opaque composer;
+     glass would show that half through it, and cutting it off leaves the
+     outer half as a band that floats off the edge wherever the composer is
+     not exactly the height the area assumes. So here each halo is a dome
+     anchored on the composer itself (.composer-wrap is its box: nothing
+     else in it takes room), brightest where it meets the border. */
   :host([dark]) .welcome-composer-area::before,
-  :host([dark]) .dock-composer-area::before {
-    clip-path: inset(0 0 50% 0);
-  }
   :host([dark]) .welcome-composer-area::after,
+  :host([dark]) .dock-composer-area::before,
   :host([dark]) .dock-composer-area::after {
-    clip-path: inset(50% 0 0 0);
+    content: none;
+  }
+  :host([dark]) .welcome-composer-area .composer-wrap {
+    --halo-width: 70%;
+    --halo-height: 18px;
+  }
+  :host([dark]) .dock-composer-area .composer-wrap {
+    --halo-width: 60%;
+    --halo-height: 12px;
+  }
+  :host([dark]) .composer-wrap::before,
+  :host([dark]) .composer-wrap::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    width: var(--halo-width, 60%);
+    max-width: 520px;
+    height: var(--halo-height, 12px);
+    pointer-events: none;
+    --halo:
+      rgba(251, 191, 36, 0.5) 0%, rgba(245, 158, 11, 0.2) 35%,
+      rgba(245, 158, 11, 0.05) 65%, transparent 100%;
+  }
+  :host([dark]) .composer-wrap::before {
+    bottom: 100%;
+    background: radial-gradient(ellipse 50% 100% at 50% 100%, var(--halo));
+  }
+  :host([dark]) .composer-wrap::after {
+    top: 100%;
+    background: radial-gradient(ellipse 50% 100% at 50% 0%, var(--halo));
   }
 
   /* The user bubble's base rule is !important (it beats inline theme
