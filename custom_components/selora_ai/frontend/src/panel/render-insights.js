@@ -74,12 +74,14 @@ function _askPrompt(rec) {
   if (rec.entities && rec.entities.length) {
     parts.push(`Affected entities: ${rec.entities.join(", ")}.`);
   }
-  // Advisory framing: explain + options. WITHOUT the "don't change anything"
-  // guard the architect reads "how do I fix it" on an automation finding as
-  // "build the automation" and switches into automation-creation mode.
+  // Without the "nothing new" guard the architect reads "how do I fix it" on
+  // an automation finding as "build the automation". The fix itself is often
+  // a delete or an edit (a duplicate automation), so the reply may offer it:
+  // every change in chat waits on the user's confirmation card.
   parts.push(
-    "Please explain what's going on and what my options are. Just advise — " +
-      "don't create or change any automations, scenes, or devices.",
+    "Please explain what's going on and recommend what to do. Don't create " +
+      "any new automations, scenes, or devices. If the fix is to delete or " +
+      "change something, offer it so I can confirm.",
   );
   return parts.join(" ");
 }

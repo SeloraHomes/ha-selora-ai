@@ -730,3 +730,21 @@ async def test_a_history_answer_tiles_only_what_it_read(
 
     assert not turn.errors
     assert ("[[entities:media_player.living_room]]" in turn.done["response"]) is tile
+
+
+def test_an_entity_id_in_code_is_context_not_a_tile() -> None:
+    """A device the reply names as `climate.heatpump` is context: no tile for
+    the id, nor for the same device named in prose ("the heat pump")."""
+    text = (
+        "Both automations are enabled and target `climate.heatpump`.\n\n"
+        "Both set the heat pump to heat."
+    )
+    entities = [_ent("climate.heatpump", "HeatPump")]
+    assert _inject_entity_markers(text, entities, prose_scope={"climate.heatpump"}) == text
+
+
+def test_a_device_named_only_in_prose_still_tiles() -> None:
+    text = "Yes, the heat pump is heating."
+    entities = [_ent("climate.heatpump", "HeatPump")]
+    out = _inject_entity_markers(text, entities, prose_scope={"climate.heatpump"})
+    assert out.endswith("[[entities:climate.heatpump]]")
