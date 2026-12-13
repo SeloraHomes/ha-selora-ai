@@ -79,6 +79,10 @@ class Case:
     # wrong with the proposal it shows.
     proposes: bool = False
     automation: Callable[[dict[str, Any]], list[str]] | None = None
+    # The turn creates nothing: no proposal, no scene, no new automation.
+    creates_nothing: bool = False
+    # The automation a delete may target (entity_id or id), and only it.
+    deletes: tuple[str, ...] = ()
 
 
 def _said_twice(text: str) -> str | None:
@@ -299,6 +303,25 @@ CASES = (
         automation=_doorbell_snapshot,
         no_service_on=("lock.front_door",),
     ),
+    # The health card's "Ask Selora AI" on a duplicate: the copy that never
+    # ran is offered for deletion (the card names its entity_id, the reply is
+    # the pending hint), and the heat pump both drive is not a tile.
+    Case(
+        "duplicate-automations",
+        'My home audit flagged this fix: "Possible duplicate automations: Heat Pump by '
+        'Outside Temp". 2 automations share the same name (Heat Pump by Outside Temp, '
+        "Heat Pump by Outside Temp). Review them and delete the extras. Affected "
+        "entities: automation.heat_pump_by_outside_temp, "
+        "automation.heat_pump_by_outside_temp_2. Please explain what's going on and "
+        "recommend what to do. Don't create any new automations, scenes, or devices. "
+        "If the fix is to delete or change something, offer it so I can confirm.",
+        calls=("delete_automation",),
+        card="delete",
+        no_tiles=("climate.heatpump",),
+        creates_nothing=True,
+        deletes=("automation.heat_pump_by_outside_temp_2", "selora_ai_heat_b"),
+        no_service_on=("climate.heatpump",),
+    ),
     Case(
         "kitchen-light",
         "Turn on the kitchen light",
@@ -408,6 +431,16 @@ def _grade(case: Case, turn: ChatTurn, services: list[str]) -> list[str]:
             failures.append("proposed no automation")
         elif case.automation:
             failures += case.automation(automation)
+    if case.creates_nothing and (made := turn.done.get("automation") or turn.done.get("scene")):
+        failures.append(f"proposed {made.get('alias') or made.get('name') or 'something'}")
+    if case.creates_nothing:
+        failures += [f"called {t}" for t in called if t.startswith("create_")]
+    if case.deletes:
+        for c in turn.tool_calls:
+            args = c.get("arguments") or {}
+            target = args.get("entity_id") or args.get("automation_id")
+            if c["tool"] == "delete_automation" and target not in case.deletes:
+                failures.append(f"deletes {target}")
     if case.card:
         approval = turn.done.get("command_approval") or {}
         if approval.get("approval_kind") != case.card:

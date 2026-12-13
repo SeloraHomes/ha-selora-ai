@@ -2184,6 +2184,9 @@ _ENTITY_ID_RE = re.compile(r"^[a-z_]+\.[a-z0-9_\-]+$")
 # or as the suffix after `— `).
 _INLINE_ENTITY_ID_RE = re.compile(r"(?<![a-z0-9_.])([a-z_]+\.[a-z0-9_\-]+)(?![a-z0-9_.])")
 
+# An inline code span (`…`), fenced blocks having been stashed already.
+_INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
+
 # A line that consists ONLY of one entity marker (with optional
 # surrounding whitespace). Used to detect a LLM-emitted trailing marker
 # that we want to move inline.
@@ -2319,6 +2322,10 @@ def _inject_entity_markers(
          (media_player.kitchen) and surface spurious tiles. With
          *prose_scope* (the entities the turn's tools read or acted on),
          a name only matches one of those.
+         A device the reply writes as an entity_id in inline code is
+         skipped, name and id alike: the prompt has the model write a
+         device that is context that way, and a missing tile costs less
+         than one that makes the reply look about the device.
 
     Entities the LLM already wrapped in a marker are never double-marked.
 
@@ -2697,6 +2704,12 @@ def _inject_entity_markers(
     # match against media_player.kitchen and surface spurious tiles.
     prose_eids: list[str] = []
     fallback_mode = not already and not captured_in_bullets
+    # The prompt has the model write a device that is context, not the
+    # subject, as its raw entity_id in code: that is its choice of no tile,
+    # and the device's name elsewhere in the reply is the same mention.
+    as_code = {
+        eid for span in _INLINE_CODE_RE.findall(text) for eid in _INLINE_ENTITY_ID_RE.findall(span)
+    }
 
     def _under_cap() -> bool:
         return len(captured_in_bullets) + len(prose_eids) < _AUTO_MARKER_MAX_IDS
@@ -2717,6 +2730,7 @@ def _inject_entity_markers(
                     eid in captured_in_bullets
                     or eid in prose_eids
                     or eid in already
+                    or eid in as_code
                     or (prose_scope is not None and eid not in prose_scope)
                     or not _under_cap()
                 ):
@@ -2768,7 +2782,13 @@ def _inject_entity_markers(
                 if not _under_cap():
                     break
                 eid = ent.get("entity_id")
-                if not eid or eid in already or eid in captured_in_bullets or eid in prose_eids:
+                if (
+                    not eid
+                    or eid in already
+                    or eid in captured_in_bullets
+                    or eid in prose_eids
+                    or eid in as_code
+                ):
                     continue
                 if re.search(rf"(?<![a-z0-9_.]){re.escape(eid)}(?![a-z0-9_.])", line):
                     prose_eids.append(eid)

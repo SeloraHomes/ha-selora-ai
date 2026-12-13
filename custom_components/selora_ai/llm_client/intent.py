@@ -146,7 +146,9 @@ def _low_context_keywords(user_message: str) -> set[str]:
 # verbs because rules like "every morning turn on the lights" contain
 # both. Anything unrecognised falls through to "command" (default LoRA).
 _AUTOMATION_PATTERNS = (
-    re.compile(r"\b(automate|automation|schedule|schedul(ed|ing))\b"),
+    # "automation.heat_pump" is an entity id the message names, not a request
+    # to build one: the lookahead skips the domain prefix.
+    re.compile(r"\b(automate|automation|schedule|schedul(ed|ing))\b(?!\.\w)"),
     re.compile(
         r"\bevery\s+(day|morning|night|evening|afternoon|hour|minute|"
         r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
@@ -835,7 +837,7 @@ _META_HELP = re.compile(
 # stuck on "Building automation..." when the stream returns a
 # ``delayed_command`` block instead.
 _DEFINITE_AUTOMATION = re.compile(
-    r"\b(automate|automation|schedule[ds]?|scheduling)\b"
+    r"\b(automate|automation|schedule[ds]?|scheduling)\b(?!\.\w)"
     r"|\bevery\s+(day|morning|night|evening|afternoon|hour|minute|"
     r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekday|weekend)\b"
     r"|\b(when|whenever|if)\b.{0,40}\b(then|do|turn|start|stop|set|send|notify|alert)\b"

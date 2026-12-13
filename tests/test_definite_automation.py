@@ -150,3 +150,17 @@ def test_definite_automation_excludes_instructional_questions(message: str) -> N
     spinner, even though they contain action verbs + the automation
     anchor. The user wants docs, not a proposal."""
     assert _is_definite_automation(message) is False
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Affected entities: automation.heat_pump_by_outside_temp, "
+        "automation.heat_pump_by_outside_temp_2. Please explain what's going on.",
+        "why is schedule.office_hours off?",
+        "tell me about automation.porch_light",
+    ],
+)
+def test_definite_automation_ignores_entity_ids(message: str) -> None:
+    """An entity id's domain prefix is not a request to build an automation."""
+    assert _is_definite_automation(message) is False

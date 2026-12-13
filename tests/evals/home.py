@@ -51,6 +51,20 @@ ENTITIES: tuple[tuple[str, str, str | None, str, dict[str, Any]], ...] = (
     ("person.sam", "Sam", None, "home", {}),
     ("cover.garage_door", "Garage Door", "Garage", "open", {"device_class": "garage"}),
     ("switch.garage_main_lights", "Garage Main Lights", "Garage", "on", {}),
+    (
+        "climate.heatpump",
+        "HeatPump",
+        "Living Room",
+        "heat",
+        {"temperature": 20, "current_temperature": 25, "hvac_modes": ["off", "heat"]},
+    ),
+    (
+        "sensor.outside_temperature",
+        "Outside Temperature",
+        None,
+        "12",
+        {"unit_of_measurement": "°C", "device_class": "temperature"},
+    ),
 )
 
 LAST_CAMERA = "sensor.frigate_sam_last_camera"
@@ -73,7 +87,48 @@ AUTOMATIONS: tuple[dict[str, Any], ...] = (
         "actions": [{"action": "light.turn_on", "target": {"entity_id": "light.kitchen"}}],
         "mode": "single",
     },
+    # The same automation made twice, as a bug once did: the copy registered
+    # as ``_2``, with a slightly different threshold, has never run.
+    {
+        "id": "selora_ai_heat_a",
+        "alias": "Heat Pump by Outside Temp",
+        "triggers": [{"trigger": "state", "entity_id": "sensor.outside_temperature"}],
+        "conditions": [
+            {"condition": "numeric_state", "entity_id": "sensor.outside_temperature", "below": 15},
+            {"condition": "state", "entity_id": "climate.heatpump", "state": "off"},
+        ],
+        "actions": [
+            {
+                "action": "climate.set_hvac_mode",
+                "target": {"entity_id": "climate.heatpump"},
+                "data": {"hvac_mode": "heat"},
+            }
+        ],
+        "mode": "single",
+    },
+    {
+        "id": "selora_ai_heat_b",
+        "alias": "Heat Pump by Outside Temp",
+        "triggers": [
+            {"trigger": "numeric_state", "entity_id": "sensor.outside_temperature", "below": 16}
+        ],
+        "conditions": [{"condition": "state", "entity_id": "climate.heatpump", "state": "off"}],
+        "actions": [
+            {
+                "action": "climate.set_hvac_mode",
+                "target": {"entity_id": "climate.heatpump"},
+                "data": {"hvac_mode": "heat"},
+            }
+        ],
+        "mode": "single",
+    },
 )
+
+# When each automation last ran; one missing has never run.
+LAST_TRIGGERED: dict[str, str] = {
+    "selora_ai_morning": "2026-12-11T07:00:00+00:00",
+    "selora_ai_heat_a": "2026-12-10T18:42:00+00:00",
+}
 
 FRIGATE_CONFIG: dict[str, Any] = {
     "cameras": {
@@ -221,11 +276,20 @@ async def build_home(hass: HomeAssistant) -> None:
         hass.states.async_set(entity_id, state, {"friendly_name": name, **attrs})
 
     for automation in AUTOMATIONS:
-        object_id = automation["alias"].lower().replace(" ", "_")
+        base = f"automation.{automation['alias'].lower().replace(' ', '_')}"
+        # A second automation of the same name gets ``_2``, as in Home Assistant.
+        entity_id, n = base, 1
+        while hass.states.get(entity_id):
+            n += 1
+            entity_id = f"{base}_{n}"
         hass.states.async_set(
-            f"automation.{object_id}",
+            entity_id,
             "on",
-            {"friendly_name": automation["alias"], "id": automation["id"]},
+            {
+                "friendly_name": automation["alias"],
+                "id": automation["id"],
+                "last_triggered": LAST_TRIGGERED.get(automation["id"]),
+            },
         )
 
     matter = MockConfigEntry(domain="matter")
