@@ -46,6 +46,7 @@ import {
 } from "./panel/composer-draft.js";
 import { renderSceneCard, renderScenes } from "./panel/render-scenes.js";
 import { renderSettings } from "./panel/render-settings.js";
+import { releaseTabsThumb, syncTabsThumb } from "./panel/tabs-thumb.js";
 import { catalogUrlOverride, installDevConsole } from "./panel/dev-tools.js";
 import { renderTelemetryConsent } from "./panel/render-telemetry-consent.js";
 import { renderStaleCodeNotice } from "./panel/render-stale-code-notice.js";
@@ -1194,6 +1195,7 @@ class SeloraAIPanel extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     this._dropFileAccessSubscription();
+    releaseTabsThumb(this);
     releasePanelContainer(this._panelContainer);
     this._panelContainer = null;
     if (this._unsubscribeRecipeEntityRegistry) {
@@ -2206,6 +2208,7 @@ class SeloraAIPanel extends LitElement {
     this.toggleAttribute("quota-exceeded", !!this._quotaAlert);
     // Reflect active LLM activity so CSS can pulse the header glow line.
     this.toggleAttribute("processing", !!(this._streaming || this._loading));
+    syncTabsThumb(this, changedProps);
     fitComposerToPrediction(this);
     restoreComposerDraft(this);
     fitComposerToValue(this);
@@ -4888,6 +4891,7 @@ class SeloraAIPanel extends LitElement {
             >Selora AI</span
           >
           <div class="tabs-center">
+            <span class="tabs-thumb" aria-hidden="true"></span>
             <div
               class="tab ${this._activeTab === "chat" ? "active" : ""}"
               @click=${() => {

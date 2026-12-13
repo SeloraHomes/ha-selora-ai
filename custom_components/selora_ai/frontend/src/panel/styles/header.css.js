@@ -158,15 +158,35 @@ export const headerStyles = css`
     font-size: var(--ha-font-size-xl, 20px);
     font-weight: var(--ha-font-weight-normal, 400);
   }
+  /* The tabs are navigation, not actions: one track holding them all, with a
+     single highlight (the thumb) that slides to the active one
+     (panel/tabs-thumb.js places it). Pills of their own would read as six
+     more buttons next to the page's. */
   .tabs-center {
     position: absolute;
     left: 50%;
-    transform: translateX(-50%);
+    top: 50%;
+    transform: translate(-50%, -50%);
     display: flex;
     align-items: center;
-    gap: 6px;
-    height: 100%;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.04);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
     pointer-events: auto;
+  }
+  :host([dark]) .tabs-center {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 244, 222, 0.045) 0%,
+      rgba(255, 244, 222, 0.015) 100%
+    );
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 236, 200, 0.1),
+      var(--selora-glass-edges);
+    -webkit-backdrop-filter: var(--selora-glass-blur);
+    backdrop-filter: var(--selora-glass-blur);
   }
   /* Narrow layout: hide centered tabs, they live in the Selora menu instead */
   :host([narrow]) .tabs-center {
@@ -181,9 +201,51 @@ export const headerStyles = css`
     font-size: var(--ha-font-size-l, 18px);
     margin-left: 8px;
   }
+  .tabs-thumb {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 0;
+    width: var(--thumb-w, 0px);
+    transform: translateX(var(--thumb-x, 0px));
+    border-radius: 999px;
+    background: var(--card-background-color, #fff);
+    box-shadow:
+      0 1px 3px rgba(0, 0, 0, 0.12),
+      inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+      width 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.2s ease;
+  }
+  .tabs-center.has-thumb .tabs-thumb {
+    opacity: 1;
+  }
+  .tabs-center.thumb-settling .tabs-thumb {
+    transition: none;
+  }
+  :host([dark]) .tabs-thumb {
+    background: linear-gradient(
+      180deg,
+      rgba(253, 224, 71, 0.26) 0%,
+      rgba(252, 211, 77, 0.12) 100%
+    );
+    box-shadow:
+      inset 0 0 0 1px rgba(253, 224, 71, 0.55),
+      var(--selora-glass-edges-gold),
+      0 0 18px -6px rgba(253, 224, 71, 0.5);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tabs-thumb {
+      transition: opacity 0.2s ease;
+    }
+  }
   .tab {
     position: relative;
-    padding: 8px 16px;
+    z-index: 1;
+    padding: 6px 14px;
     cursor: pointer;
     font-size: 13px;
     font-weight: 500;
@@ -191,13 +253,9 @@ export const headerStyles = css`
     text-transform: uppercase;
     color: var(--app-header-text-color, var(--primary-text-color));
     opacity: 0.55;
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 999px;
     transition:
       opacity 0.25s,
-      background 0.25s,
-      border-color 0.25s,
       color 0.25s;
     white-space: nowrap;
     user-select: none;
@@ -206,29 +264,13 @@ export const headerStyles = css`
   }
   .tab:hover {
     opacity: 0.85;
-    background: rgba(255, 255, 255, 0.1);
-    border-color: rgba(255, 255, 255, 0.12);
   }
   .tab.active {
     opacity: 1;
-    font-weight: 600;
-    color: var(--selora-accent-text);
-    background: rgba(251, 191, 36, 0.1);
-    border-color: rgba(251, 191, 36, 0.25);
-  }
-  /* Light mode */
-  :host(:not([dark])) .tab {
-    background: rgba(0, 0, 0, 0.05);
-    border-color: rgba(0, 0, 0, 0.1);
-  }
-  :host(:not([dark])) .tab:hover {
-    background: rgba(0, 0, 0, 0.08);
-    border-color: rgba(0, 0, 0, 0.15);
-  }
-  :host(:not([dark])) .tab.active {
     color: var(--primary-text-color);
-    background: rgba(0, 0, 0, 0.08);
-    border-color: rgba(0, 0, 0, 0.2);
+  }
+  :host([dark]) .tab.active {
+    color: #fff;
   }
   .tab-inner {
     display: inline-flex;
