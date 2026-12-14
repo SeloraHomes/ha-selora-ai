@@ -196,34 +196,52 @@ export const cardElementStyles = css`
   .burger-item.danger:hover {
     background: rgba(244, 67, 54, 0.08);
   }
+  /* Renaming happens in the title's place, on its line: the field and its
+     save button are 28px against the title's 20px line, and give the
+     difference back in negative margins so the row does not grow. */
   .rename-input {
     flex: 1;
+    min-width: 0;
+    max-width: 480px;
+    height: 28px;
+    margin-block: -4px;
+    box-sizing: border-box;
+    font: inherit;
     font-size: 14px;
     font-weight: 600;
     border: 1px solid var(--selora-accent);
     border-radius: 8px;
-    padding: 4px 8px;
+    padding: 0 10px;
     outline: none;
-    background: var(--card-background-color, #fff);
+    background: var(--selora-glass-tint, var(--card-background-color, #fff));
     color: var(--primary-text-color);
-    min-width: 0;
+    box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.15);
     transition: border-color 0.3s;
   }
+  .rename-input::selection {
+    background: rgba(251, 191, 36, 0.35);
+  }
   .rename-save-btn {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    margin-block: -4px;
+    padding: 0;
     background: var(--selora-accent);
     border: none;
     border-radius: 8px;
-    color: #fff;
+    color: #000;
     cursor: pointer;
-    padding: 4px 6px;
-    margin-left: 4px;
     line-height: 1;
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    transition: background 0.3s;
+    justify-content: center;
+    transition:
+      background 0.3s,
+      box-shadow 0.3s;
   }
   .rename-save-btn:hover {
-    background: #d97706;
+    background: var(--selora-accent-light);
     box-shadow: var(--selora-glow);
   }
 

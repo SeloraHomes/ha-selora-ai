@@ -562,7 +562,7 @@ export function renderAutomationIdentity(alias, description, opts = {}) {
       <div class="auto-row-name">
         ${
           nameOverride
-            ? nameOverride
+            ? html`<div class="auto-row-title-row">${nameOverride}</div>`
             : html`<div class="auto-row-title-row">
                 <span class="auto-row-title">${alias}</span>
                 ${
