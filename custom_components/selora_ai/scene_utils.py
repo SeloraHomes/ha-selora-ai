@@ -22,7 +22,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 
-from .const import SCENE_ID_PREFIX
+from .const import SCENE_ID_PREFIX, SCENE_LEGACY_NAME_PREFIX
 from .entity_capabilities import scene_exclusion, scene_supports
 from .scene_state_mapper import validate_entity_states
 
@@ -332,7 +332,7 @@ async def async_create_scene(
 
         scene_entry: dict[str, Any] = {
             "id": scene_id,
-            "name": f"[Selora AI] {name}",
+            "name": name,
             "entities": entities,
         }
         if icon := str(scene_data.get("icon") or "").strip():
@@ -385,14 +385,7 @@ async def async_create_scene(
         # Resolve the authoritative entity_id.  The entity registry is the
         # single source of truth (HA may suffix the slug when names collide).
         # Fall back to probing ``scene.<id>`` and ``scene.<slug(name)>``.
-        registry = er.async_get(hass)
-        resolved_entity_id = registry.async_get_entity_id("scene", "homeassistant", scene_id)
-        if resolved_entity_id is None:
-            # Not in the entity registry — try state-based probes
-            for candidate in (f"scene.{scene_id}", f"scene.{slugify(f'[Selora AI] {name}')}"):
-                if hass.states.get(candidate) is not None:
-                    resolved_entity_id = candidate
-                    break
+        resolved_entity_id = resolve_scene_entity_id(hass, scene_id, name)
 
         if resolved_entity_id is None:
             await hass.async_add_executor_job(_rollback)
@@ -407,6 +400,10 @@ async def async_create_scene(
                 "Ensure 'scene:' is included in your configuration.yaml."
             )
 
+    from .automation_utils import async_label_as_selora  # noqa: PLC0415
+
+    await async_label_as_selora(hass, resolved_entity_id)
+
     import yaml  # noqa: PLC0415
 
     from .scene_store import scene_content_hash  # noqa: PLC0415
@@ -418,7 +415,7 @@ async def async_create_scene(
         "name": name,
         "entity_count": len(entities),
         "entity_id": resolved_entity_id,
-        "content_hash": scene_content_hash(scene_id, f"[Selora AI] {name}", entities),
+        "content_hash": scene_content_hash(scene_id, name, entities),
         "scene": sanitized_scene,
         "scene_yaml": yaml.dump(sanitized_scene, default_flow_style=False, allow_unicode=True),
     }
@@ -432,25 +429,27 @@ def resolve_scene_entity_id(
     """Resolve the actual HA entity_id for a scene.
 
     Checks the entity registry first (authoritative), then falls back to
-    state-based probes.  The name-based probe uses both the prefixed name
-    (``[Selora AI] <name>``, which is how scenes are written to YAML) and
-    the bare name.  Returns ``None`` when the scene is not loaded.
+    state-based probes.  The name-based probe tries the name and the legacy
+    prefixed one (a scene written before the label slugged ``[Selora AI]
+    <name>``).  Returns ``None`` when the scene is not loaded.
     """
     registry = er.async_get(hass)
     entity_id = registry.async_get_entity_id("scene", "homeassistant", scene_id)
     if entity_id is not None:
         return entity_id
-    # State-based fallback
-    candidate = f"scene.{scene_id}"
-    if hass.states.get(candidate) is not None:
-        return candidate
+    # State-based fallback. A name is not unique, so a scene found by its
+    # name's slug counts only when it is this one: its ``id`` attribute is the
+    # YAML id. Without that check a scene that failed to load would be found
+    # as whichever other scene shares its name.
+    candidates = [f"scene.{scene_id}"]
     if name:
-        # async_create_scene writes "[Selora AI] <name>" to scenes.yaml, so
-        # the HA entity slug may be based on that prefixed name.
-        for variant in (f"[Selora AI] {name}", name):
-            candidate = f"scene.{slugify(variant)}"
-            if hass.states.get(candidate) is not None:
-                return candidate
+        candidates += [
+            f"scene.{slugify(variant)}" for variant in (name, f"{SCENE_LEGACY_NAME_PREFIX}{name}")
+        ]
+    for candidate in candidates:
+        state = hass.states.get(candidate)
+        if state is not None and state.attributes.get("id") == scene_id:
+            return candidate
     return None
 
 
@@ -472,14 +471,15 @@ def _rename_applied(hass: HomeAssistant, scene_id: str, stored_name: str) -> boo
     it, so checking that would refuse every rename of that scene forever.
 
     Unverifiable is not failure. With no registry entry there is nothing to
-    compare against, and rolling back a write that most likely landed is worse
-    than accepting one that may not have.
+    compare against, and a disabled scene is not loaded, so its registry entry
+    keeps the name it had; rolling back a write that most likely landed is
+    worse than accepting one that may not have.
     """
     registry = er.async_get(hass)
     entity_id = registry.async_get_entity_id("scene", "homeassistant", scene_id)
     entry = registry.async_get(entity_id) if entity_id else None
-    if entry is None:
-        _LOGGER.debug("Scene %s has no registry entry; cannot verify the rename", scene_id)
+    if entry is None or entry.disabled_by is not None:
+        _LOGGER.debug("Scene %s is not loaded; cannot verify the rename", scene_id)
         return True
     return entry.original_name == stored_name
 
@@ -570,9 +570,9 @@ async def async_edit_scene_yaml(
     The entity_id survives. HA registers a YAML scene under its ``id`` as the
     unique_id, so anything pointing at ``scene.<slug>`` keeps working.
 
-    A scene Home Assistant's own editor wrote is edited here too, and the
-    display prefix is NOT applied to it: the id decides who manages a scene,
-    so prefixing someone else's would only claim it in the list.
+    A scene Home Assistant's own editor wrote is edited here too. A renamed
+    Selora scene is written without the legacy ``[Selora AI]`` prefix, so a
+    rename also drops one it still had; nobody else's name is touched.
 
     Raises ``SceneRenameError`` when the change is unusable, the scene is
     absent from the file, or the reload rejects the result (rolled back in
@@ -589,14 +589,13 @@ async def async_edit_scene_yaml(
 
     clean_name: str | None = None
     if name is not None:
-        # The panel shows a Selora name without the prefix the writer adds, so
-        # a user editing what they see hands back a bare name — but one who
-        # selects the whole field and retypes it hands back a prefixed one, and
-        # re-adding it below would double it. A Home Assistant scene never had
-        # the prefix, so nothing is stripped from it.
+        # A Selora scene written before the label still has the legacy prefix
+        # in the file, and a caller who copied that name hands it back. It is
+        # dropped, never kept. A Home Assistant scene never had the prefix, so
+        # nothing is stripped from its name.
         raw_name = name.strip()
         if selora_managed:
-            raw_name = raw_name.removeprefix("[Selora AI] ")
+            raw_name = raw_name.removeprefix(SCENE_LEGACY_NAME_PREFIX)
         clean_name = sanitize_scene_name(raw_name)
         if not clean_name:
             raise SceneRenameError("Scene name is empty after sanitization")
@@ -649,9 +648,11 @@ async def async_edit_scene_yaml(
             before["clear"] = ["icon"]
 
         if clean_name is not None:
-            target["name"] = f"[Selora AI] {clean_name}" if selora_managed else clean_name
+            target["name"] = clean_name
         stored_name = str(target.get("name") or "")
-        display_name = stored_name.removeprefix("[Selora AI] ") if selora_managed else stored_name
+        display_name = (
+            stored_name.removeprefix(SCENE_LEGACY_NAME_PREFIX) if selora_managed else stored_name
+        )
         if new_entities is not None:
             target["entities"] = new_entities
             if isinstance(target.get("metadata"), dict):
@@ -768,6 +769,102 @@ async def async_propagate_scene_edit(
     )
 
 
+async def async_migrate_scene_name_prefix(hass: HomeAssistant) -> int:
+    """Drop the legacy ``[Selora AI]`` prefix from Selora scenes' names.
+
+    Before the label marked them, Selora scenes were written to scenes.yaml as
+    ``[Selora AI] <name>``, and Home Assistant's own Scenes page shows that
+    name as it is. Each Selora scene (by id) still carrying it is renamed in
+    place. The YAML ``id`` is the registry unique_id, so the entity_id, and
+    everything pointing at it, survives. Every Selora scene is then labelled,
+    renamed or not. With nothing left to rename it writes nothing, so it is
+    safe to run on every start.
+
+    Applied or rolled back, as an edit is: ``scene.reload`` swallows a config
+    that does not parse, so each new name is checked against the one the
+    platform registered. Returns how many scenes were renamed.
+    """
+    from .automation_utils import async_label_as_selora  # noqa: PLC0415
+    from .helpers import get_scene_store  # noqa: PLC0415
+
+    scenes_path = _get_scenes_path(hass)
+    async with _SCENES_YAML_LOCK:
+        if not await hass.async_add_executor_job(scenes_path.exists):
+            return 0
+        existing = await hass.async_add_executor_job(_read_scenes_yaml, scenes_path)
+        previous = [dict(entry) for entry in existing]
+
+        ours: list[str] = []
+        renamed: list[tuple[str, str]] = []
+        for entry in existing:
+            if not isinstance(entry, dict):
+                continue
+            scene_id = entry.get("id")
+            if not (isinstance(scene_id, str) and scene_id.startswith(SCENE_ID_PREFIX)):
+                continue
+            ours.append(scene_id)
+            name = entry.get("name")
+            if not (isinstance(name, str) and name.startswith(SCENE_LEGACY_NAME_PREFIX)):
+                continue
+            clean = name.removeprefix(SCENE_LEGACY_NAME_PREFIX).strip()
+            if not clean:
+                continue
+            entry["name"] = clean
+            renamed.append((scene_id, clean))
+        if renamed:
+            renamed = await _apply_migrated_names(hass, scenes_path, existing, previous, renamed)
+
+    # Every Selora scene, not only those renamed now: one whose prefix a
+    # rename already dropped, or whose label failed to attach last time, is
+    # labelled here. Already labelled is a no-op.
+    registry = er.async_get(hass)
+    for scene_id in ours:
+        if entity_id := registry.async_get_entity_id("scene", "homeassistant", scene_id):
+            await async_label_as_selora(hass, entity_id)
+    if not renamed:
+        return 0
+    _LOGGER.info("Dropped the [Selora AI] prefix from %d scene name(s)", len(renamed))
+    # The store and the chat sessions hold the scene's content hash, which
+    # covers the stored name: a forced reconcile carries the change into them.
+    await get_scene_store(hass).async_reconcile_yaml(force=True)
+    return len(renamed)
+
+
+async def _apply_migrated_names(
+    hass: HomeAssistant,
+    scenes_path: Path,
+    existing: list[dict[str, Any]],
+    previous: list[dict[str, Any]],
+    renamed: list[tuple[str, str]],
+) -> list[tuple[str, str]]:
+    """Write the renamed entries and reload; the file as it was, and nothing
+    renamed, unless Home Assistant then serves every new name. The caller
+    holds ``_SCENES_YAML_LOCK``.
+    """
+    await hass.async_add_executor_job(_write_scenes_yaml, scenes_path, existing)
+    try:
+        await hass.services.async_call("scene", "reload", blocking=True)
+    except Exception as exc:  # noqa: BLE001 — HA service handlers may raise beyond HA's hierarchy
+        await hass.async_add_executor_job(_write_scenes_yaml, scenes_path, previous)
+        _LOGGER.warning(
+            "scene.reload failed dropping the [Selora AI] prefix — rolled back: %s", exc
+        )
+        return []
+    if not all(_rename_applied(hass, scene_id, clean) for scene_id, clean in renamed):
+        await hass.async_add_executor_job(_write_scenes_yaml, scenes_path, previous)
+        _LOGGER.warning(
+            "scene.reload did not apply the names without the [Selora AI] prefix "
+            "— rolled back scenes.yaml"
+        )
+        # Some scenes may have loaded the new names: serve the restored file.
+        try:
+            await hass.services.async_call("scene", "reload", blocking=True)
+        except Exception as exc:  # noqa: BLE001 — HA service handlers may raise beyond HA's hierarchy
+            _LOGGER.debug("Reload after rolling back the scene names failed: %s", exc)
+        return []
+    return renamed
+
+
 class SceneDeleteError(Exception):
     """Raised when a scene cannot be cleanly removed from scenes.yaml."""
 
@@ -832,8 +929,8 @@ async def async_remove_scene_yaml(
 def _restorable(entry: dict[str, Any], *, selora: bool) -> dict[str, Any]:
     """A scenes.yaml entry in the scene tools' terms, as plain JSON types.
 
-    A Selora scene's name without the display prefix the writer adds (passed
-    back, it would be added twice) — anyone else's name as it is — and no id or
+    A Selora scene's name without the legacy ``[Selora AI]`` prefix — anyone
+    else's name as it is — and no id or
     editor metadata, which no tool takes; metadata dropped is flagged under
     ``_left_out`` for the caller to report (``scene_left_out_note``).
     """
@@ -841,7 +938,7 @@ def _restorable(entry: dict[str, Any], *, selora: bool) -> dict[str, Any]:
 
     kept = {k: entry[k] for k in ("name", "entities", "icon") if k in entry}
     if selora and isinstance(kept.get("name"), str):
-        kept["name"] = kept["name"].removeprefix("[Selora AI] ")
+        kept["name"] = kept["name"].removeprefix(SCENE_LEGACY_NAME_PREFIX)
     if entry.get("metadata"):
         kept["_left_out"] = ["metadata"]
     return _json.loads(_json.dumps(kept, default=str))

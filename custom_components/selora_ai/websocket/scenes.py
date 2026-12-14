@@ -26,6 +26,7 @@ from .. import (
 from ..const import (
     DOMAIN,
     SCENE_ID_PREFIX,
+    SCENE_LEGACY_NAME_PREFIX,
     SIGNAL_SCENE_DELETED,
 )
 from ..conversation_store import ConversationStore
@@ -219,8 +220,9 @@ async def _handle_websocket_preview_scene_write(
     - ``current_yaml`` is the entry read from scenes.yaml, so a scene edited in
       the Scenes tab or in HA itself compares against what is really there;
     - ``proposed_yaml`` is the stored proposal put through the writer's own
-      entry construction — the ``[Selora AI]`` prefix and the sanitized name
-      included — so the id line and the prefix do not read as changes.
+      entry construction — the sanitized name included — so the id line does
+      not read as a change. A name still carrying the legacy ``[Selora AI]``
+      prefix shows it dropped: accepting writes the name without it.
 
     The target is resolved here exactly as ``accept_scene`` resolves it, from
     the stored proposal and the session's own scenes: a preview that answered a
@@ -301,7 +303,7 @@ async def _handle_websocket_preview_scene_write(
     # The entry the writer would put in its place, field for field.
     proposed_entry = {
         "id": existing_scene_id,
-        "name": f"[Selora AI] {name}",
+        "name": name,
         "entities": entities,
     }
 
@@ -396,10 +398,10 @@ async def _handle_websocket_save_scene_edits(
         connection.send_error(msg["id"], "not_found", "Scene not found")
         return
 
-    # Strip the "[Selora AI] " display prefix so the writer (which re-adds
-    # it) doesn't double it.
+    # A name from before the label may still carry the legacy prefix; the
+    # writer stores names without it.
     raw_name = record.get("name") or ""
-    name = raw_name.removeprefix("[Selora AI] ").strip() or raw_name
+    name = raw_name.removeprefix(SCENE_LEGACY_NAME_PREFIX).strip() or raw_name
 
     from ..scene_utils import async_create_scene, validate_scene_payload  # noqa: PLC0415
 

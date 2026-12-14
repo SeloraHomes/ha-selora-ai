@@ -62,7 +62,7 @@ async def _setup(hass: Any, *, refine: bool) -> ConversationStore:
         # Stand in for HA loading the file: every entry in it gets an entity,
         # which is what async_create_scene verifies before reporting success.
         for entry in await _read_scenes(hass):
-            hass.states.async_set(f"scene.{entry['id']}", "scening")
+            hass.states.async_set(f"scene.{entry['id']}", "scening", {"id": entry["id"]})
 
     hass.services.async_register("scene", "reload", _reload)
 
@@ -119,7 +119,7 @@ async def test_accepting_a_refinement_reports_a_replacement(hass: Any) -> None:
     assert connection.send_result.call_args.args[1]["replaced"] is True
     # One scene, under the new name — not a second one beside it.
     scenes = await _read_scenes(hass)
-    assert [s["name"] for s in scenes] == ["[Selora AI] Film Night"]
+    assert [s["name"] for s in scenes] == ["Film Night"]
 
 
 @pytest.mark.asyncio

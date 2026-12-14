@@ -88,7 +88,7 @@ async def test_renames_the_yaml_entry_and_keeps_everything_else(hass: Any) -> No
     assert await _read_scenes(hass) == [
         {
             "id": SCENE_ID,
-            "name": "[Selora AI] Film Night",
+            "name": "Film Night",
             "entities": {"light.lounge": {"state": "on"}},
         }
     ]
@@ -129,12 +129,12 @@ async def test_renames_a_scene_whose_entity_is_gone(hass: Any) -> None:
     )
 
     connection.send_error.assert_not_called()
-    assert (await _read_scenes(hass))[0]["name"] == "[Selora AI] Film Night"
+    assert (await _read_scenes(hass))[0]["name"] == "Film Night"
 
 
 @pytest.mark.asyncio
-async def test_a_prefixed_name_is_not_doubled(hass: Any) -> None:
-    """Retyping the whole field can hand back the prefix the writer adds."""
+async def test_a_legacy_prefix_handed_back_is_dropped(hass: Any) -> None:
+    """A name copied from an old scenes.yaml entry still carries the prefix."""
     await _write_scenes(hass, [_entry()])
     await _seed_store(hass)
     _register_reload(hass)
@@ -149,7 +149,7 @@ async def test_a_prefixed_name_is_not_doubled(hass: Any) -> None:
         },
     )
 
-    assert (await _read_scenes(hass))[0]["name"] == "[Selora AI] Film Night"
+    assert (await _read_scenes(hass))[0]["name"] == "Film Night"
 
 
 @pytest.mark.asyncio
@@ -326,7 +326,7 @@ async def test_home_assistant_serves_the_new_name_after_a_real_reload(hass: Any)
     await async_rename_scene_yaml(hass, SCENE_ID, "Film Night")
     await hass.async_block_till_done()
 
-    assert er.async_get(hass).async_get(entity_id).original_name == "[Selora AI] Film Night"
+    assert er.async_get(hass).async_get(entity_id).original_name == "Film Night"
 
 
 @pytest.mark.asyncio

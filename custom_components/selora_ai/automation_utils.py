@@ -467,7 +467,6 @@ async def _attach_selora_label_to_entity(hass: HomeAssistant, automation_id: str
     to identify it.
     """
     try:
-        label_id = await _ensure_selora_label(hass)
         entity_id: str | None = None
         for state in hass.states.async_all("automation"):
             if state.attributes.get("id") == automation_id:
@@ -475,16 +474,33 @@ async def _attach_selora_label_to_entity(hass: HomeAssistant, automation_id: str
                 break
         if entity_id is None:
             return
-        entry = er.async_get(hass).async_get(entity_id)
+        await async_label_as_selora(hass, entity_id)
+    except Exception as exc:  # pragma: no cover — defensive
+        _LOGGER.debug("Could not attach Selora AI label to %s: %s", automation_id, exc)
+
+
+async def async_label_as_selora(hass: HomeAssistant, entity_id: str) -> None:
+    """Attach the Selora AI label to *entity_id*'s registry entry.
+
+    Labels live in the entity registry, never in the YAML the entity was
+    loaded from (automation and scene schemas both reject the key). An entity
+    without a registry entry, or one already labelled, is left alone.
+    Best-effort: a failure is logged, and what the label marks still works.
+    """
+    try:
+        label_id = await _ensure_selora_label(hass)
+        registry = er.async_get(hass)
+        entry = registry.async_get(entity_id)
         if entry is None:
             return
         labels = set(entry.labels or set())
         if label_id in labels:
             return
         labels.add(label_id)
-        er.async_get(hass).async_update_entity(entity_id, labels=labels)
-    except Exception as exc:  # pragma: no cover — defensive
-        _LOGGER.debug("Could not attach Selora AI label to %s: %s", automation_id, exc)
+        registry.async_update_entity(entity_id, labels=labels)
+    except (HomeAssistantError, ValueError) as exc:
+        # The label is cosmetic: never fail the write it follows.
+        _LOGGER.debug("Could not attach Selora AI label to %s: %s", entity_id, exc)
 
 
 # Serializes read-modify-write cycles on automations.yaml so concurrent

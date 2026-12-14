@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
-from .const import SCENE_STORE_KEY
+from .const import SCENE_LEGACY_NAME_PREFIX, SCENE_STORE_KEY
 from .telemetry import record_activity
 
 if TYPE_CHECKING:
@@ -166,7 +166,7 @@ class SceneStore:
             raw_name = entry.get("name", "")
             if not isinstance(raw_name, str):
                 raw_name = str(raw_name)
-            name = raw_name.removeprefix("[Selora AI] ") if raw_name else sid
+            name = raw_name.removeprefix(SCENE_LEGACY_NAME_PREFIX) if raw_name else sid
             entities: dict = entry["entities"]  # guaranteed dict by _is_valid_selora
             entity_id = resolve_scene_entity_id(self._hass, sid, raw_name)
             ent_count = len(entities)

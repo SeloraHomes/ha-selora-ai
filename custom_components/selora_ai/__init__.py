@@ -158,6 +158,7 @@ from .const import (
     PANEL_PATH,
     PANEL_TITLE,
     PATTERN_SUGGESTIONS_ENABLED,
+    SCENE_NAME_MIGRATION_DELAY,
     SELORA_EXCLUDE_LABEL_ID,
     SELORA_EXCLUDE_LABEL_NAME,
     SELORA_JWT_AUDIENCE_ALEXA,
@@ -7185,6 +7186,33 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data[DOMAIN][entry.entry_id]["unsub_telemetry_startup"] = async_call_later(
         hass, TELEMETRY_SNAPSHOT_STARTUP_DELAY, _fire_startup_telemetry
     )
+
+    # Scenes written before the Selora AI label still carry the legacy
+    # "[Selora AI]" prefix in scenes.yaml: drop it once HA has loaded its
+    # scenes. A timer, for the reason the timers above are.
+    async def _migrate_scene_names() -> None:
+        from .scene_utils import ScenesYamlError, async_migrate_scene_name_prefix  # noqa: PLC0415
+
+        try:
+            await async_migrate_scene_name_prefix(hass)
+        except (ScenesYamlError, OSError) as exc:
+            _LOGGER.debug("Skipped dropping the [Selora AI] scene prefix: %s", exc)
+
+    @callback
+    def _fire_scene_name_migration(_now: datetime) -> None:
+        entry_data = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+        if entry_data is None:
+            return
+        entry_data["unsub_scene_name_migration"] = None
+        _bg.append(
+            hass.async_create_background_task(
+                _migrate_scene_names(), name="selora_ai_scene_name_migration"
+            )
+        )
+
+    hass.data[DOMAIN][entry.entry_id]["unsub_scene_name_migration"] = async_call_later(
+        hass, SCENE_NAME_MIGRATION_DELAY, _fire_scene_name_migration
+    )
     unsub_telemetry = async_track_time_interval(
         hass, _telemetry_periodic, timedelta(hours=TELEMETRY_SNAPSHOT_INTERVAL_HOURS)
     )
@@ -7308,7 +7336,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # unfired timer outliving its entry spawns its task against state this
     # function has already popped, and the collector stop is long enough to
     # land in.
-    for _unsub_key in ("unsub_initial_discovery", "unsub_telemetry_startup", "unsub_frigate_scan"):
+    for _unsub_key in (
+        "unsub_initial_discovery",
+        "unsub_telemetry_startup",
+        "unsub_scene_name_migration",
+        "unsub_frigate_scan",
+    ):
         unsub_startup = data.get(_unsub_key)
         if unsub_startup:
             unsub_startup()

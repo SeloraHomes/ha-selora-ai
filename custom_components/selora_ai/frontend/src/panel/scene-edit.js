@@ -180,7 +180,7 @@ export function _sceneEditYaml(sceneId, displayName) {
   const name = String(displayName || "").replace(/^\[Selora AI\]\s*/, "");
   const lines = [
     "# Unsaved preview — Save changes to apply.",
-    `name: '[Selora AI] ${name.replace(/'/g, "''")}'`,
+    `name: '${name.replace(/'/g, "''")}'`,
     "entities:",
   ];
   for (const [id, st] of Object.entries(entities)) {

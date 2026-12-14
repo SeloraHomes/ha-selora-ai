@@ -1323,8 +1323,16 @@ SELORA_AI_LABEL_ID = "selora_ai"
 SELORA_AI_LABEL_NAME = "Selora AI"
 
 # ── Scene Creation ───────────────────────────────────────────────────
-# Prefix for auto-created scene IDs (easy to find/filter).
+# Prefix for auto-created scene IDs (easy to find/filter). The id is what
+# marks a scene as Selora's; it carries the Selora AI label as well.
 SCENE_ID_PREFIX = "selora_ai_"
+# What scene names used to start with in scenes.yaml before the label. Only
+# stripped now: on read, from a name handed back, and once from the file
+# (scene_utils.async_migrate_scene_name_prefix).
+SCENE_LEGACY_NAME_PREFIX = "[Selora AI] "
+# Seconds after setup before that one-time rename runs: scene.reload needs
+# the scene integration loaded.
+SCENE_NAME_MIGRATION_DELAY = 90
 
 # ── Protected Domains (never removed by reset) ──────────────────────
 PROTECTED_DOMAINS = {
