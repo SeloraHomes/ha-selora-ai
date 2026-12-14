@@ -34,9 +34,68 @@ export const seloraTokens = css`
       Roboto,
       sans-serif;
   }
-  /* Frosted glass (dark mode): a translucent fill, a backdrop blur, and
-     light caught on the edges — two thin inset highlights on opposite
-     corners and a faint inner glow — over a soft depth shadow. */
+  /* Frosted glass: a translucent fill, a backdrop blur, and light caught on
+     the edges — two thin inset highlights on opposite corners and a faint
+     inner glow — over a soft depth shadow. Dark mode's pane is warm light on
+     a dark page; light mode's is white frost on a cream one, its edges
+     catching white and its shadows warm and short. */
+  :host(:not([dark])) {
+    --selora-glass-fill: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.72) 0%,
+      rgba(255, 255, 255, 0.5) 100%
+    );
+    --selora-glass-border: rgba(90, 64, 20, 0.12);
+    --selora-glass-border-lit: rgba(90, 64, 20, 0.22);
+    --selora-glass-gold-fill: linear-gradient(
+      180deg,
+      rgba(251, 191, 36, 0.26) 0%,
+      rgba(251, 191, 36, 0.12) 100%
+    );
+    --selora-glass-popover-fill: rgba(255, 255, 255, 0.88);
+    --selora-glass-tint: rgba(255, 255, 255, 0.55);
+    --selora-glass-blur: blur(14px) saturate(1.4);
+    --selora-glass-depth:
+      0 10px 30px rgba(90, 60, 10, 0.1), 0 2px 6px rgba(90, 60, 10, 0.06);
+    --selora-glass-depth-sm:
+      0 4px 14px rgba(90, 60, 10, 0.07), 0 1px 3px rgba(90, 60, 10, 0.05);
+    --selora-glass-edges:
+      3px 3px 0.5px -3.5px rgba(255, 255, 255, 0.95) inset,
+      -2px -2px 0.5px -2px rgba(255, 255, 255, 0.7) inset,
+      0 0 8px 1px rgba(255, 255, 255, 0.5) inset;
+    --selora-glass-edges-gold:
+      3px 3px 0.5px -3.5px rgba(255, 255, 255, 0.9) inset,
+      -2px -2px 0.5px -2px rgba(245, 158, 11, 0.3) inset,
+      0 0 12px 1px rgba(251, 191, 36, 0.12) inset;
+    --selora-glass-sheen: linear-gradient(
+      105deg,
+      transparent 35%,
+      rgba(255, 255, 255, 0.75) 47%,
+      rgba(255, 255, 255, 0.25) 53%,
+      transparent 65%
+    );
+    --selora-glass-sheen-gold: linear-gradient(
+      105deg,
+      transparent 35%,
+      rgba(255, 255, 255, 0.6) 47%,
+      rgba(255, 255, 255, 0.2) 53%,
+      transparent 65%
+    );
+    --selora-glass-sheen-layer: var(--selora-glass-sheen) 100% 0 / 250% 100%
+      no-repeat;
+    --selora-glass-sheen-gold-layer: var(--selora-glass-sheen-gold) 100% 0 /
+      250% 100% no-repeat;
+    --selora-glass-sweep: background-position 0.9s
+      cubic-bezier(0.22, 1, 0.36, 1);
+    --selora-glass-edges-lit:
+      3px 3px 0.5px -3.5px rgba(255, 255, 255, 1) inset,
+      -2px -2px 0.5px -2px rgba(255, 255, 255, 0.85) inset,
+      0 0 14px 1px rgba(255, 255, 255, 0.7) inset;
+    --selora-glass-edges-gold-lit:
+      3px 3px 0.5px -3.5px rgba(255, 255, 255, 1) inset,
+      -2px -2px 0.5px -2px rgba(245, 158, 11, 0.45) inset,
+      0 0 16px 1px rgba(251, 191, 36, 0.2) inset;
+  }
   :host([dark]) {
     --selora-glass-fill: linear-gradient(
       180deg,
@@ -44,6 +103,14 @@ export const seloraTokens = css`
       rgba(255, 244, 222, 0.025) 100%
     );
     --selora-glass-border: rgba(255, 236, 200, 0.14);
+    --selora-glass-border-lit: rgba(255, 236, 200, 0.28);
+    --selora-glass-gold-fill: linear-gradient(
+      180deg,
+      rgba(251, 191, 36, 0.15) 0%,
+      rgba(251, 191, 36, 0.05) 100%
+    );
+    --selora-glass-popover-fill: rgba(18, 14, 8, 0.72);
+    --selora-glass-tint: rgba(255, 244, 222, 0.05);
     --selora-glass-blur: blur(14px) saturate(1.3);
     --selora-glass-depth:
       0 14px 38px rgba(0, 0, 0, 0.34), 0 2px 10px rgba(0, 0, 0, 0.24);
@@ -96,7 +163,8 @@ export const seloraTokens = css`
       0 0 16px 1px rgba(251, 191, 36, 0.16) inset;
   }
   @media (prefers-reduced-motion: reduce) {
-    :host([dark]) {
+    :host([dark]),
+    :host(:not([dark])) {
       --selora-glass-sweep: background-position 0s;
     }
   }

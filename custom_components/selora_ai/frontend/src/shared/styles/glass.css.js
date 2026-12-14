@@ -1,6 +1,6 @@
 import { css, unsafeCSS } from "lit";
 
-/* Frosted glass, the panel's surface in dark mode.
+/* Frosted glass, the panel's surface in both modes.
 
    One recipe for every pane — a translucent fill, a backdrop blur, light caught
    on the edges, a depth shadow, and on hover a band of light sweeping across —
@@ -14,10 +14,13 @@ import { css, unsafeCSS } from "lit";
      button inside a gold card would turn gold.
    - PAINT applies the recipe. Each member keeps its own selector (no :is(),
      which would give every member the specificity of the most specific one),
-     prefixed with :host([dark]), which outranks the base rule it overrides.
+     prefixed with the host in either mode (:host([dark]) or
+     :host(:not([dark]))), which outranks the base rule it overrides and ties
+     with a mode's own override, which the glass, coming last, then wins.
    - HOVER moves the sheen and swaps the lit values in.
 
-   The tokens it draws from are in design-tokens.css.js. */
+   Nothing here names a colour that only works on one background: those are
+   tokens, set per mode in design-tokens.css.js. */
 
 /* ---- Members ---- */
 
@@ -180,11 +183,21 @@ const BORDERLESS = [
   ".file-access-points",
 ];
 
-/* `:host([dark]) a, :host([dark]) b` — each member keeps its specificity. */
-const each = (selectors, suffix = "") =>
-  unsafeCSS(selectors.map((s) => `:host([dark]) ${s}${suffix}`).join(",\n"));
+/* Every member under the host in either mode. Written out per mode rather
+   than as one :host(), so each keeps the specificity the base rules were
+   written against; and per member (no :is(), which would give every member
+   the specificity of the most specific one). */
+const HOSTS = [":host([dark])", ":host(:not([dark]))"];
+export const each = (selectors, suffix = "") =>
+  unsafeCSS(
+    HOSTS.flatMap((h) => selectors.map((s) => `${h} ${s}${suffix}`)).join(
+      ",\n",
+    ),
+  );
 const where = (selectors) =>
-  unsafeCSS(`:host([dark]) :where(${selectors.join(", ")})`);
+  unsafeCSS(
+    HOSTS.map((h) => `${h} :where(${selectors.join(", ")})`).join(",\n"),
+  );
 
 const NO_SHADOW = "0 0 #0000";
 
@@ -194,7 +207,7 @@ export const sharedGlass = css`
     --g-fill: var(--selora-glass-fill);
     --g-sheen: var(--selora-glass-sheen);
     --g-border: var(--selora-glass-border);
-    --g-border-lit: rgba(255, 236, 200, 0.28);
+    --g-border-lit: var(--selora-glass-border-lit);
     --g-edges: var(--selora-glass-edges);
     --g-edges-lit: var(--selora-glass-edges-lit);
     --g-depth: var(--selora-glass-depth-sm);
@@ -206,11 +219,7 @@ export const sharedGlass = css`
 
   /* ---- Variants ---- */
   ${each(GOLD)} {
-    --g-fill: linear-gradient(
-      180deg,
-      rgba(251, 191, 36, 0.15) 0%,
-      rgba(251, 191, 36, 0.05) 100%
-    );
+    --g-fill: var(--selora-glass-gold-fill);
     --g-sheen: var(--selora-glass-sheen-gold);
     --g-border: rgba(251, 191, 36, 0.45);
     --g-border-lit: var(--selora-accent);
@@ -232,7 +241,7 @@ export const sharedGlass = css`
   }
   ${each(POPOVERS)} {
     /* Text sits on these over anything: more body, less see-through. */
-    --g-fill: rgba(18, 14, 8, 0.72);
+    --g-fill: var(--selora-glass-popover-fill);
   }
   ${each(FLAT)} {
     --g-blur: none;
@@ -243,52 +252,60 @@ export const sharedGlass = css`
   }
 
   /* Per-surface tuning: only values, never the recipe. */
-  :host([dark]) .composer-styled {
+  ${each([".composer-styled"])} {
     --g-border: rgba(251, 191, 36, 0.5);
   }
-  :host([dark]) .composer-styled:focus-within {
+  ${each([".composer-styled:focus-within"])} {
     --g-border: rgba(251, 191, 36, 0.55);
     --g-edges: var(--selora-glass-edges-gold);
     --g-glow: 0 0 0 1px rgba(251, 191, 36, 0.14);
   }
-  :host([dark]) .filter-row-secondary,
-  :host([dark]) .sort-dir-toggle,
-  :host([dark]) .filter-input-wrap {
+  ${each([".filter-row-secondary"])},
+  ${each([".sort-dir-toggle"])},
+  ${each([".filter-input-wrap"])} {
     --g-border-lit: var(--selora-accent);
   }
-  :host([dark]) .filter-input-wrap:focus-within {
+  ${each([".filter-input-wrap:focus-within"])} {
     --g-border: var(--selora-accent);
   }
-  :host([dark]) .recipe-tile {
+  ${each([".recipe-tile"])} {
     --g-border-lit: color-mix(in srgb, var(--tile-tint) 45%, transparent);
     --g-glow-lit: 0 10px 28px
       color-mix(in srgb, var(--tile-tint) 18%, transparent);
   }
-  :host([dark]) .dash-card {
+  ${each([".dash-card"])} {
     --g-border-lit: color-mix(in srgb, var(--selora-accent) 45%, transparent);
     --g-glow-lit: 0 10px 28px rgba(0, 0, 0, 0.28);
   }
+  /* Light mode keeps the page's gold pills solid: gold glass on a light page
+     is near-invisible (buttons.css.js). The glass still lights and sweeps. */
+  :host(:not([dark])) .btn-accent,
+  :host(:not([dark])) .filter-row-action {
+    --g-fill: var(--selora-accent);
+    --g-border: var(--selora-accent);
+    --g-border-lit: var(--selora-accent-light);
+  }
   /* A bare icon in the composer until pointed at: then a pane of glass. */
-  :host([dark]) .composer-attach {
+  ${each([".composer-attach"])} {
     --g-fill: transparent;
     --g-border: transparent;
     --g-edges: ${unsafeCSS(NO_SHADOW)};
   }
-  :host([dark]) .composer-attach:hover:not(:disabled) {
-    --g-fill: rgba(255, 244, 222, 0.08);
+  ${each([".composer-attach:hover:not(:disabled)"])} {
+    --g-fill: var(--selora-glass-tint);
   }
-  :host([dark]) .action-btn {
+  ${each([".action-btn"])} {
     --g-border-lit: rgba(251, 191, 36, 0.45);
   }
-  :host([dark]) .action-btn--primary {
+  ${each([".action-btn--primary"])} {
     --g-glow: 0 0 18px -6px rgba(251, 191, 36, 0.5);
     --g-glow-lit: 0 0 22px -4px rgba(251, 191, 36, 0.6);
     --g-border-lit: rgba(251, 191, 36, 0.8);
   }
-  :host([dark]) .action-btn--picked {
+  ${each([".action-btn--picked"])} {
     --g-border: rgba(251, 191, 36, 0.8);
   }
-  :host([dark]) .action-btn--danger.action-btn--picked {
+  ${each([".action-btn--danger.action-btn--picked"])} {
     --g-border: var(--error-color, #ef4444);
   }
 
@@ -320,7 +337,7 @@ export const sharedGlass = css`
   /* Isolated, each layered pane is a stacking context: the one holding an
      open menu or dialog is lifted, or the panes after it would paint over it. */
   ${each(LAYERED, ":has(.burger-dropdown, .modal-overlay)")},
-  :host([dark]) .auto-row.menu-open {
+  ${each([".auto-row.menu-open"])} {
     z-index: 2;
   }
   ${each(LAYERED, "::before")} {
@@ -336,14 +353,14 @@ export const sharedGlass = css`
   /* ---- HOVER ---- */
   ${each(INTERACTIVE, HOVERED)},
   ${each(INTERACTIVE, ":focus-visible")},
-  :host([dark]) .auto-row:not(.expanded):has(> .auto-row-main:hover) {
+  ${each([".auto-row:not(.expanded):has(> .auto-row-main:hover)"])} {
     --g-border: var(--g-border-lit);
     --g-edges: var(--g-edges-lit);
     --g-glow: var(--g-glow-lit);
   }
   ${each(SWEPT, HOVERED)},
   ${each(SWEPT, ":focus-visible")},
-  :host([dark]) .auto-row:not(.expanded):has(> .auto-row-main:hover)::before {
+  ${each([".auto-row:not(.expanded):has(> .auto-row-main:hover)::before"])} {
     background-position: 0 0;
     transition:
       var(--selora-glass-sweep),
