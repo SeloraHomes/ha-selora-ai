@@ -4758,7 +4758,7 @@ class SeloraAIPanel extends LitElement {
                   class="btn btn-outline"
                   style="padding:6px 10px;${
                     this._feedbackRating === opt.value
-                      ? "border-color:var(--selora-accent);color:var(--selora-accent);background:rgba(251,191,36,0.08);"
+                      ? "border-color:var(--selora-accent);color:var(--selora-accent-text);background:rgba(251,191,36,0.08);"
                       : ""
                   }"
                   aria-pressed=${
@@ -4789,7 +4789,7 @@ class SeloraAIPanel extends LitElement {
                   class="btn btn-outline"
                   style="padding:6px 10px;${
                     this._feedbackCategory === opt.value
-                      ? "border-color:var(--selora-accent);color:var(--selora-accent);background:rgba(251,191,36,0.08);"
+                      ? "border-color:var(--selora-accent);color:var(--selora-accent-text);background:rgba(251,191,36,0.08);"
                       : ""
                   }"
                   aria-pressed=${

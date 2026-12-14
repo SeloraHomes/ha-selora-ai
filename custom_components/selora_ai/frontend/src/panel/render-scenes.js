@@ -536,7 +536,7 @@ export function renderScenes(host) {
                             >
                               <ha-icon
                                 icon="mdi:creation"
-                                style="--mdc-icon-size:14px;color:var(--selora-accent);display:block;"
+                                style="--mdc-icon-size:14px;color:var(--selora-accent-text);display:block;"
                               ></ha-icon>
                               <span
                                 >${host._t("scenes_status_tab_selora", "Selora AI")}

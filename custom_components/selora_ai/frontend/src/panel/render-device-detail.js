@@ -70,7 +70,7 @@ export function renderDeviceDetail(host) {
                 <div style="display:flex;align-items:center;gap:8px;">
                   <ha-icon
                     icon=${_deviceIcon(detail.entities?.map((e) => e.domain))}
-                    style="--mdc-icon-size:22px;color:var(--selora-accent);"
+                    style="--mdc-icon-size:22px;color:var(--selora-accent-text);"
                   ></ha-icon>
                   <div>
                     <div

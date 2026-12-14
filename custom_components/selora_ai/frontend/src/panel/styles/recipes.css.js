@@ -281,7 +281,7 @@ export const recipeGridStyles = css`
   }
   .recipe-tile-spinner {
     --mdc-icon-size: 18px;
-    color: var(--selora-accent);
+    color: var(--selora-accent-text);
   }
   .recipe-tile-title {
     font-size: 15px;

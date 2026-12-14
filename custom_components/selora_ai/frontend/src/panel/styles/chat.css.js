@@ -1093,7 +1093,7 @@ export const chatStyles = css`
     justify-content: center;
     width: 20px;
     height: 20px;
-    color: var(--selora-accent);
+    color: var(--selora-accent-text);
     flex-shrink: 0;
   }
   .selora-dashboard-link-text {
@@ -2242,7 +2242,7 @@ export const chatStyles = css`
     margin-top: 10px;
   }
   .camera-event-link ha-icon {
-    color: var(--selora-accent);
+    color: var(--selora-accent-text);
   }
   .camera-event-close {
     display: inline-flex;
@@ -2330,7 +2330,7 @@ export const chatStyles = css`
     --mdc-icon-size: 14px;
   }
   .frigate-result-object ha-icon {
-    color: var(--selora-accent);
+    color: var(--selora-accent-text);
   }
   .frigate-result-live {
     display: flex;
@@ -2469,7 +2469,7 @@ export const chatStyles = css`
     width: 18px;
     height: 20px;
     --mdc-icon-size: 18px;
-    color: var(--selora-accent);
+    color: var(--selora-accent-text);
   }
   .describe-point-pair {
     display: flex;
@@ -2545,7 +2545,7 @@ export const chatStyles = css`
     transition: border-color 0.15s;
   }
   .faces-person ha-icon {
-    color: var(--selora-accent);
+    color: var(--selora-accent-text);
   }
   .faces-person:hover,
   .faces-person.is-picked {
@@ -2614,6 +2614,6 @@ export const chatStyles = css`
     border-color: var(--selora-accent);
   }
   .camera-idea-chip ha-icon {
-    color: var(--selora-accent);
+    color: var(--selora-accent-text);
   }
 `;
