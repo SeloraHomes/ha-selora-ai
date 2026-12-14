@@ -427,7 +427,7 @@ export const settingsStyles = css`
   }
   .mcp-token-badge--admin {
     background: rgba(251, 191, 36, 0.15);
-    color: var(--selora-accent);
+    color: var(--selora-accent-text);
   }
   .mcp-token-badge--custom {
     background: rgba(168, 85, 247, 0.15);

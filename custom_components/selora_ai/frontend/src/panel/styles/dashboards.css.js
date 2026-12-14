@@ -177,7 +177,7 @@ export const dashboardsStyles = css`
     left: 50%;
     transform: translate(-50%, -50%);
     --mdc-icon-size: 32px;
-    color: var(--selora-accent);
+    color: var(--selora-accent-text);
   }
   .dash-card-body {
     display: flex;

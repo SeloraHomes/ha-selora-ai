@@ -294,7 +294,7 @@ const _STYLE = html`
     }
     .install-disclosure-summary > ha-icon:first-child {
       --mdc-icon-size: 18px;
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .install-disclosure-hint {
       font-size: var(--selora-fs-sm);
@@ -365,7 +365,7 @@ const _STYLE = html`
     }
     .install-source-label ha-icon {
       --mdc-icon-size: 16px;
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .install-url-row {
       display: flex;
@@ -445,7 +445,7 @@ const _STYLE = html`
     }
     .install-dropzone-icon {
       --mdc-icon-size: 30px;
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .install-dropzone-title {
       font-size: var(--selora-fs-md-lg);
@@ -549,7 +549,7 @@ const _STYLE = html`
       user-select: none;
       font-size: var(--selora-fs-sm);
       font-weight: 600;
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .recipe-details-summary::-webkit-details-marker {
       display: none;
@@ -619,7 +619,7 @@ const _STYLE = html`
       display: inline-flex;
     }
     .recipe-details-copy:hover {
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .recipe-details-copy ha-icon {
       --mdc-icon-size: 15px;
@@ -667,7 +667,7 @@ const _STYLE = html`
     }
     .recipe-details-chip ha-icon {
       --mdc-icon-size: 13px;
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .recipe-details-empty {
       color: var(--secondary-text-color);
@@ -815,7 +815,7 @@ const _STYLE = html`
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
       cursor: pointer;
       font-size: var(--selora-fs-sm);
       background: none;
@@ -859,7 +859,7 @@ const _STYLE = html`
       font-size: var(--selora-fs-xs);
       font-weight: 700;
       letter-spacing: 0.1em;
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
       text-transform: uppercase;
     }
     .wizard-eyebrow ha-icon {
@@ -889,10 +889,10 @@ const _STYLE = html`
     }
     .wizard-eyebrow ha-icon {
       --mdc-icon-size: 14px;
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .wizard-eyebrow-tag {
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .wizard-eyebrow-sep {
       opacity: 0.5;
@@ -939,7 +939,7 @@ const _STYLE = html`
     .wizard-tag.primary {
       background: color-mix(in srgb, var(--selora-accent) 14%, transparent);
       border-color: color-mix(in srgb, var(--selora-accent) 40%, transparent);
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .wizard-hero-tags {
       display: flex;
@@ -959,7 +959,7 @@ const _STYLE = html`
     .wizard-tag.primary {
       background: color-mix(in srgb, var(--selora-accent) 14%, transparent);
       border-color: var(--selora-accent);
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .wizard-prose {
       font-size: var(--selora-fs-md);
@@ -1069,7 +1069,7 @@ const _STYLE = html`
     }
     .step-heading-required {
       background: color-mix(in srgb, var(--selora-accent) 14%, transparent);
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .step-heading-optional {
       background: var(--secondary-background-color);
@@ -1126,7 +1126,7 @@ const _STYLE = html`
     }
     .wizard-back-compact:hover {
       border-color: var(--selora-accent);
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .wizard-back-compact ha-icon {
       --mdc-icon-size: 18px;
@@ -1213,7 +1213,7 @@ const _STYLE = html`
       background: color-mix(in srgb, var(--selora-accent) 18%, transparent);
     }
     .need-card-icon--integration ha-icon {
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     /* "Works with <integration>" banner — the recipe's brand marquee,
        above the requirement cards. Accent-tinted card, logo on a white
@@ -1256,7 +1256,7 @@ const _STYLE = html`
     }
     .need-integration-logo-wrap ha-icon {
       --mdc-icon-size: 26px;
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .need-integration-eyebrow {
       font-size: 10px;
@@ -1359,7 +1359,7 @@ const _STYLE = html`
       display: none;
     }
     .step-rail-compact-summary .step-rail-icon {
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .step-rail-compact-count {
       font-size: 11px;
@@ -1372,7 +1372,7 @@ const _STYLE = html`
     .step-rail-compact-label {
       flex: 1;
       min-width: 0;
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -1440,7 +1440,7 @@ const _STYLE = html`
     .step-current .step-rail-icon,
     .step-current .step-rail-label,
     .step-current .step-rail-num {
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
       opacity: 1;
     }
     .step-done .step-rail-icon {
@@ -1539,11 +1539,11 @@ const _STYLE = html`
       color: #ef4444;
     }
     .pi-row.pi-running .pi-status-icon {
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
       animation: pi-spin 1.4s linear infinite;
     }
     .pi-row.pi-needs_input .pi-status-icon {
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .pi-row.pi-skipped .pi-status-icon {
       color: var(--secondary-text-color);
@@ -1623,7 +1623,7 @@ const _STYLE = html`
     }
     .panel-status.needs_input {
       background: color-mix(in srgb, var(--selora-accent) 14%, transparent);
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .panel-status.failed {
       background: color-mix(in srgb, #ef4444 14%, transparent);
@@ -1631,7 +1631,7 @@ const _STYLE = html`
     }
     .panel-status.running {
       background: color-mix(in srgb, var(--selora-accent) 14%, transparent);
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .panel-body {
       display: flex;
@@ -1729,7 +1729,7 @@ const _STYLE = html`
       border: 1px solid var(--divider-color);
       border-radius: 8px;
       background: transparent;
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
       font-size: var(--selora-fs-sm);
       font-weight: 600;
       font-family: inherit;
@@ -1837,7 +1837,7 @@ const _STYLE = html`
     }
     .role-empty-icon {
       --mdc-icon-size: 28px;
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
       margin-top: 2px;
     }
     .role-empty-body {
@@ -2112,7 +2112,7 @@ const _STYLE = html`
     }
     .overview-list ha-icon {
       --mdc-icon-size: 16px;
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
       flex-shrink: 0;
     }
     .overview-list .panel-muted ha-icon {
@@ -2193,7 +2193,7 @@ const _STYLE = html`
       background: color-mix(in srgb, var(--selora-accent) 16%, transparent);
     }
     .match-icon-integration ha-icon {
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .match-icon-role {
       background: color-mix(in srgb, #06b6d4 16%, transparent);
@@ -2256,7 +2256,7 @@ const _STYLE = html`
       color: var(--success-color, #2e7d32);
     }
     .match-status.pi-needs_input {
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .match-status.pi-failed {
       color: #ef4444;
@@ -2269,7 +2269,7 @@ const _STYLE = html`
       color: var(--secondary-text-color);
     }
     .match-status.pi-running {
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .match-selected {
       font-size: var(--selora-fs-sm);
@@ -2337,7 +2337,7 @@ const _STYLE = html`
     }
     .bucket-waiting .bucket-title,
     .bucket-waiting .bucket-title ha-icon {
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .bucket-failed .bucket-title,
     .bucket-failed .bucket-title ha-icon {
@@ -2345,7 +2345,7 @@ const _STYLE = html`
     }
     .bucket-running .bucket-title,
     .bucket-running .bucket-title ha-icon {
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .bucket-done .bucket-title,
     .bucket-done .bucket-title ha-icon {
@@ -2396,14 +2396,14 @@ const _STYLE = html`
       background: color-mix(in srgb, var(--selora-accent) 18%, transparent);
     }
     .bucket-tile-running ha-icon {
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
       animation: pi-spin 1.4s linear infinite;
     }
     .bucket-tile-needs_input {
       background: color-mix(in srgb, var(--selora-accent) 18%, transparent);
     }
     .bucket-tile-needs_input ha-icon {
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .bucket-tile-failed {
       background: color-mix(in srgb, #ef4444 18%, transparent);
@@ -2518,7 +2518,7 @@ const _STYLE = html`
     }
     .owned-dashboard-icon ha-icon {
       --mdc-icon-size: 24px;
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .owned-dashboard-title {
       flex: 1 1 200px;
@@ -2614,13 +2614,13 @@ const _STYLE = html`
       margin-top: 1px;
     }
     .role-card.satisfied .role-card-icon {
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .role-card.waiting .role-card-icon {
-      color: #f59e0b;
+      color: var(--selora-accent-dark-text);
     }
     .role-card.select .role-card-icon {
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .role-card-head-text {
       min-width: 0;
@@ -2647,15 +2647,15 @@ const _STYLE = html`
     }
     .role-card-status.satisfied {
       background: color-mix(in srgb, var(--selora-accent) 14%, transparent);
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .role-card-status.waiting {
       background: color-mix(in srgb, #f59e0b 14%, transparent);
-      color: #f59e0b;
+      color: var(--selora-accent-dark-text);
     }
     .role-card-status.select {
       background: color-mix(in srgb, var(--selora-accent) 14%, transparent);
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .role-card-status.missing {
       background: color-mix(in srgb, #ef4444 14%, transparent);
@@ -2855,7 +2855,7 @@ const _STYLE = html`
       background: color-mix(in srgb, var(--selora-accent) 22%, transparent);
     }
     .role-entity-toggle.is-on > .chip-icon-tile ha-icon {
-      color: var(--selora-accent);
+      color: var(--selora-accent-text);
     }
     .role-entity-toggle.is-on > .chip-text .chip-name {
       color: var(--primary-text-color);
@@ -2904,7 +2904,7 @@ const _STYLE = html`
     }
     .pending-binding-icon {
       --mdc-icon-size: 26px;
-      color: #f59e0b;
+      color: var(--selora-accent-dark-text);
       margin-top: 1px;
     }
     .pending-binding-body {
@@ -2990,7 +2990,7 @@ const _STYLE = html`
       padding: 2px 8px;
       border-radius: 999px;
       background: color-mix(in srgb, #f59e0b 14%, transparent);
-      color: #f59e0b;
+      color: var(--selora-accent-dark-text);
       font-weight: 600;
     }
     .pending-binding-pill ha-icon {
@@ -3141,7 +3141,7 @@ const _STYLE = html`
     }
     .uninstall-modal .modal-title-icon {
       --mdc-icon-size: 22px;
-      color: #f59e0b;
+      color: var(--selora-accent-dark-text);
     }
     .uninstall-modal .modal-body {
       margin: 0;
@@ -3207,7 +3207,7 @@ const _STYLE = html`
       align-items: center;
       gap: 5px;
       font-size: 11px;
-      color: #f59e0b;
+      color: var(--selora-accent-dark-text);
       margin-top: 2px;
     }
     .uninstall-integration-warn ha-icon {

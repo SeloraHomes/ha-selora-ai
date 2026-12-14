@@ -1304,7 +1304,7 @@ export function renderAutomations(host) {
                           >
                             <ha-icon
                               icon="mdi:alert-outline"
-                              style="--mdc-icon-size:14px;color:#f59e0b;display:block;"
+                              style="--mdc-icon-size:14px;color:var(--selora-accent-dark-text);display:block;"
                             ></ha-icon>
                             <span class="filter-tab-label"
                               >${host._t("automations_status_tab_stale", "Stale")}</span

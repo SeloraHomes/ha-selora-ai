@@ -230,7 +230,7 @@ export function renderChat(host) {
                         >
                           <ha-icon
                             icon="mdi:rocket-launch-outline"
-                            style="--mdc-icon-size:32px;color:#fbbf24;margin-bottom:12px;"
+                            style="--mdc-icon-size:32px;color:var(--selora-accent-text);margin-bottom:12px;"
                           ></ha-icon>
                           <div
                             style="font-size:16px;font-weight:700;margin-bottom:6px;"
@@ -246,7 +246,7 @@ export function renderChat(host) {
                             )}
                           </div>
                           <span
-                            style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#fbbf24;"
+                            style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--selora-accent-text);"
                           >
                             ${host._t("open_settings", "Open Settings")}
                             <ha-icon
@@ -1498,7 +1498,7 @@ export function renderMessage(host, msg, idx) {
                                 style="animation:blink 1s infinite;width:8px;height:8px;border-radius:50%;background:#fbbf24;"
                               ></div>
                               <span
-                                style="font-size:13px;font-weight:500;color:#fbbf24;"
+                                style="font-size:13px;font-weight:500;color:var(--selora-accent-text);"
                                 >${host._t(labelKey, labelFallback)}</span
                               >
                             </div>
@@ -1519,7 +1519,7 @@ export function renderMessage(host, msg, idx) {
                               style="animation:blink 1s infinite;width:8px;height:8px;border-radius:50%;background:#fbbf24;"
                             ></div>
                             <span
-                              style="font-size:13px;font-weight:500;color:#fbbf24;"
+                              style="font-size:13px;font-weight:500;color:var(--selora-accent-text);"
                               >${host._t(
                                 "chat_building_scene",
                                 "Building scene...",

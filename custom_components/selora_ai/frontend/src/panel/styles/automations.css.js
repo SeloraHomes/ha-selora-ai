@@ -159,7 +159,7 @@ export const automationsStyles = css`
     line-height: 1;
     border-radius: 12px;
     background: transparent;
-    color: #f59e0b;
+    color: var(--selora-accent-dark-text);
     border: 1px solid rgba(245, 158, 11, 0.4);
     white-space: nowrap;
     flex-shrink: 0;
@@ -198,7 +198,7 @@ export const automationsStyles = css`
   }
   .selora-ai-mark {
     --mdc-icon-size: 12px;
-    color: var(--selora-accent);
+    color: var(--selora-accent-text);
     flex-shrink: 0;
     opacity: 0.9;
   }
@@ -232,7 +232,7 @@ export const automationsStyles = css`
     line-height: 1;
     border-radius: 12px;
     background: color-mix(in srgb, var(--selora-accent) 14%, transparent);
-    color: var(--selora-accent);
+    color: var(--selora-accent-text);
     border: 1px solid color-mix(in srgb, var(--selora-accent) 40%, transparent);
     white-space: nowrap;
     flex-shrink: 0;
@@ -372,7 +372,7 @@ export const automationsStyles = css`
   }
   .scene-ent-hint ha-icon {
     --mdc-icon-size: 16px;
-    color: var(--selora-accent);
+    color: var(--selora-accent-text);
     flex-shrink: 0;
   }
   .scene-edit-bar {
@@ -397,7 +397,7 @@ export const automationsStyles = css`
   }
   .scene-edit-bar-msg ha-icon {
     --mdc-icon-size: 16px;
-    color: var(--selora-accent);
+    color: var(--selora-accent-text);
   }
   .scene-edit-bar-actions {
     display: flex;

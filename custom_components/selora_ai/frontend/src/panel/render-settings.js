@@ -941,7 +941,7 @@ export function renderSettings(host) {
                         <div class="mcp-token-row">
                           <ha-icon
                             icon="mdi:key-variant"
-                            style="--mdc-icon-size:20px;color:var(--selora-accent);flex-shrink:0;"
+                            style="--mdc-icon-size:20px;color:var(--selora-accent-text);flex-shrink:0;"
                           ></ha-icon>
                           <div class="mcp-token-info">
                             <div class="mcp-token-name">
@@ -1754,7 +1754,7 @@ function renderCreateTokenDialog(host) {
           >
             <span style="flex:1;user-select:all;">${host._createdToken}</span>
             <button
-              style="background:none;border:none;color:var(--selora-accent);cursor:pointer;padding:8px;border-radius:50%;flex-shrink:0;"
+              style="background:none;border:none;color:var(--selora-accent-text);cursor:pointer;padding:8px;border-radius:50%;flex-shrink:0;"
               @click=${() => {
                 navigator.clipboard.writeText(host._createdToken);
                 host._showToast(

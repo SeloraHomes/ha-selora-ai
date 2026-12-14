@@ -8,6 +8,7 @@ export const seloraTokens = css`
     color-scheme: light dark;
     --selora-accent: #fbbf24;
     --selora-accent-text: #fbbf24;
+    --selora-accent-dark-text: #f59e0b;
     --selora-accent-dark: #f59e0b;
     --selora-accent-light: #fde68a;
     --selora-zinc-900: var(--primary-background-color, #18181b);
@@ -39,6 +40,15 @@ export const seloraTokens = css`
      inner glow — over a soft depth shadow. Dark mode's pane is warm light on
      a dark page; light mode's is white frost on a cream one, its edges
      catching white and its shadows warm and short. */
+  /* Gold as TEXT on a light page: the accent itself is 1.7:1 on white, and
+     less on a gold tint. A deep honey gold and orange stand in, about 3.3:1:
+     enough for the icons, labels and bold text gold is used for. A gold
+     dark enough for small body text (4.5:1) reads as brown, so body text
+     should not be gold. Fills and borders keep the accent. */
+  :host(:not([dark])) {
+    --selora-accent-text: #c47f00;
+    --selora-accent-dark-text: #e06a00;
+  }
   :host(:not([dark])) {
     --selora-glass-fill: linear-gradient(
       180deg,
