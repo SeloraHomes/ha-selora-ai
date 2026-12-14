@@ -568,11 +568,12 @@ class TestAsyncCreateScene:
         async def _track_reload(call):
             service_calls.append((call.domain, call.service, dict(call.data)))
             # Simulate HA loading the scene entity after reload.
-            # HA derives entity_id from slugify(name); id is only unique_id.
+            # HA derives entity_id from slugify(name); id is only unique_id,
+            # and the platform exposes it as the ``id`` attribute.
             hass.states.async_set(
-                "scene.selora_ai_movie_time",
+                "scene.movie_time",
                 "scening",
-                {"friendly_name": "[Selora AI] Movie Time"},
+                {"friendly_name": "Movie Time", "id": fixed_id},
             )
 
         hass.services.async_register("scene", "reload", _track_reload)
@@ -602,7 +603,7 @@ class TestAsyncCreateScene:
         scenes = _read_scenes_yaml(scenes_path)
         our_scene = [s for s in scenes if s.get("id") == result["scene_id"]]
         assert len(our_scene) == 1
-        assert our_scene[0]["name"] == "[Selora AI] Movie Time"
+        assert our_scene[0]["name"] == "Movie Time"
         assert "light.living_room" in our_scene[0]["entities"]
 
     async def test_does_not_apply_scene_on_creation(self, hass, monkeypatch) -> None:
@@ -625,7 +626,7 @@ class TestAsyncCreateScene:
         # Simulate successful reload that registers the scene entity
         # HA derives entity_id from slugify(name); id is only unique_id.
         async def _reload(call):
-            hass.states.async_set("scene.selora_ai_test", "scening")
+            hass.states.async_set("scene.test", "scening", {"id": fixed_id})
 
         hass.services.async_register("scene", "reload", _reload)
 

@@ -47,3 +47,23 @@ name, states, icon — and is what the panel's rename and MCP
   the name and member set alone passed an icon-only change HA never read.
 - **The copies follow** (`async_propagate_scene_edit`): the SceneStore record,
   chat sessions naming the scene, and Assist's in-memory copy.
+
+## Marking a scene as Selora's
+
+The YAML `id` (`selora_ai_…`) is what makes a scene Selora's, and the
+"Selora AI" label (`automation_utils.async_label_as_selora`, the automations'
+label) is what shows it in Home Assistant. Names are written as given.
+
+- **Never a name prefix.** Scenes used to be written as `[Selora AI] <name>`,
+  which Home Assistant's Scenes page shows as is. It is only stripped now: on
+  read, from a name handed back, and once from the file at startup
+  (`scene_utils.async_migrate_scene_name_prefix`, which renames in place —
+  the entity_id survives — and rolls back unless HA serves the new names).
+  The same pass labels EVERY Selora scene, renamed or not: one renamed before
+  it ran, or whose label failed to attach, would otherwise never get one.
+- **A scene found by its name's slug must carry its id.** Names are no
+  longer prefixed, so `resolve_scene_entity_id` accepts a slug match only
+  when the state's `id` attribute is the YAML id; otherwise a scene that
+  failed to load is "found" as another scene with the same name.
+- **Labels go in the entity registry**, after the reload: the scene schema
+  rejects a `labels:` key in scenes.yaml.

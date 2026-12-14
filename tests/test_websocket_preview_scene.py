@@ -54,7 +54,7 @@ async def _setup(
         [
             {
                 "id": SCENE_ID,
-                "name": "[Selora AI] Movie Night",
+                "name": "Movie Night",
                 "entities": {"light.lounge": {"state": "on", "brightness": 128}},
             }
         ]
@@ -119,15 +119,15 @@ async def test_refinement_compares_disk_against_what_would_be_written(hass: Any)
     proposed = pyyaml.safe_load(result["proposed_yaml"])
     assert current["entities"]["light.lounge"]["brightness"] == 128
     assert proposed["entities"]["light.lounge"]["brightness"] == 66
-    # The id line and the managed prefix are the writer's, on both sides, so
-    # neither reads as a change.
+    # The id line is the writer's, on both sides, so it does not read as a
+    # change.
     assert current["id"] == proposed["id"] == SCENE_ID
-    assert current["name"] == proposed["name"] == "[Selora AI] Movie Night"
+    assert current["name"] == proposed["name"] == "Movie Night"
 
 
 @pytest.mark.asyncio
 async def test_a_rename_shows_as_the_only_change(hass: Any) -> None:
-    """The commonest refinement, and the prefix must not double up."""
+    """The commonest refinement: the name is the only line that differs."""
     await _setup(hass, refine_id=SCENE_ID)
     store: ConversationStore = hass.data[DOMAIN]["_conv_store"]
     session = await store.get_session(SESSION_ID)
@@ -135,8 +135,8 @@ async def test_a_rename_shows_as_the_only_change(hass: Any) -> None:
 
     result = _result(await _invoke(hass))
 
-    assert pyyaml.safe_load(result["proposed_yaml"])["name"] == "[Selora AI] Film Night"
-    assert pyyaml.safe_load(result["current_yaml"])["name"] == "[Selora AI] Movie Night"
+    assert pyyaml.safe_load(result["proposed_yaml"])["name"] == "Film Night"
+    assert pyyaml.safe_load(result["current_yaml"])["name"] == "Movie Night"
 
 
 @pytest.mark.asyncio
