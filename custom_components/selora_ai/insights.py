@@ -123,10 +123,13 @@ def _rule_battery(sig: HealthSignal) -> tuple[str, str, str]:
     # A binary battery sensor (on == low) has no percentage — render "is low"
     # rather than a bogus "0%".
     status = f"is at {level}%" if isinstance(level, (int, float)) else "is low"
+    advice = (
+        "Charge it soon" if sig["evidence"].get("rechargeable") else "Replace or recharge it soon"
+    )
     return (
         INSIGHT_KIND_FIX,
         f"{name} battery is low",
-        f"{name} {status}. Replace or recharge it soon to avoid a gap in coverage.",
+        f"{name} {status}. {advice} to avoid a gap in coverage.",
     )
 
 

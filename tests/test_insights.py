@@ -1265,3 +1265,18 @@ async def test_repair_issue_attributed_to_affected_integration(health_store, has
     targets = {s["target"] for s in signals}
     assert "spotify" in targets
     assert "homeassistant" not in targets
+
+
+@pytest.mark.asyncio
+async def test_rechargeable_battery_insight_says_charge(health_store, hass):
+    await health_store.record_signal(
+        kind="battery_low",
+        target="sensor.phone_battery",
+        target_kind="entity",
+        severity="warning",
+        evidence={"battery_level": 7, "rechargeable": True},
+    )
+    insights = await InsightsEngine(hass, health_store).async_get_insights()
+    (ins,) = [i for i in insights if i["insight_id"].startswith("signal:battery_low")]
+    assert "Charge it soon" in ins["detail"]
+    assert "Replace" not in ins["detail"]

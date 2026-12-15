@@ -74,7 +74,8 @@ _NON_READINGS = frozenset({"unavailable", "unknown", "none", ""})
 
 # A charging-state sensor's states (HA's battery-state convention, used by
 # mobile_app and many device integrations).
-_CHARGING_STATES = frozenset({"charging", "discharging", "full", "not_charging"})
+# Matter's charge-state sensor says "full_charge" where others say "full".
+_CHARGING_STATES = frozenset({"charging", "discharging", "full", "full_charge", "not_charging"})
 # ...but "full" is also a tank's or a bin's state, so the sensor must name the
 # battery or charging in its entity_id or registry name/key too.
 _CHARGING_NAME_TOKENS = ("batter", "charg")
@@ -372,6 +373,69 @@ def _forecast_candidates(
 # ── Home Assistant side ────────────────────────────────────────────────────
 
 
+def _device_battery_context(
+    hass: HomeAssistant,
+    ent_reg: er.EntityRegistry,
+    platform: str,
+    device: dr.DeviceEntry,
+    battery_entity_id: str,
+) -> tuple[frozenset[str], tuple[Companion, ...]]:
+    """The integrations and companion entities :func:`is_rechargeable` judges
+    a device's battery by: every integration the device belongs to, and every
+    other entity on it."""
+    integrations = {platform}
+    for entry_id in device_config_entry_ids(device):
+        if config_entry := hass.config_entries.async_get_entry(entry_id):
+            integrations.add(config_entry.domain)
+    companions = []
+    for sibling in er.async_entries_for_device(ent_reg, device.id):
+        if sibling.entity_id == battery_entity_id:
+            continue
+        sibling_state = hass.states.get(sibling.entity_id)
+        companions.append(
+            Companion(
+                sibling.entity_id,
+                (sibling_state.attributes.get("device_class") if sibling_state else None)
+                or sibling.device_class
+                or sibling.original_device_class,
+                sibling_state.state if sibling_state else None,
+                " ".join(
+                    str(part)
+                    for part in (
+                        sibling.name,
+                        sibling.original_name,
+                        sibling.translation_key,
+                        sibling.unique_id,
+                    )
+                    if part
+                ),
+            )
+        )
+    return frozenset(integrations), tuple(companions)
+
+
+def battery_is_rechargeable(hass: HomeAssistant, entity_id: str) -> bool:
+    """True when ``entity_id`` reports a battery that is recharged, not replaced,
+    judged from its device's integrations and companion entities alone.
+
+    The health monitor's ``battery_low`` signal uses it to say "recharge"
+    instead of "replace". It has no history to read, so the recharge-history
+    rule never fires here: a device the forecast drops only by its history
+    still reads "replace" in the health view.
+    """
+    ent_reg = er.async_get(hass)
+    entry = ent_reg.async_get(entity_id)
+    if entry is None or entry.device_id is None:
+        return False
+    device = dr.async_get(hass).async_get(entry.device_id)
+    if device is None:
+        return False
+    integrations, companions = _device_battery_context(
+        hass, ent_reg, entry.platform, device, entity_id
+    )
+    return is_rechargeable(integrations, companions, ())
+
+
 class BatteryForecaster:
     """Computes the home's battery forecasts, at most every ``REFRESH_INTERVAL``."""
 
@@ -437,42 +501,17 @@ class BatteryForecaster:
             level = clean_series([(0.0, state.state)])
             if not level:
                 continue
-            integrations = {entry.platform}
-            for entry_id in device_config_entry_ids(device):
-                if config_entry := self._hass.config_entries.async_get_entry(entry_id):
-                    integrations.add(config_entry.domain)
-            companions = []
-            for sibling in er.async_entries_for_device(ent_reg, device.id):
-                if sibling.entity_id == state.entity_id:
-                    continue
-                sibling_state = self._hass.states.get(sibling.entity_id)
-                companions.append(
-                    Companion(
-                        sibling.entity_id,
-                        (sibling_state.attributes.get("device_class") if sibling_state else None)
-                        or sibling.device_class
-                        or sibling.original_device_class,
-                        sibling_state.state if sibling_state else None,
-                        " ".join(
-                            str(part)
-                            for part in (
-                                sibling.name,
-                                sibling.original_name,
-                                sibling.translation_key,
-                                sibling.unique_id,
-                            )
-                            if part
-                        ),
-                    )
-                )
+            integrations, companions = _device_battery_context(
+                self._hass, ent_reg, entry.platform, device, state.entity_id
+            )
             candidates.append(
                 _Candidate(
                     state.entity_id,
                     device.id,
                     round(level[0][1]),
                     level[0][1],
-                    frozenset(integrations),
-                    tuple(companions),
+                    integrations,
+                    companions,
                     state.attributes.get("state_class") is not None,
                 )
             )

@@ -199,21 +199,29 @@ def _build_fixes(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
         area_suffix = f" ({area})" if area else ""
 
         if "battery_low" in kinds:
-            levels = [
-                it["evidence"].get("battery_level")
-                for it in group["items"]
-                if it.get("kind") == "battery_low"
-            ]
+            battery_items = [it for it in group["items"] if it.get("kind") == "battery_low"]
+            levels = [it["evidence"].get("battery_level") for it in battery_items]
             levels = [lvl for lvl in levels if isinstance(lvl, (int, float))]
             level_txt = f" ({int(min(levels))}%)" if levels else ""
+            if all(it["evidence"].get("rechargeable") for it in battery_items):
+                title = f"Recharge battery: {name}{level_txt}"
+                detail = (
+                    f"{name}{area_suffix} battery is low — charge it soon to avoid a gap "
+                    "in coverage."
+                )
+            else:
+                title = f"Replace battery: {name}{level_txt}"
+                detail = (
+                    f"{name}{area_suffix} battery is low — replace or recharge it soon "
+                    "to avoid a gap in coverage."
+                )
             fixes.append(
                 {
                     "fix_id": f"battery:{group['group_id']}",
                     "kind": "battery_low",
                     "severity": group["severity"],
-                    "title": f"Replace battery: {name}{level_txt}",
-                    "detail": f"{name}{area_suffix} battery is low — replace or recharge it "
-                    "soon to avoid a gap in coverage.",
+                    "title": title,
+                    "detail": detail,
                     "entities": entities,
                     "device_id": group.get("device_id"),
                 }

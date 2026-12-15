@@ -1417,3 +1417,34 @@ async def test_unreadable_repairs_are_an_errored_check(hass: HomeAssistant) -> N
     ):
         results = {r["check_id"]: r for r in await async_run_checks(hass)}
     assert results["repairs"]["status"] == "error"
+
+
+@pytest.mark.asyncio
+async def test_a_rechargeable_low_battery_says_recharge(hass: HomeAssistant, health_store) -> None:
+    """A battery the health monitor judged rechargeable reads "Recharge", not
+    "Replace"; one it can't judge keeps "replace or recharge"."""
+    hass.data.setdefault(DOMAIN, {})["e1"] = {"health_store": health_store}
+    await health_store.record_signal(
+        kind="battery_low",
+        target="sensor.lock_battery",
+        target_kind="entity",
+        severity="warning",
+        evidence={"battery_level": 9, "rechargeable": True},
+    )
+    await health_store.record_signal(
+        kind="battery_low",
+        target="sensor.door_battery",
+        target_kind="entity",
+        severity="warning",
+        evidence={"battery_level": 8},
+    )
+    results = {r["check_id"]: r for r in await async_run_checks(hass)}
+    findings = {f["entities"][0]: f for f in results["low_batteries"]["findings"]}
+    lock = findings["sensor.lock_battery"]
+    assert lock["title"].startswith("Recharge battery:")
+    assert "charge it soon" in lock["detail"]
+    assert "replace" not in lock["detail"].lower()
+    assert lock["action"] == "Recharge the battery"
+    door = findings["sensor.door_battery"]
+    assert door["title"].startswith("Replace battery:")
+    assert "replace or recharge" in door["detail"]

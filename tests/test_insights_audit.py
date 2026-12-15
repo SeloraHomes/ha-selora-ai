@@ -380,3 +380,29 @@ async def test_low_battery_becomes_fix(hass: HomeAssistant) -> None:
     assert "battery" in fixes[0]["title"].lower()
     assert "12%" in fixes[0]["title"]
     assert e.entity_id in fixes[0]["entities"]
+
+
+@pytest.mark.parametrize(
+    ("evidence", "title", "advice"),
+    [
+        ({"battery_level": 9, "rechargeable": True}, "Recharge battery:", "charge it soon"),
+        ({"battery_level": 9}, "Replace battery:", "replace or recharge it soon"),
+    ],
+)
+async def test_battery_fix_says_recharge_only_when_rechargeable(
+    hass: HomeAssistant, evidence: dict, title: str, advice: str
+) -> None:
+    hass.states.async_set("sensor.lock_battery", "9", {"device_class": "battery"})
+    signals = [
+        {
+            "signal_id": "battery_low:sensor.lock_battery",
+            "kind": "battery_low",
+            "target": "sensor.lock_battery",
+            "target_kind": "entity",
+            "severity": "warning",
+            "evidence": evidence,
+        }
+    ]
+    (fix,) = _build_fixes(_group_signals(hass, signals))
+    assert fix["title"].startswith(title)
+    assert advice in fix["detail"]

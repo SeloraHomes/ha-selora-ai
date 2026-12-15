@@ -12,6 +12,13 @@ ignore it.
   integration in `RECHARGEABLE_INTEGRATIONS`, a `battery_charging` binary sensor
   or a charging-state sensor on the device, or more than one ≥5-point rise in
   the history that falls again. Add a rule there, not at a call site.
+- **The health view reuses it to say "recharge".** `battery_is_rechargeable()`
+  judges a `battery_low` offender's device by the same rules, minus the
+  history (the monitor has none), and sets `evidence.rechargeable`. The alert
+  stays: only the wording changes. Without the flag the text keeps "replace or
+  recharge", since an unjudged device may still be rechargeable.
+- **Matter's charge state says `full_charge`**, not `full`
+  (`CHARGE_STATE_MAP` in core's `matter/sensor.py`); both are charging states.
 - **A charging-state sensor must say it is about the battery.** `full` is also
   a tank's or a bin's state, so the state alone would drop a replaceable
   battery; the sensor's entity_id or registry name/key must contain
