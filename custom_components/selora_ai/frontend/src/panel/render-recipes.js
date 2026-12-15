@@ -38,8 +38,10 @@ import {
   renderUpdateDoneMark,
   sortItems,
 } from "./recipe-grid.js";
-
-const _ACCEPTED_SUFFIXES = [".tar.gz", ".tgz", ".zip"];
+import {
+  isRecipeArchiveName,
+  unsupportedArchiveMessage,
+} from "./recipe-drop.js";
 
 // ── Entity presentation helpers ────────────────────────────────────
 //
@@ -226,11 +228,6 @@ function _highlightYaml(text) {
       return _escape(line);
     })
     .join("\n");
-}
-
-function _hasAcceptedSuffix(name) {
-  const lower = (name || "").toLowerCase();
-  return _ACCEPTED_SUFFIXES.some((s) => lower.endsWith(s));
 }
 
 const _STYLE = html`
@@ -3386,8 +3383,8 @@ function _renderInstallSourceCard(host, { dashboard = false } = {}) {
     if (uploadBusy) return;
     const file = e.dataTransfer?.files?.[0];
     if (!file) return;
-    if (!_hasAcceptedSuffix(file.name)) {
-      host._recipesInstallError = `${host._t("recipes_install_unsupported_file_prefix", "Unsupported file:")} ${file.name}. ${host._t("recipes_install_unsupported_file_suffix", "Use a .tar.gz, .tgz, or .zip archive.")}`;
+    if (!isRecipeArchiveName(file.name)) {
+      host._recipesInstallError = unsupportedArchiveMessage(host, file.name);
       return;
     }
     host._uploadRecipeArchive(file);
@@ -3396,8 +3393,8 @@ function _renderInstallSourceCard(host, { dashboard = false } = {}) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    if (!_hasAcceptedSuffix(file.name)) {
-      host._recipesInstallError = `${host._t("recipes_install_unsupported_file_prefix", "Unsupported file:")} ${file.name}. ${host._t("recipes_install_unsupported_file_suffix", "Use a .tar.gz, .tgz, or .zip archive.")}`;
+    if (!isRecipeArchiveName(file.name)) {
+      host._recipesInstallError = unsupportedArchiveMessage(host, file.name);
       return;
     }
     host._uploadRecipeArchive(file);
@@ -7202,9 +7199,14 @@ function _renderManageRoleRow(host, role) {
 
 export function renderRecipesV2(host) {
   let body;
-  if (host._recipesView === "wizard") body = _renderWizardView(host);
-  else if (host._recipesView === "result") body = _renderResultView(host);
-  else if (host._activeTab === "dashboards") {
+  // An archive dropped on an open wizard or result fails out of sight of
+  // the list's error banner: say why above the page.
+  const dropError = host._recipesInstallError ? _renderDownloadError(host) : "";
+  if (host._recipesView === "wizard") {
+    body = html`${dropError} ${_renderWizardView(host)}`;
+  } else if (host._recipesView === "result") {
+    body = html`${dropError} ${_renderResultView(host)}`;
+  } else if (host._activeTab === "dashboards") {
     body = renderDashboardsPage(host, {
       open: (entry) => _openRecipeCard(host, entry),
       navigate: _navigateInHA,

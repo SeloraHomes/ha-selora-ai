@@ -8,6 +8,7 @@
 // install's choices, on the newer bundle the update already downloaded.
 
 import { interpolate } from "../shared/i18n.js";
+import { isDashboardRecipe } from "./recipe-grid.js";
 
 // Pipeline stages a halt at which means "the new version needs input", as
 // opposed to a download or write that failed.
@@ -30,9 +31,20 @@ export function _recipeUpdateVersion(slug) {
 // same version of an installed recipe is applied at once with the
 // install's choices; anything else (a new recipe, an older version) goes
 // through the wizard, where nothing is written until the homeowner says.
+// Either way it happens on the recipe's own page, which is not the one on
+// screen when the archive was dropped in the chat, or a dashboard archive
+// on the Recipes page.
 export async function _applyStagedRecipe(staged) {
   await this._loadRecipesList();
   if (!staged?.slug) return;
+  const entry = (this._recipesList?.available || []).find(
+    (r) => r.slug === staged.slug,
+  );
+  const page = isDashboardRecipe(entry) ? "dashboards" : "recipes";
+  if (this._setActiveTab && this._activeTab !== page) {
+    this._setActiveTab(page);
+    this._showSidebar = false;
+  }
   await this._openRecipeWizard(staged.slug);
   if (staged.relation === "newer" || staged.relation === "same") {
     await this._runRecipeUpdate(staged.slug, {

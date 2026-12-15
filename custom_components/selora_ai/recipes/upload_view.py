@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
+import uuid
 
 import aiohttp
 from aiohttp import web
@@ -113,8 +114,10 @@ class RecipeUploadView(HomeAssistantView):
 
         # Buffer the body (bounded by the cap) and write it in one executor
         # call: file I/O on the event loop stalls the whole hub on slow
-        # storage (SD cards, network-mounted config).
-        target = download_dir / filename
+        # storage (SD cards, network-mounted config). The name on disk is
+        # ours, not the client's: two uploads of one file name must not
+        # share a file or an extraction directory.
+        target = download_dir / f"{uuid.uuid4().hex}.upload"
         body = bytearray()
         try:
             while True:

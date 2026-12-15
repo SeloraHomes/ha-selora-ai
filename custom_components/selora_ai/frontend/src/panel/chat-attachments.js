@@ -1,5 +1,11 @@
 import { html } from "lit";
 
+import {
+  dragKind,
+  installDroppedRecipe,
+  recipeArchiveIn,
+} from "./recipe-drop.js";
+
 // Image attachments for the chat composer (dropped or pasted screenshots).
 // Gated on host._config.supports_vision — the backend reports whether the
 // active provider/model can analyze images (selora_ai/get_config), and the
@@ -230,48 +236,71 @@ export function attachmentsForSend(host) {
     .filter(Boolean);
 }
 
+// Pages where any file dropped is taken as a recipe archive to install.
+const RECIPE_TABS = new Set(["recipes", "dashboards"]);
+
+// What a drop of this kind would do on the active tab, for the overlay:
+// "image", "recipe", or null when it would do nothing.
+function dropAction(host, kind) {
+  if (RECIPE_TABS.has(host._activeTab)) return "recipe";
+  if (host._activeTab !== "chat") return null;
+  if (kind === "archive") return "recipe";
+  if (kind === "image" && supportsImageAttachments(host)) return "image";
+  return null;
+}
+
 // Window-level guard against the browser's default drop behavior: a file
 // dropped anywhere outside a handled target NAVIGATES the page to that
 // file, replacing the whole panel with the image. Swallow stray file
-// drops everywhere, and be generous on the chat tab — a drop that missed
-// the composer still lands in the attachment strip. Drops already handled
-// by a real target (the composer, the recipe uploader) arrive here with
-// defaultPrevented set and are left alone. Returns a teardown function;
-// wired in panel.js connectedCallback/disconnectedCallback.
+// drops everywhere, and be generous where a drop means something: on the
+// chat tab an image that missed the composer still lands in the
+// attachment strip and a recipe archive still installs, and on the
+// Recipes and Dashboards pages a drop anywhere installs the archive.
+// Drops already handled by a real target (the composer, the recipe
+// uploader) arrive here with defaultPrevented set and are left alone.
+// Returns a teardown function; wired in panel.js
+// connectedCallback/disconnectedCallback.
 export function createGlobalDropGuard(host) {
   const isFileDrag = (e) => e.dataTransfer?.types?.includes?.("Files");
   // dragenter/dragleave fire on every element transition while dragging,
   // so a depth counter is the only reliable "is a file drag in flight"
   // signal: enter++ / leave--, zero means the drag left the window.
   let depth = 0;
-  const setDropActive = (value) => {
-    if (host._chatDropActive !== value) host._chatDropActive = value;
+  const setDropAction = (value) => {
+    if (host._dropAction !== value) host._dropAction = value;
   };
   const onDragEnter = (e) => {
     if (!isFileDrag(e)) return;
     depth += 1;
-    // Full-pane "Drop images to attach" overlay — only where a drop can
-    // actually do something (chat tab + vision-capable model).
-    if (host._activeTab === "chat" && supportsImageAttachments(host)) {
-      setDropActive(true);
-    }
+    // Full-pane overlay, only where a drop can actually do something.
+    setDropAction(dropAction(host, dragKind(e.dataTransfer)));
   };
   const onDragLeave = (e) => {
     if (!isFileDrag(e)) return;
     depth = Math.max(0, depth - 1);
-    if (depth === 0) setDropActive(false);
+    if (depth === 0) setDropAction(null);
   };
   const onDragOver = (e) => {
     if (isFileDrag(e)) e.preventDefault();
   };
   const onDrop = (e) => {
     depth = 0;
-    setDropActive(false);
+    setDropAction(null);
     if (!isFileDrag(e) || e.defaultPrevented) return;
     e.preventDefault();
-    if (host._activeTab === "chat" && e.dataTransfer.files?.length) {
-      addImageAttachments(host, e.dataTransfer.files);
+    const files = e.dataTransfer.files;
+    if (!files?.length) return;
+    if (RECIPE_TABS.has(host._activeTab)) {
+      installDroppedRecipe(host, recipeArchiveIn(files) || files[0]);
+      return;
     }
+    if (host._activeTab !== "chat") return;
+    const archive = recipeArchiveIn(files);
+    if (archive) {
+      installDroppedRecipe(host, archive);
+      return;
+    }
+    addImageAttachments(host, files);
   };
   window.addEventListener("dragenter", onDragEnter);
   window.addEventListener("dragleave", onDragLeave);
@@ -287,15 +316,26 @@ export function createGlobalDropGuard(host) {
 
 // Full-pane drop target shown while a file drag is in flight over the
 // panel. Pointer-events pass through so the drop itself lands on the
-// composer or the global guard as usual — this is purely visual.
+// composer, the install card or the global guard as usual — this is
+// purely visual.
 export function renderDropOverlay(host) {
-  if (!host._chatDropActive) return html``;
+  if (!host._dropAction) return html``;
+  const recipe = host._dropAction === "recipe";
   return html`
     <div class="chat-drop-overlay">
       <div class="chat-drop-overlay-inner">
-        <ha-icon icon="mdi:image-plus-outline"></ha-icon>
+        <ha-icon
+          icon=${recipe ? "mdi:package-variant-closed" : "mdi:image-plus-outline"}
+        ></ha-icon>
         <span
-          >${host._t("chat_attachment_drop_here", "Drop images to attach")}</span
+          >${
+            recipe
+              ? host._t(
+                  "recipes_drop_here",
+                  "Drop a recipe archive to install or update it",
+                )
+              : host._t("chat_attachment_drop_here", "Drop images to attach")
+          }</span
         >
       </div>
     </div>
