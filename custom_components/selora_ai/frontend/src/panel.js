@@ -39,6 +39,8 @@ import {
   masonryColumns,
 } from "./panel/render-automations.js";
 import { resetProposalDiffState } from "./panel/render-proposal-diff.js";
+import { nextWizardStep, prevWizardStep } from "./panel/wizard-steps.js";
+import { rememberDashboardCount } from "./panel/render-dashboards.js";
 import {
   fitComposerToValue,
   restoreComposerDraft,
@@ -416,6 +418,7 @@ class SeloraAIPanel extends LitElement {
 
       // Automations tab
       _automations: { type: Array },
+      _automationsLoaded: { type: Boolean },
       // Recently deleted automations and scenes (panel/trash.js)
       _trash: { type: Array },
       _trashBusy: { type: Object },
@@ -589,6 +592,7 @@ class SeloraAIPanel extends LitElement {
 
       // Scenes tab
       _scenes: { type: Array },
+      _scenesLoaded: { type: Boolean },
       _sceneFilter: { type: String },
       _sceneSortBy: { type: String },
       _sceneStatusFilter: { type: String },
@@ -697,6 +701,7 @@ class SeloraAIPanel extends LitElement {
     this._recipeManageBusy = false;
     this._recipeManageError = null;
     this._automations = [];
+    this._automationsLoaded = false;
     this._expandedAutomations = {};
     this._highlightedAutomation = null;
     this._highlightedScene = null;
@@ -825,6 +830,7 @@ class SeloraAIPanel extends LitElement {
     this._deviceDetailLoading = false;
     // Scenes tab
     this._scenes = [];
+    this._scenesLoaded = false;
     this._sceneFilter = "";
     this._sceneSortBy = "recent";
     // After every list's default sort is set: a saved order replaces it.
@@ -3190,6 +3196,8 @@ class SeloraAIPanel extends LitElement {
     } catch (err) {
       console.error("Failed to load scenes", err);
       this._scenes = [];
+    } finally {
+      this._scenesLoaded = true;
     }
   }
 
@@ -3333,10 +3341,12 @@ class SeloraAIPanel extends LitElement {
         installed: result.installed || [],
         updates: result.updates || {},
       };
+      rememberDashboardCount(this);
     } catch (err) {
       console.error("Failed to load recipes list", err);
       this._recipesList = { available: [], installed: [] };
     } finally {
+      this._recipesListFetched = true;
       this._recipesBusy = false;
     }
     // Fire-and-forget the catalog fetch too. We don't gate the list
@@ -3615,7 +3625,10 @@ class SeloraAIPanel extends LitElement {
           // install) and 5 (post-install activate) depend on
           // ephemeral state (stream, result) that we don't persist,
           // so any value above 3 maps back to 3.
-          this._recipeWizardStep = persisted.step;
+          this._recipeWizardStep =
+            persisted.step === 2 && !this._recipeHasSettingsStep()
+              ? 1
+              : persisted.step;
         }
       }
     } catch (err) {
@@ -3871,6 +3884,13 @@ class SeloraAIPanel extends LitElement {
     return false;
   }
 
+  // True when Step 2 has a field to show: inputs a backend resolver
+  // fills are never typed by the homeowner.
+  _recipeHasSettingsStep() {
+    const inputs = this._recipeWizardDetail?.manifest?.inputs || [];
+    return inputs.some((i) => !i.resolver);
+  }
+
   _recipeHasMatchStep() {
     // True when Step 3 has anything to do — a role to pick, an
     // integration to set up, or a device to pair. Recipes that create
@@ -3889,18 +3909,16 @@ class SeloraAIPanel extends LitElement {
     const current = this._recipeWizardStep || 1;
     if (!this._canAdvanceFromStep(current)) return;
     if (current === 3 && !(await this._runAutomaticSetups())) return;
-    let next = current + 1;
-    // Skip the Match step entirely when there's nothing to match — but
-    // only if the preview is healthy. If it isn't (e.g. a render error),
-    // we still land on Step 3 so it can show the actual blocker rather
-    // than silently dropping the user into a doomed install.
-    if (
-      next === 3 &&
-      !this._recipeHasMatchStep() &&
-      this._canAdvanceFromStep(3)
-    ) {
-      next = 4;
-    }
+    const next = nextWizardStep(current, {
+      settings: {
+        has: this._recipeHasSettingsStep(),
+        ok: this._canAdvanceFromStep(2),
+      },
+      match: {
+        has: this._recipeHasMatchStep(),
+        ok: this._canAdvanceFromStep(3),
+      },
+    });
     this._recipeWizardStep = next;
     this._recipeActiveItemId = null;
     this._persistWizardState();
@@ -3964,10 +3982,11 @@ class SeloraAIPanel extends LitElement {
     // (install already on disk; can't be un-applied without uninstall).
     if (current === 4 && this._recipesBusy) return;
     if (current === 5) return;
-    let prev = current - 1;
-    // Mirror the forward skip: don't strand the user on an empty Match
-    // step when going back from Set up.
-    if (prev === 3 && !this._recipeHasMatchStep()) prev = 2;
+    // Mirror the forward skip: don't strand the user on an empty step.
+    const prev = prevWizardStep(current, {
+      settings: { has: this._recipeHasSettingsStep() },
+      match: { has: this._recipeHasMatchStep() },
+    });
     this._recipeWizardStep = prev;
     this._recipeActiveItemId = null;
     this._persistWizardState();

@@ -60,6 +60,7 @@ export const recipeGridStyles = css`
     gap: 16px;
   }
   .recipe-tile {
+    --tile-tint: var(--selora-accent-text);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -335,7 +336,8 @@ export const recipeGridStyles = css`
   /* Loading placeholders: grey bars where the words will be, with a
      slow sheen passing over them. */
   .recipe-tile.is-skeleton,
-  .dash-card.is-skeleton {
+  .dash-card.is-skeleton,
+  .dash-mine.is-skeleton {
     pointer-events: none;
     cursor: default;
   }

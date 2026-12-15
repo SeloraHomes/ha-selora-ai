@@ -27,6 +27,8 @@ export async function _loadAutomations() {
     this._refreshStaleVersionHistories();
   } catch (err) {
     console.error("Failed to load automations", err);
+  } finally {
+    this._automationsLoaded = true;
   }
 }
 
