@@ -11,6 +11,7 @@
 // recipe installs in this flow.
 
 import { html } from "lit";
+import { repeat } from "lit/directives/repeat.js";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { interpolate } from "../shared/i18n.js";
 import { catalogUrlOverride } from "./dev-tools.js";
@@ -2290,10 +2291,38 @@ const _STYLE = html`
     /* The open row's panel unfolds under it, inside the table, so
        the work sits next to the row it belongs to. The row already
        names the item and its status, so the panel's own heading goes. */
-    .match-detail {
+    .match-detail-wrap {
       grid-column: 1 / -1;
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 320ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .match-detail-wrap.is-open {
+      grid-template-rows: 1fr;
+    }
+    /* The first panel the step opens with unfolds as well. */
+    @starting-style {
+      .match-detail-wrap.is-open {
+        grid-template-rows: 0fr;
+      }
+    }
+    .match-detail-clip {
+      min-height: 0;
+      overflow: hidden;
+    }
+    .match-detail {
       padding: 0 16px 16px 60px;
       background: color-mix(in srgb, var(--selora-accent) 8%, transparent);
+      transition: opacity 200ms ease;
+    }
+    .match-detail-wrap:not(.is-open) .match-detail {
+      opacity: 0;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .match-detail-wrap,
+      .match-detail {
+        transition: none;
+      }
     }
     .match-detail .panel-shell {
       padding: 0;
@@ -5951,14 +5980,7 @@ function _renderStep3Match(host) {
                       )
                 }
               </div>`
-            : matchItems.map((it) =>
-                it.id === active?.id
-                  ? html`${_renderMatchRow(host, it, true)}
-                      <div class="match-detail">
-                        ${_renderActionPanel(host, it)}
-                      </div>`
-                  : _renderMatchRow(host, it, false),
-              )
+            : _renderMatchRows(host, matchItems, active)
         }
       </div>
 
@@ -6012,6 +6034,53 @@ function _matchRowVisual(item) {
     };
   }
   return { icon: "mdi:circle-outline", variant: "role" };
+}
+
+// How long a row's panel takes to unfold or fold away (.match-detail-wrap).
+const MATCH_DETAIL_MS = 320;
+
+/* Each row carries a slot for its panel, keyed by the row, so moving from one
+   row to the next folds the old panel away while the new one unfolds: the
+   page's layout changes in front of the user instead of jumping. The slot
+   animates its height (grid rows 0fr to 1fr); the row being closed keeps its
+   panel until it has folded away, then lets it go. */
+function _renderMatchRows(host, items, active) {
+  const closingId = matchClosingId(host, active?.id ?? null);
+  return repeat(
+    items,
+    (it) => it.id,
+    (it) => {
+      const open = it.id === active?.id;
+      const closing = !open && it.id === closingId;
+      return html`${_renderMatchRow(host, it, open)}
+        <div class="match-detail-wrap ${open ? "is-open" : ""}" ?inert=${!open}>
+          <div class="match-detail-clip">
+            ${
+              open || closing
+                ? html`<div class="match-detail">
+                    ${_renderActionPanel(host, it)}
+                  </div>`
+                : ""
+            }
+          </div>
+        </div>`;
+    },
+  );
+}
+
+/** The row whose panel is folding away, if the open row just changed. */
+export function matchClosingId(host, activeId) {
+  const last = host._matchOpenId;
+  host._matchOpenId = activeId;
+  if (last && last !== activeId) {
+    host._matchClosingId = last;
+    clearTimeout(host._matchClosingTimer);
+    host._matchClosingTimer = setTimeout(() => {
+      host._matchClosingId = null;
+      host.requestUpdate?.();
+    }, MATCH_DETAIL_MS + 60);
+  }
+  return host._matchClosingId ?? null;
 }
 
 function _renderMatchRow(host, item, active) {
