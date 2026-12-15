@@ -44,6 +44,20 @@ function host(preview = PICTURE) {
 }
 
 describe("renderDashboardPreview", () => {
+  it("shows a theme recipe's own picture, without a link", () => {
+    const theme = {
+      _recipeWizardDetail: {
+        manifest: { title: "Selora Glass" },
+        preview: PICTURE,
+      },
+      _t: (_key, fallback) => fallback,
+    };
+    const picture = renderDashboardPreview(theme, "", vi.fn());
+    expect(flatten(picture)).toContain(PICTURE);
+    expect(flatten(picture)).toContain("Selora Glass");
+    expect(handlers(picture)).toHaveLength(0);
+  });
+
   it("shows the picture on the overview", () => {
     const text = flatten(renderDashboardPreview(host()));
     expect(text).toContain(PICTURE);
@@ -60,14 +74,8 @@ describe("renderDashboardPreview", () => {
     expect(open).toHaveBeenCalledWith("/packers-fan");
   });
 
-  it("shows nothing without a picture or an owned dashboard", () => {
+  it("shows nothing without a picture", () => {
     expect(renderDashboardPreview(host(null))).toBe("");
-    expect(
-      renderDashboardPreview({
-        _recipeWizardDetail: { manifest: {}, preview: PICTURE },
-        _t: (_k, f) => f,
-      }),
-    ).toBe("");
   });
 });
 

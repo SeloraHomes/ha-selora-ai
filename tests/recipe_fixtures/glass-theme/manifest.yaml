@@ -1,0 +1,17 @@
+# Glass Theme — a recipe that only installs a theme: no devices, no
+# dashboard. The theme rides in the package (``frontend: themes:``) and
+# its background picture is an asset, so its URL carries the version.
+slug: glass-theme
+version: 1.0.0
+title: Glass Theme
+tagline: Gold frosted glass for all of Home Assistant.
+description: >-
+  A theme for Home Assistant's own pages, matching Selora AI's panel.
+author: Selora AI
+released: "2026-12-14"
+tags: [theme]
+assets:
+  - backgrounds/dark.jpg
+preview: backgrounds/dark.jpg
+package_files:
+  - package/theme.yaml.j2

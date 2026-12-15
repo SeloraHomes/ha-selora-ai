@@ -164,9 +164,24 @@ def _count_package_sections(contents: dict[str, Any]) -> dict[str, int]:
     """
     counts: dict[str, int] = {}
     for key, value in (contents or {}).items():
-        if isinstance(value, (list, dict)):
+        if key == "frontend" and isinstance(value, dict):
+            # ``frontend:`` holds themes only; what the user gets is the
+            # themes, each one an entry in their profile's theme picker.
+            themes = value.get("themes")
+            if isinstance(themes, dict) and themes:
+                counts["theme"] = len(themes)
+        elif isinstance(value, (list, dict)):
             counts[key] = len(value)
     return counts
+
+
+def _theme_names(contents: dict[str, Any]) -> list[str]:
+    """The themes a package adds, by the name the profile's picker shows:
+    the wizard's last step offers to use one on the device at hand."""
+    themes = ((contents or {}).get("frontend") or {}).get("themes")
+    # Home Assistant names a theme by the string of its YAML key, and a
+    # number beside a string would not sort.
+    return sorted(str(name) for name in themes) if isinstance(themes, dict) else []
 
 
 def _manifest_summary(manifest: Manifest) -> dict[str, Any]:
@@ -288,6 +303,7 @@ def _result_payload(
         payload["preview"] = {
             "yaml": result.preview.yaml_text,
             "created_counts": _count_package_sections(result.preview.contents),
+            "themes": _theme_names(result.preview.contents),
         }
     if result.record is not None:
         payload["record"] = asdict(result.record)
@@ -402,13 +418,15 @@ async def _ws_recipes_get(
 
 
 def _preview_data_url(root: Path, manifest: Manifest) -> str | None:
-    """The dashboard's preview picture as a ``data:`` URL, read from the
-    staged bundle so the wizard can show it before anything is
-    installed. The manifest checked its type and size at load."""
+    """The recipe's picture as a ``data:`` URL — its dashboard's, else its
+    own (a theme's) — read from the staged bundle so the wizard can show
+    it before anything is installed. The manifest checked its type and
+    size at load."""
     own = manifest.owned_dashboard
-    if own is None or not own.preview:
+    rel = own.preview if own is not None else manifest.preview
+    if not rel:
         return None
-    path = root / own.preview
+    path = root / rel
     try:
         data = path.read_bytes()
     except OSError as exc:
@@ -885,7 +903,15 @@ async def _ws_recipes_package(
     except yaml.YAMLError:
         parsed = None
     counts = _count_package_sections(parsed if isinstance(parsed, dict) else {})
-    connection.send_result(msg["id"], {"yaml": text, "counts": counts, "package_path": str(path)})
+    connection.send_result(
+        msg["id"],
+        {
+            "yaml": text,
+            "counts": counts,
+            "themes": _theme_names(parsed if isinstance(parsed, dict) else {}),
+            "package_path": str(path),
+        },
+    )
 
 
 @websocket_api.async_response

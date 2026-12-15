@@ -3371,7 +3371,11 @@ class SeloraAIPanel extends LitElement {
       });
       this._recipePackages = {
         ...this._recipePackages,
-        [slug]: { yaml: result.yaml || "", counts: result.counts || {} },
+        [slug]: {
+          yaml: result.yaml || "",
+          counts: result.counts || {},
+          themes: result.themes || [],
+        },
       };
     } catch (err) {
       console.error("Failed to read recipe package", slug, err);
