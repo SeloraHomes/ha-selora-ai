@@ -60,6 +60,11 @@ import {
   renderDropOverlay,
   supportsImageAttachments,
 } from "./chat-attachments.js";
+import {
+  dragKind,
+  installDroppedRecipe,
+  recipeArchiveIn,
+} from "./recipe-drop.js";
 
 const AUTOCOMPLETE_KIND_LABEL_KEYS = {
   device: ["chat_autocomplete_kind_devices", "Devices"],
@@ -1104,13 +1109,17 @@ function _renderComposer(host, opts = {}) {
   // overflow:hidden to contain the welcome-variant glow). Anchoring it
   // outside the clipping box is what lets the suggestions actually
   // appear above the input.
-  // Drag-and-drop screenshots onto the composer. The handlers live on the
-  // composer box (not the textarea) so the whole input area is a target;
-  // dragover must preventDefault or the browser navigates to the file.
+  // Drag-and-drop onto the composer: screenshots become attachments, a
+  // recipe archive installs or updates that recipe. The handlers live on
+  // the composer box (not the textarea) so the whole input area is a
+  // target; dragover must preventDefault or the browser navigates to the
+  // file.
   const onDragOver = (e) => {
     if (!e.dataTransfer?.types?.includes?.("Files")) return;
     e.preventDefault();
-    if (!supportsImageAttachments(host)) return;
+    const kind = dragKind(e.dataTransfer);
+    if (kind === "image" && !supportsImageAttachments(host)) return;
+    if (kind === "other") return;
     if (!host._composerDragOver) host._composerDragOver = true;
   };
   const onDragLeave = (e) => {
@@ -1121,6 +1130,11 @@ function _renderComposer(host, opts = {}) {
     if (!e.dataTransfer?.files?.length) return;
     e.preventDefault();
     host._composerDragOver = false;
+    const archive = recipeArchiveIn(e.dataTransfer.files);
+    if (archive) {
+      installDroppedRecipe(host, archive);
+      return;
+    }
     addImageAttachments(host, e.dataTransfer.files);
   };
   const refining = !welcome && !!activeRefinement(host._messages);

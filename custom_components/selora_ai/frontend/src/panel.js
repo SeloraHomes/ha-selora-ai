@@ -79,6 +79,7 @@ import * as chatActions from "./panel/chat-actions.js";
 import {
   clearUnsupportedNotice,
   createGlobalDropGuard,
+  renderDropOverlay,
 } from "./panel/chat-attachments.js";
 import * as automationCrud from "./panel/automation-crud.js";
 import * as proposalReveal from "./panel/proposal-reveal.js";
@@ -292,9 +293,9 @@ class SeloraAIPanel extends LitElement {
       // while non-zero so a mid-processing click can't drop the image.
       _attachmentsBusy: { type: Number },
       _composerDragOver: { type: Boolean },
-      // True while a file drag is in flight anywhere over the window
-      // (chat tab + vision model) — drives the full-pane drop overlay.
-      _chatDropActive: { type: Boolean },
+      // What a file drag in flight over the window would do if dropped
+      // ("image", "recipe", or null) — drives the full-pane drop overlay.
+      _dropAction: { type: String },
 
       // Sidebar visibility (mobile)
       _showSidebar: { type: Boolean },
@@ -646,7 +647,7 @@ class SeloraAIPanel extends LitElement {
     // by addImageAttachments to keep overlapping batches under the cap.
     this._attachmentSlotsReserved = 0;
     this._composerDragOver = false;
-    this._chatDropActive = false;
+    this._dropAction = null;
     this._streams = new Set();
     this._showSidebar = false;
     this._activeTab = "chat";
@@ -3519,6 +3520,9 @@ class SeloraAIPanel extends LitElement {
   async _openRecipeWizard(slug) {
     this._recipesView = "wizard";
     this._recipeWizardSlug = slug;
+    // A failed install or drop is about the page it happened on, not
+    // the recipe opened next.
+    this._recipesInstallError = null;
     // Reflect the wizard's slug in the URL so reloading mid-install
     // restores the same wizard instead of bouncing back to the list.
     this._setRecipeWizardUrl?.(slug);
@@ -4526,7 +4530,9 @@ class SeloraAIPanel extends LitElement {
     // wizard for the just-fetched recipe so the workflow continues
     // without an extra click.
     const url = (this._recipesUrl || "").trim();
-    if (!url || this._recipesUrlBusy) return;
+    // One archive at a time: a fetch and an upload both stage a bundle
+    // and may apply it, and the same slug from both would interleave.
+    if (!url || this._recipesUrlBusy || this._recipesUploadBusy) return;
     this._recipesUrlBusy = true;
     this._recipesInstallError = null;
     try {
@@ -4548,7 +4554,7 @@ class SeloraAIPanel extends LitElement {
     // POSTs the file to the integration's upload endpoint. The endpoint
     // does the same extract + validate + stage as the URL path; on
     // success we open the wizard for the staged recipe.
-    if (!file || this._recipesUploadBusy) return;
+    if (!file || this._recipesUploadBusy || this._recipesUrlBusy) return;
     this._recipesUploadBusy = true;
     this._recipesInstallError = null;
     try {
@@ -5556,7 +5562,7 @@ class SeloraAIPanel extends LitElement {
           ${this._activeTab === "scenes" ? this._renderScenes() : ""}
           ${
             this._activeTab === "recipes" || this._activeTab === "dashboards"
-              ? this._renderRecipesV2()
+              ? html`${this._renderRecipesV2()} ${renderDropOverlay(this)}`
               : ""
           }
           ${this._activeTab === "settings" ? this._renderSettings() : ""}

@@ -29,6 +29,7 @@ import shutil
 import tarfile
 from typing import TYPE_CHECKING
 from urllib.parse import urljoin, urlparse
+import uuid
 import zipfile
 
 import aiohttp
@@ -159,8 +160,9 @@ async def async_fetch_archive(hass: HomeAssistant, url: str, *, dest_dir: Path) 
     """
     _validate_url(url)
     await hass.async_add_executor_job(lambda: dest_dir.mkdir(parents=True, exist_ok=True))
-    basename = Path(urlparse(url).path).name or "recipe.tar.gz"
-    target = dest_dir / basename
+    # Our own name, not the URL's: two fetches of one file name must not
+    # share a file or an extraction directory.
+    target = dest_dir / f"{uuid.uuid4().hex}.download"
 
     session = async_get_clientsession(hass)
     # Follow redirects manually so the TLS/host policy is re-applied to
@@ -264,7 +266,7 @@ def _safe_extract_tar(archive_path: Path, dest: Path) -> None:
             if member.name.startswith("/") or ".." in Path(member.name).parts:
                 raise ArchiveError(f"Unsafe path in archive: {member.name}")
             target = (dest / member.name).resolve()
-            if not str(target).startswith(str(dest_resolved)):
+            if not target.is_relative_to(dest_resolved):
                 raise ArchiveError(f"Path escapes dest: {member.name}")
             total += member.size
             if total > RECIPE_ARCHIVE_MAX_EXTRACTED_BYTES:
@@ -294,7 +296,7 @@ def _safe_extract_zip(archive_path: Path, dest: Path) -> None:
             if name.startswith("/") or name.startswith("\\") or ".." in Path(name).parts:
                 raise ArchiveError(f"Unsafe path in archive: {name}")
             target = (dest / name).resolve()
-            if not str(target).startswith(str(dest_resolved)):
+            if not target.is_relative_to(dest_resolved):
                 raise ArchiveError(f"Path escapes dest: {name}")
             mode = info.external_attr >> 16
             if mode and (mode & 0o170000) == 0o120000:
