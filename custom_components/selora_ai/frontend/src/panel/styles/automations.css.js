@@ -40,6 +40,37 @@ export const automationsStyles = css`
     animation: fadeOutCard 0.6s ease forwards;
     pointer-events: none;
   }
+  /* Loading placeholder rows (panel/list-skeleton.js). */
+  .auto-row.is-skeleton .auto-row-main {
+    cursor: default;
+    pointer-events: none;
+  }
+  .auto-row.is-skeleton .auto-row-name {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1;
+  }
+  .auto-row.is-skeleton .skel-title {
+    width: min(260px, 60%);
+    height: 14px;
+  }
+  .auto-row.is-skeleton .skel-short {
+    width: min(380px, 85%);
+    height: 10px;
+  }
+  .skel-icon {
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+  }
+  .skel-toggle {
+    flex-shrink: 0;
+    width: 36px;
+    height: 20px;
+    border-radius: 999px;
+  }
   .auto-row-main {
     display: flex;
     align-items: center;

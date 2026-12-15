@@ -10,6 +10,7 @@
 // call against the recipes pipeline. The chat tab is unrelated to
 // recipe installs in this flow.
 
+import { visibleWizardSteps } from "./wizard-steps.js";
 import { html } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { interpolate } from "../shared/i18n.js";
@@ -5080,6 +5081,19 @@ function _stepLabels(host) {
   ];
 }
 
+function _visibleSteps(host) {
+  return visibleWizardSteps(
+    host._recipeWizardStep || 1,
+    host._recipeHasSettingsStep?.() !== false,
+  );
+}
+
+function _stepOf(host, total) {
+  return total === 3
+    ? host._t("recipes_step_of_3", "of 3")
+    : host._t("recipes_step_of_4", "of 4");
+}
+
 function _humaniseSection(host, key, n) {
   // Map HA package top-level keys to user-facing copy.
   const map = {
@@ -5361,11 +5375,11 @@ function _renderStepRailList(host, onJump) {
   // label and map the remaining steps to internal 2..5 while numbering
   // them 1..4 for the homeowner.
   const current = host._recipeWizardStep || 1;
-  const labels = _stepLabels(host).slice(1);
+  const labels = _stepLabels(host);
   return html`
     <div class="step-rail-list">
-      ${labels.map((label, idx) => {
-        const internalStep = idx + 2;
+      ${_visibleSteps(host).map((internalStep, idx) => {
+        const label = labels[internalStep - 1];
         const step = idx + 1;
         const state =
           internalStep < current
@@ -5406,17 +5420,20 @@ function _renderWizardStepperCompact(host) {
   // sticky one-line bar sits above it instead and expands into the
   // full list on tap. Hidden on wide viewports, where the rail shows.
   const current = host._recipeWizardStep || 1;
-  const labels = _stepLabels(host).slice(1);
-  const step = current - 1;
+  const labels = _stepLabels(host);
+  const visible = _visibleSteps(host);
+  const step = visible.indexOf(current) + 1;
   return html`
     <details class="step-rail-compact">
       <summary class="step-rail-compact-summary">
         <ha-icon class="step-rail-icon" icon="mdi:circle-slice-8"></ha-icon>
         <span class="step-rail-compact-count"
           >${host._t("recipes_step_label", "Step")} ${step}
-          ${host._t("recipes_step_of_4", "of 4")}</span
+          ${_stepOf(host, visible.length)}</span
         >
-        <span class="step-rail-compact-label">${labels[step - 1] || ""}</span>
+        <span class="step-rail-compact-label"
+          >${labels[current - 1] || ""}</span
+        >
         <ha-icon
           class="step-rail-compact-chevron"
           icon="mdi:chevron-down"
@@ -5756,14 +5773,15 @@ function _renderStep1Overview(host) {
 // the step needs user input; omit it for read-only / optional steps.
 function _renderStepHeading(host, stepNum, label, subline, required) {
   // Callers pass the internal step (2..5); Overview isn't a numbered
-  // step, so display 1..4.
-  const displayNum = stepNum - 1;
+  // step, and Settings may not be either.
+  const visible = _visibleSteps(host);
+  const displayNum = visible.indexOf(stepNum) + 1;
   return html`
     <header class="step-heading">
       <div class="step-heading-eyebrow">
         <span class="step-heading-num"
           >${host._t("recipes_step_label", "Step")} ${displayNum}
-          ${host._t("recipes_step_of_4", "of 4")}</span
+          ${_stepOf(host, visible.length)}</span
         >
         ${
           required === false

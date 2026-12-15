@@ -8,7 +8,7 @@
 // Recipes grid leads with the devices a recipe works with. An installed
 // dashboard leaves the gallery for "Your dashboards", so it shows once.
 
-import { html } from "lit";
+import { html, nothing } from "lit";
 
 import { interpolate } from "../shared/i18n.js";
 import {
@@ -34,6 +34,7 @@ export function dashboardSections(host, query = "") {
     .map((i) => ({
       ...i,
       urlPath: records.get(i.entry.slug)?.owned_dashboard?.url_path || "",
+      version: records.get(i.entry.slug)?.version || "",
     }));
   const available = items.filter((i) => !i.installed);
   const gallery = filterItems(available, "all", query).sort((a, b) =>
@@ -68,6 +69,7 @@ export function readinessLine(host, entry) {
 
 function _picture(host, entry, cls) {
   const src = dashboardPicture(host, entry);
+  if (src === null) return html`<div class="${cls} skel-block"></div>`;
   return src
     ? html`<img class=${cls} src=${src} alt="" loading="lazy" />`
     : html`<div class="${cls} is-blank">
@@ -78,8 +80,9 @@ function _picture(host, entry, cls) {
 }
 
 function _renderMine(host, item, open, navigate) {
-  const { entry, update, urlPath } = item;
+  const { entry, update, urlPath, version } = item;
   const manage = () => open(entry, true);
+  const newer = update ? host._recipeUpdateVersion?.(entry.slug) : "";
   return html`
     <div class="dash-mine">
       <button
@@ -91,7 +94,16 @@ function _renderMine(host, item, open, navigate) {
         ${_picture(host, entry, "dash-mine-img")}
       </button>
       <div class="dash-mine-body">
-        <div class="dash-mine-title">${entry.title}</div>
+        <div class="dash-mine-title-row">
+          <span class="dash-mine-title">${entry.title}</span>
+          ${
+            version
+              ? html`<span class="dash-mine-version"
+                  >v${version}${newer ? ` → v${newer}` : ""}</span
+                >`
+              : ""
+          }
+        </div>
         ${
           update
             ? html`<span class="recipe-tile-status is-update">
@@ -213,6 +225,69 @@ function _renderGalleryCard(host, item, open) {
   `;
 }
 
+const _COUNT_KEY = "selora_ai.dashboards.installed";
+
+function _owned(host) {
+  return (host._recipesList?.installed || []).filter(
+    (r) => r.owned_dashboard && Object.keys(r.owned_dashboard).length,
+  );
+}
+
+// How many dashboards this home had when the list was last read, kept
+// in the browser so the next visit's placeholder has the page's shape
+// before the list answers.
+export function rememberDashboardCount(host) {
+  try {
+    localStorage.setItem(_COUNT_KEY, String(_owned(host).length));
+  } catch {
+    /* no storage: the placeholder falls back to the gallery */
+  }
+}
+
+function _rememberedCount() {
+  try {
+    const n = Number.parseInt(localStorage.getItem(_COUNT_KEY) ?? "", 10);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+// While the page loads, what the placeholder should stand for: `rows`,
+// the installed dashboards not drawn yet, and `cards`, whether the
+// gallery is all there will be. Until the installed list answers, the
+// count from the last visit stands in; on a first visit, the gallery.
+export function loadingShape(host, mine) {
+  if (!host._recipesListFetched) {
+    const n = _rememberedCount();
+    return n ? { rows: n, cards: false } : { rows: 0, cards: true };
+  }
+  const owned = _owned(host);
+  const drawn = new Set(mine.map((i) => i.entry.slug));
+  return {
+    rows: owned.filter((r) => !drawn.has(r.slug)).length,
+    cards: owned.length === 0,
+  };
+}
+
+function _renderSkeletonRows(count) {
+  return Array.from(
+    { length: count },
+    () =>
+      html`<div class="dash-mine is-skeleton">
+        <div class="dash-mine-thumb skel-block"></div>
+        <div class="dash-mine-body">
+          <span class="skel skel-title"></span>
+          <span class="skel skel-short"></span>
+        </div>
+        <div class="dash-mine-actions">
+          <span class="skel skel-btn"></span>
+          <span class="skel skel-btn"></span>
+        </div>
+      </div>`,
+  );
+}
+
 function _renderGalleryEmpty(host, query, installed) {
   let text;
   if (query.trim()) {
@@ -238,6 +313,9 @@ function _renderGalleryEmpty(host, query, installed) {
 export function renderDashboardsPage(host, { open, navigate, actions, error }) {
   const query = host._dashboardsSearch || "";
   const { mine, gallery, galleryTotal } = dashboardSections(host, query);
+  const pending = !gallery.length && !query.trim() && catalogPending(host);
+  const shape = pending ? loadingShape(host, mine) : null;
+  const skeletonRows = shape?.rows || 0;
   return html`
     <div class="recipes-root dashboards-root">
       <div class="recipes-header">
@@ -254,13 +332,22 @@ export function renderDashboardsPage(host, { open, navigate, actions, error }) {
       </p>
       ${error}
       ${
-        mine.length
+        mine.length || skeletonRows
           ? html`<section class="dash-section">
               <h2 class="dash-section-title">
                 ${host._t("dashboards_yours", "Your dashboards")}
               </h2>
-              <div class="dash-mine-list">
+              <div
+                class="dash-mine-list"
+                role=${skeletonRows ? "status" : nothing}
+                aria-label=${
+                  skeletonRows
+                    ? host._t("recipes_catalog_fetching", "Fetching catalog…")
+                    : nothing
+                }
+              >
                 ${mine.map((item) => _renderMine(host, item, open, navigate))}
+                ${_renderSkeletonRows(skeletonRows)}
               </div>
             </section>`
           : ""
@@ -292,8 +379,10 @@ export function renderDashboardsPage(host, { open, navigate, actions, error }) {
             : ""
         }
         ${
-          !gallery.length && !query.trim() && catalogPending(host)
-            ? renderSkeletonCards(host, "dashboard", 3)
+          pending
+            ? shape?.cards
+              ? renderSkeletonCards(host, "dashboard", 3)
+              : ""
             : gallery.length
               ? html`<div class="dash-gallery">
                   ${gallery.map((item) => _renderGalleryCard(host, item, open))}

@@ -78,9 +78,26 @@ export const dashboardsStyles = css`
     gap: 4px;
   }
   .dash-mine-title {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     font-size: 15px;
     font-weight: 600;
     color: var(--primary-text-color);
+  }
+  .dash-mine-title-row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .dash-mine-version {
+    flex-shrink: 0;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--secondary-text-color);
   }
   .dash-mine-tagline {
     font-size: 13px;
@@ -106,20 +123,39 @@ export const dashboardsStyles = css`
   .dash-mine-actions ha-icon {
     --mdc-icon-size: 16px;
   }
+  /* The placeholder row's lines sit at the real words' widths, and its
+     buttons at the real ones' height. */
+  .dash-mine.is-skeleton .dash-mine-body {
+    align-items: stretch;
+    gap: 8px;
+  }
+  .dash-mine.is-skeleton .skel-title {
+    width: 40%;
+  }
+  .dash-mine.is-skeleton .skel-short {
+    width: 65%;
+  }
+  .dash-mine.is-skeleton .dash-mine-thumb {
+    border-radius: 9px;
+    cursor: default;
+  }
+  .dash-mine.is-skeleton .skel-btn {
+    height: 32px;
+  }
 
-  /* No picture: the dashboard's icon on the dashboard tint. */
+  /* No picture: the dashboard's icon on the Selora gold. */
   .is-blank {
     display: flex;
     align-items: center;
     justify-content: center;
-    color: #15803d;
+    color: var(--selora-accent-text);
     background:
       radial-gradient(
         circle at 50% 120%,
-        color-mix(in srgb, #15803d 35%, transparent),
+        color-mix(in srgb, var(--selora-accent) 35%, transparent),
         transparent 70%
       ),
-      color-mix(in srgb, #15803d 10%, var(--card-background-color));
+      color-mix(in srgb, var(--selora-accent) 10%, var(--card-background-color));
   }
   .is-blank ha-icon {
     --mdc-icon-size: 32px;
@@ -287,6 +323,13 @@ export const dashboardsStyles = css`
     }
     .dash-mine-actions ha-icon {
       --mdc-icon-size: 14px;
+    }
+    .dash-mine.is-skeleton .dash-mine-body {
+      gap: 6px;
+    }
+    .dash-mine.is-skeleton .skel-btn {
+      width: 60px;
+      height: 24px;
     }
     .dash-gallery {
       gap: 14px;

@@ -7,7 +7,7 @@
 // from a file or URL). Installed recipes stay in place, marked, so a
 // filter only narrows the grid and never moves a card somewhere else.
 //
-// A card is a media strip (the category's icon on its tint, or a
+// A card is a media strip (the category's icon on the gold, or a
 // dashboard's picture at the same height so the grid lines up; the
 // brands a recipe works with lead over the icon), its
 // pills (kind or category, then status), title, description, and a
@@ -20,23 +20,25 @@ import { html } from "lit";
 
 const PAGE_SIZE = 12;
 
-const _CATEGORY_LOOK = {
-  dashboard: ["#15803d", "mdi:view-dashboard-outline"],
-  security: ["#2563eb", "mdi:lock-outline"],
-  safety: ["#dc2626", "mdi:shield-alert-outline"],
-  lighting: ["#d97706", "mdi:lightbulb-outline"],
-  climate: ["#0891b2", "mdi:thermostat"],
-  comfort: ["#7c3aed", "mdi:sofa-outline"],
-  energy: ["#16a34a", "mdi:lightning-bolt-outline"],
-  entertainment: ["#db2777", "mdi:television-play"],
-  media: ["#c026d3", "mdi:speaker"],
-  kitchen: ["#ea580c", "mdi:fridge-outline"],
-  laundry: ["#0284c7", "mdi:washing-machine"],
-  bathroom: ["#0d9488", "mdi:shower"],
-  maintenance: ["#64748b", "mdi:wrench-outline"],
-  outdoors: ["#65a30d", "mdi:tree-outline"],
+// Each category is told apart by its icon; every tile shares the
+// Selora gold (`--tile-tint`, set in `recipes.css.js`).
+const _CATEGORY_ICON = {
+  dashboard: "mdi:view-dashboard-outline",
+  security: "mdi:lock-outline",
+  safety: "mdi:shield-alert-outline",
+  lighting: "mdi:lightbulb-outline",
+  climate: "mdi:thermostat",
+  comfort: "mdi:sofa-outline",
+  energy: "mdi:lightning-bolt-outline",
+  entertainment: "mdi:television-play",
+  media: "mdi:speaker",
+  kitchen: "mdi:fridge-outline",
+  laundry: "mdi:washing-machine",
+  bathroom: "mdi:shower",
+  maintenance: "mdi:wrench-outline",
+  outdoors: "mdi:tree-outline",
 };
-const _DEFAULT_LOOK = ["#64748b", "mdi:book-open-page-variant-outline"];
+const _DEFAULT_ICON = "mdi:book-open-page-variant-outline";
 
 export function isDashboardRecipe(entry) {
   return entry?.kind === "dashboard" || Boolean(entry?.owned_dashboard);
@@ -175,14 +177,19 @@ export function cardState({ entry, installed, update }) {
   return { status, need, action };
 }
 
-function _look(entry) {
+function _icon(entry) {
   const key = isDashboardRecipe(entry) ? "dashboard" : entry.category;
-  const [tint, icon] = _CATEGORY_LOOK[key] || _DEFAULT_LOOK;
-  return { tint, icon: entry.owned_dashboard?.icon || entry.icon || icon };
+  return (
+    entry.owned_dashboard?.icon ||
+    entry.icon ||
+    _CATEGORY_ICON[key] ||
+    _DEFAULT_ICON
+  );
 }
 
 // A dashboard recipe's picture: the catalog's, else the one in its
-// downloaded archive.
+// downloaded archive. Null while that archive is still being read, so
+// a page can hold the picture's place rather than show "no picture".
 export function dashboardPicture(host, entry) {
   return entry.preview_url || _localPreview(host, entry.slug);
 }
@@ -198,20 +205,18 @@ function _localPreview(host, slug) {
   // Asked once per slug; the property is set outside this render, which
   // may not change properties.
   host._recipePreviewAsked ??= new Set();
-  if (host._recipePreviewAsked.has(slug)) return "";
+  if (host._recipePreviewAsked.has(slug)) return null;
   host._recipePreviewAsked.add(slug);
+  const settle = (preview) => {
+    host._recipePreviews = { ...host._recipePreviews, [slug]: preview };
+  };
   queueMicrotask(() => {
     host.hass
       .callWS({ type: "selora_ai/recipes/get", slug })
-      .then((detail) => {
-        host._recipePreviews = {
-          ...host._recipePreviews,
-          [slug]: detail?.preview || "",
-        };
-      })
-      .catch(() => {});
+      .then((detail) => settle(detail?.preview || ""))
+      .catch(() => settle(""));
   });
-  return "";
+  return null;
 }
 
 function _strings(host) {
@@ -328,7 +333,7 @@ export function renderRecipeCard(host, item, open) {
   const { entry } = item;
   const s = _strings(host);
   const { status, need, action } = cardState(item);
-  const { tint, icon } = _look(entry);
+  const icon = _icon(entry);
   const dashboard = isDashboardRecipe(entry);
   const picture = dashboard ? dashboardPicture(host, entry) : "";
   const staging = host._recipesStagingSlug === entry.slug;
@@ -337,7 +342,6 @@ export function renderRecipeCard(host, item, open) {
   return html`
     <div
       class="recipe-tile ${staging ? "is-staging" : ""}"
-      style="--tile-tint: ${tint}"
       role="button"
       tabindex="0"
       aria-busy=${staging ? "true" : "false"}

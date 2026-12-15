@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   dashboardSections,
+  loadingShape,
   readinessLine,
+  rememberDashboardCount,
   renderDashboardsPage,
 } from "../render-dashboards.js";
 
@@ -173,5 +175,127 @@ describe("adding a dashboard by hand", () => {
     expect(out.indexOf("HTTP 503")).toBeLessThan(
       out.indexOf("Have a dashboard from elsewhere?"),
     );
+  });
+});
+
+describe("loading placeholder", () => {
+  function loading({ installed = [], fetched = true } = {}) {
+    return {
+      _t: (_key, fallback) => fallback,
+      _recipesCatalog: null,
+      _recipesCatalogFetched: false,
+      _recipesListFetched: fetched,
+      _recipesList: { available: [], installed },
+      _recipeUpdateVersion: () => null,
+      _recipePreviews: {},
+    };
+  }
+  const OWNED = [
+    { slug: "packers-fan", owned_dashboard: { url_path: "packers" } },
+    { slug: "energy-wall", owned_dashboard: { url_path: "energy" } },
+    { slug: "auto-lock" },
+  ];
+  const render = (h) =>
+    flatten(
+      renderDashboardsPage(h, {
+        open: () => {},
+        navigate: () => {},
+        actions: "",
+        error: "",
+      }),
+    );
+
+  it("draws last visit's rows before the installed list answers", () => {
+    const store = new Map();
+    vi.stubGlobal("localStorage", {
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => store.set(k, v),
+    });
+    try {
+      expect(loadingShape(loading({ fetched: false }), [])).toEqual({
+        rows: 0,
+        cards: true,
+      });
+      rememberDashboardCount(loading({ installed: OWNED }));
+      expect(loadingShape(loading({ fetched: false }), [])).toEqual({
+        rows: 2,
+        cards: false,
+      });
+      const text = render(loading({ fetched: false }));
+      expect(text.match(/dash-mine is-skeleton/g)).toHaveLength(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("holds a picture's place while the archive is read", () => {
+    const h = {
+      ...loading({ installed: OWNED }),
+      _recipesList: {
+        available: [{ slug: "energy-wall", kind: "dashboard", title: "E" }],
+        installed: OWNED,
+      },
+      hass: { callWS: () => new Promise(() => {}) },
+    };
+    const text = render(h);
+    expect(text).toContain("dash-mine-img skel-block");
+    expect(text).not.toContain("is-blank");
+  });
+
+  it("stands a row for each installed dashboard, and no gallery cards", () => {
+    expect(loadingShape(loading({ installed: OWNED }), [])).toEqual({
+      rows: 2,
+      cards: false,
+    });
+    const text = render(loading({ installed: OWNED }));
+    expect(text).toContain("Your dashboards");
+    expect(text.match(/dash-mine is-skeleton/g)).toHaveLength(2);
+    expect(text).not.toContain("dash-card is-skeleton");
+  });
+
+  it("shows gallery cards when the home has no dashboard", () => {
+    expect(loadingShape(loading({ installed: [OWNED[2]] }), [])).toEqual({
+      rows: 0,
+      cards: true,
+    });
+    const text = render(loading({ installed: [OWNED[2]] }));
+    expect(text).not.toContain("Your dashboards");
+    expect(text).toContain("dash-card is-skeleton");
+  });
+
+  it("skips a dashboard already drawn from a local bundle", () => {
+    const mine = [{ entry: { slug: "packers-fan" } }];
+    expect(loadingShape(loading({ installed: OWNED }), mine).rows).toBe(1);
+  });
+});
+
+describe("installed versions", () => {
+  it("shows each dashboard's version, and the newer one when there is", () => {
+    const h = host({
+      installed: [
+        {
+          slug: "packers-fan",
+          version: "1.2.0",
+          owned_dashboard: { url_path: "packers" },
+        },
+        {
+          slug: "energy-wall",
+          version: "2.0.0",
+          owned_dashboard: { url_path: "energy" },
+        },
+      ],
+    });
+    h._recipeUpdateVersion = (slug) =>
+      slug === "energy-wall" ? "2.1.0" : null;
+    const text = flatten(
+      renderDashboardsPage(h, {
+        open: () => {},
+        navigate: () => {},
+        actions: "",
+        error: "",
+      }),
+    );
+    expect(text).toContain("v1.2.0");
+    expect(text).toContain("v2.0.0 → v2.1.0");
   });
 });

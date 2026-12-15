@@ -1,4 +1,5 @@
 import { html, nothing } from "lit";
+import { renderListSkeleton } from "./list-skeleton.js";
 import { toggleYaml } from "./render-automations.js";
 import {
   sceneDiffKey,
@@ -1099,37 +1100,39 @@ export function renderScenes(host) {
                     : ""
                 }
               `
-            : html`<div style="text-align:center;padding:32px 0;">
-                <ha-icon
-                  icon="mdi:palette"
-                  style="--mdc-icon-size:40px;display:block;margin-bottom:8px;opacity:0.35;"
-                ></ha-icon>
-                <p style="opacity:0.45;margin:0 0 12px;">
-                  ${host._t(
-                    "scenes_empty_state",
-                    "No scenes found. Ask Selora to create one.",
-                  )}
-                </p>
-                <button
-                  class="btn btn-accent"
-                  ?disabled=${host._llmNeedsSetup}
-                  title=${
-                    host._llmNeedsSetup
-                      ? host._t(
-                          "scenes_llm_needs_setup_tooltip",
-                          "Configure an LLM provider first",
-                        )
-                      : ""
-                  }
-                  @click=${() => host._newSceneChat()}
-                >
+            : !host._scenesLoaded
+              ? renderListSkeleton(host)
+              : html`<div style="text-align:center;padding:32px 0;">
                   <ha-icon
-                    icon="mdi:plus"
-                    style="--mdc-icon-size:14px;"
+                    icon="mdi:palette"
+                    style="--mdc-icon-size:40px;display:block;margin-bottom:8px;opacity:0.35;"
                   ></ha-icon>
-                  ${host._t("scenes_new_scene_button", "New Scene")}
-                </button>
-              </div>`
+                  <p style="opacity:0.45;margin:0 0 12px;">
+                    ${host._t(
+                      "scenes_empty_state",
+                      "No scenes found. Ask Selora to create one.",
+                    )}
+                  </p>
+                  <button
+                    class="btn btn-accent"
+                    ?disabled=${host._llmNeedsSetup}
+                    title=${
+                      host._llmNeedsSetup
+                        ? host._t(
+                            "scenes_llm_needs_setup_tooltip",
+                            "Configure an LLM provider first",
+                          )
+                        : ""
+                    }
+                    @click=${() => host._newSceneChat()}
+                  >
+                    <ha-icon
+                      icon="mdi:plus"
+                      style="--mdc-icon-size:14px;"
+                    ></ha-icon>
+                    ${host._t("scenes_new_scene_button", "New Scene")}
+                  </button>
+                </div>`
         }
       </div>
       ${renderDeleteSceneModal(host)}

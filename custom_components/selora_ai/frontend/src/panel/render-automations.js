@@ -1,4 +1,5 @@
 import { html, nothing } from "lit";
+import { renderListSkeleton } from "./list-skeleton.js";
 import {
   describeFlowItem,
   collectFlowEntityIds,
@@ -2347,37 +2348,39 @@ export function renderAutomations(host) {
                     : ""
                 }
               `
-            : html`<div style="text-align:center;padding:32px 0;">
-                <ha-icon
-                  icon="mdi:robot-vacuum-variant"
-                  style="--mdc-icon-size:40px;display:block;margin-bottom:8px;opacity:0.35;"
-                ></ha-icon>
-                <p style="opacity:0.45;margin:0 0 12px;">
-                  ${host._t("automations_empty_state", "No automations yet.")}
-                </p>
-                <button
-                  class="btn btn-accent"
-                  ?disabled=${host._llmNeedsSetup}
-                  title=${
-                    host._llmNeedsSetup
-                      ? host._t(
-                          "automations_llm_setup_required_tooltip",
-                          "Configure an LLM provider first",
-                        )
-                      : ""
-                  }
-                  @click=${() => host._startNewAutomationChat()}
-                >
+            : !host._automationsLoaded
+              ? renderListSkeleton(host)
+              : html`<div style="text-align:center;padding:32px 0;">
                   <ha-icon
-                    icon="mdi:plus"
-                    style="--mdc-icon-size:14px;"
+                    icon="mdi:robot-vacuum-variant"
+                    style="--mdc-icon-size:40px;display:block;margin-bottom:8px;opacity:0.35;"
                   ></ha-icon>
-                  ${host._t(
-                    "automations_new_automation_button",
-                    "New Automation",
-                  )}
-                </button>
-              </div>`
+                  <p style="opacity:0.45;margin:0 0 12px;">
+                    ${host._t("automations_empty_state", "No automations yet.")}
+                  </p>
+                  <button
+                    class="btn btn-accent"
+                    ?disabled=${host._llmNeedsSetup}
+                    title=${
+                      host._llmNeedsSetup
+                        ? host._t(
+                            "automations_llm_setup_required_tooltip",
+                            "Configure an LLM provider first",
+                          )
+                        : ""
+                    }
+                    @click=${() => host._startNewAutomationChat()}
+                  >
+                    <ha-icon
+                      icon="mdi:plus"
+                      style="--mdc-icon-size:14px;"
+                    ></ha-icon>
+                    ${host._t(
+                      "automations_new_automation_button",
+                      "New Automation",
+                    )}
+                  </button>
+                </div>`
         }
       </div>
       ${host._renderDiffViewer()} ${renderUnavailableModal(host)}
