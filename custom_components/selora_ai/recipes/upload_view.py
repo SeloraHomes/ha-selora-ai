@@ -32,6 +32,7 @@ from .archive import (
     async_stage_archive_file,
 )
 from .const import RECIPE_ARCHIVE_MAX_BYTES, RECIPE_BUNDLE_DIR
+from .updates import async_staged_relation
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -146,12 +147,17 @@ class RecipeUploadView(HomeAssistantView):
         finally:
             await self._hass.async_add_executor_job(_discard, target)
 
+        installed_version, relation = await async_staged_relation(
+            self._hass, staged.slug, staged.version
+        )
         return self.json(
             {
                 "slug": staged.slug,
                 "title": staged.title,
                 "version": staged.version,
                 "path": str(staged.path),
+                "installed_version": installed_version,
+                "relation": relation,
             }
         )
 

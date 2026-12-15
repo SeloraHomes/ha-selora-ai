@@ -21,6 +21,8 @@ import {
   recipeBrands,
   recipeItems,
   renderSkeletonCards,
+  renderUpdateButton,
+  renderUpdateDone,
 } from "./recipe-grid.js";
 
 // The installed dashboards, then the gallery's (newest first).
@@ -98,29 +100,40 @@ function _renderMine(host, item, open, navigate) {
           <span class="dash-mine-title">${entry.title}</span>
           ${
             version
-              ? html`<span class="dash-mine-version"
-                  >v${version}${newer ? ` → v${newer}` : ""}</span
-                >`
+              ? html`<span class="dash-mine-version">v${version}</span>`
               : ""
           }
         </div>
         ${
-          update
-            ? html`<span class="recipe-tile-status is-update">
-                ${host._t("recipes_card_update_badge", "Update available")}
-              </span>`
+          renderUpdateDone(host, entry.slug) ||
+          (update
+            ? renderUpdateButton(
+                host,
+                entry,
+                open,
+                "recipe-tile-status is-update dash-update-pill",
+                {
+                  label: html`<ha-icon icon="mdi:arrow-up-circle"></ha-icon> ${
+                      newer
+                        ? interpolate(
+                            host._t(
+                              "recipes_update_button",
+                              "Update to v{version}",
+                            ),
+                            { version: newer },
+                          )
+                        : host._t("recipes_action_update", "Update")
+                    }`,
+                },
+              )
             : entry.tagline
               ? html`<div class="dash-mine-tagline">${entry.tagline}</div>`
-              : ""
+              : "")
         }
       </div>
       <div class="dash-mine-actions">
         <button class="btn btn-outline" type="button" @click=${manage}>
-          ${
-            update
-              ? host._t("recipes_action_update", "Update")
-              : host._t("dashboards_manage", "Manage")
-          }
+          ${host._t("dashboards_manage", "Manage")}
         </button>
         ${
           urlPath

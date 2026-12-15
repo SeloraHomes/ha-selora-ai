@@ -1073,6 +1073,7 @@
     "recipes_update_button": "Frissítés a v{version} verzióra",
     "recipes_update_running": "Frissítés…",
     "recipes_update_done": "Frissítve a v{version} verzióra.",
+    "recipes_update_reinstalled": "A v{version} újratelepítve.",
     "recipes_update_needs_choice": "A v{version} olyan választást igényel, amelyet a jelenlegi telepítés nem tett meg. Konfiguráld újra a frissítés befejezéséhez.",
     "recipes_update_failed": "A frissítés nem fejeződött be.",
     "composer_next_prompt_accept": "Javaslat használata",

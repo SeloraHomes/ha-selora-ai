@@ -270,7 +270,7 @@ describe("loading placeholder", () => {
 });
 
 describe("installed versions", () => {
-  it("shows each dashboard's version, and the newer one when there is", () => {
+  it("shows each version, and offers an update without hiding Manage", () => {
     const h = host({
       installed: [
         {
@@ -296,6 +296,8 @@ describe("installed versions", () => {
       }),
     );
     expect(text).toContain("v1.2.0");
-    expect(text).toContain("v2.0.0 → v2.1.0");
+    expect(text).toContain("v2.0.0");
+    expect(text).toContain("Update to v2.1.0");
+    expect(text.match(/>\s*Manage\s*</g)).toHaveLength(2);
   });
 });

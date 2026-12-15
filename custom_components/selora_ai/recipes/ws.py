@@ -9,7 +9,8 @@ Five commands, all admin-gated:
 - ``selora_ai/recipes/package``   — read an installed package's YAML + counts
 - ``selora_ai/recipes/uninstall`` — remove package + record
 - ``selora_ai/recipes/update_stream`` — install the catalog's newer version
-  with the choices already on the install record
+  (or, with ``staged``, the version already on disk) with the choices
+  already on the install record
 
 The handlers are thin: they validate WS args, dispatch to the
 pipeline, then serialise the result. No business logic lives here.
@@ -61,12 +62,18 @@ from .renderer import _group_object_id
 from .resolver import resolve
 from .resolvers import RESOLVERS, ResolverContext, ResolverError
 from .store import InstallRecord, get_install_store
-from .updates import async_update_recipe, get_update_checker
-from .version_gate import integration_version, meets_minimum
+from .updates import (
+    async_reinstall_recipe,
+    async_staged_relation,
+    async_update_recipe,
+    get_update_checker,
+)
+from .version_gate import integration_version, is_newer, meets_minimum
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
+    from .loader import Bundle
     from .manifest import Manifest, RoleSpec
 
 _LOGGER = logging.getLogger(__name__)
@@ -329,8 +336,25 @@ async def _ws_recipes_list(
     installed = [asdict(r) for r in records]
     connection.send_result(
         msg["id"],
-        {"available": available, "installed": installed, "updates": _updates(hass, records)},
+        {
+            "available": available,
+            "installed": installed,
+            "updates": _updates(hass, records),
+            "staged": _staged(bundles, records),
+        },
     )
+
+
+def _staged(bundles: list[Bundle], records: list[InstallRecord]) -> dict[str, str]:
+    """``{slug: version}`` for every installed recipe whose bundle on disk
+    is newer than the install: an upload or URL fetch not yet applied, or
+    an update that halted for a choice."""
+    on_disk = {b.manifest.slug: b.manifest.version for b in bundles}
+    return {
+        r.slug: on_disk[r.slug]
+        for r in records
+        if r.slug in on_disk and is_newer(on_disk[r.slug], r.version)
+    }
 
 
 def _updates(hass: HomeAssistant, records: list[InstallRecord]) -> dict[str, str]:
@@ -1001,6 +1025,7 @@ async def _ws_recipes_catalog(
     {
         vol.Required("type"): "selora_ai/recipes/update_stream",
         vol.Required("slug"): str,
+        vol.Optional("staged", default=False): bool,
     }
 )
 @websocket_api.async_response
@@ -1014,7 +1039,8 @@ async def _ws_recipes_update_stream(
     Same event stream as ``install_stream``: ``apply/<step>`` events,
     then a final ``result``. A result that halted at resolve or validate
     means the new version needs a choice the old install never made; the
-    panel opens the wizard on it.
+    panel opens the wizard on it. ``staged`` applies the bundle already on
+    disk (an upload or a URL fetch) instead of downloading the catalog's.
     """
     if not _require_admin(connection, msg):
         return
@@ -1023,7 +1049,10 @@ async def _ws_recipes_update_stream(
         connection.send_message(websocket_api.event_message(msg["id"], {"event": payload}))
 
     connection.send_result(msg["id"])
-    result = await async_update_recipe(hass, msg["slug"], on_event=_emit)
+    if msg["staged"]:
+        result = await async_reinstall_recipe(hass, msg["slug"], on_event=_emit)
+    else:
+        result = await async_update_recipe(hass, msg["slug"], on_event=_emit)
     manifest = await _load_manifest_quietly(hass, msg["slug"])
     connection.send_message(
         websocket_api.event_message(
@@ -1064,6 +1093,7 @@ async def _ws_recipes_install_from_url(
     except ArchiveError as exc:
         connection.send_error(msg["id"], "archive_error", str(exc))
         return
+    installed_version, relation = await async_staged_relation(hass, staged.slug, staged.version)
     connection.send_result(
         msg["id"],
         {
@@ -1071,6 +1101,8 @@ async def _ws_recipes_install_from_url(
             "title": staged.title,
             "version": staged.version,
             "path": str(staged.path),
+            "installed_version": installed_version,
+            "relation": relation,
         },
     )
 

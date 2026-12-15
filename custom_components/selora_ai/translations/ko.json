@@ -1053,6 +1053,7 @@
     "recipes_update_button": "v{version}(으)로 업데이트",
     "recipes_update_running": "업데이트 중…",
     "recipes_update_done": "v{version}(으)로 업데이트했습니다.",
+    "recipes_update_reinstalled": "v{version}을(를) 다시 설치했습니다.",
     "recipes_update_needs_choice": "v{version}에는 현재 설치에서 선택하지 않은 항목이 필요합니다. 다시 구성하여 업데이트를 완료하세요.",
     "recipes_update_failed": "업데이트가 완료되지 않았습니다.",
     "composer_next_prompt_accept": "이 제안 사용",

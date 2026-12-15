@@ -1053,6 +1053,7 @@
     "recipes_update_button": "Обновить до v{version}",
     "recipes_update_running": "Обновление…",
     "recipes_update_done": "Обновлено до v{version}.",
+    "recipes_update_reinstalled": "v{version} переустановлена.",
     "recipes_update_needs_choice": "Для v{version} нужен выбор, который не был сделан при текущей установке. Перенастройте, чтобы завершить обновление.",
     "recipes_update_failed": "Обновление не завершено.",
     "composer_next_prompt_accept": "Использовать эту подсказку",

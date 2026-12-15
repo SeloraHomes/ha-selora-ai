@@ -1053,6 +1053,7 @@
     "recipes_update_button": "Update to v{version}",
     "recipes_update_running": "Updating…",
     "recipes_update_done": "Updated to v{version}.",
+    "recipes_update_reinstalled": "Reinstalled v{version}.",
     "recipes_update_needs_choice": "v{version} needs a choice the current install didn't make. Reconfigure to finish the update.",
     "recipes_update_failed": "The update didn't complete.",
     "composer_next_prompt_accept": "Use this suggestion",

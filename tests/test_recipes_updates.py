@@ -14,7 +14,7 @@ from pathlib import Path
 import shutil
 import tarfile
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
@@ -45,6 +45,8 @@ from custom_components.selora_ai.recipes.packager import package_path
 from custom_components.selora_ai.recipes.pipeline import async_install
 from custom_components.selora_ai.recipes.store import InstallRecord, get_install_store
 from custom_components.selora_ai.recipes.updates import (
+    async_reinstall_recipe,
+    async_staged_relation,
     async_update_recipe,
     changelog_since,
     get_update_checker,
@@ -573,3 +575,109 @@ async def test_update_refuses_a_package_whose_version_cannot_be_read(
 
     assert result.punch_list[0].code == "download_failed"
     assert (await get_install_store(hass).async_get(SLUG)).version == "2.0.0"
+
+
+# ── An uploaded or URL-fetched version ──────────────────────────────
+
+
+async def test_reinstall_applies_the_bundle_on_disk_with_the_recorded_choices(
+    hass: HomeAssistant, installed: InstallRecord
+) -> None:
+    _stage(hass, version="2.1.0")
+
+    result = await async_reinstall_recipe(hass, SLUG)
+
+    assert result.ok, result.punch_list
+    record = await get_install_store(hass).async_get(SLUG)
+    assert record.version == "2.1.0"
+    assert record.inputs["alarm_brightness"] == 80
+    assert record.bindings == installed.bindings
+    assert "v2.1.0" in package_path(hass, SLUG).read_text(encoding="utf-8")
+
+
+async def test_reinstall_needing_a_new_choice_leaves_the_install_alone(
+    hass: HomeAssistant, installed: InstallRecord
+) -> None:
+    before = package_path(hass, SLUG).read_text(encoding="utf-8")
+    _stage(hass, version="2.1.0", extra_integration=True)
+
+    result = await async_reinstall_recipe(hass, SLUG)
+
+    assert not result.ok
+    assert result.stage_reached in {"resolve", "validate"}
+    assert package_path(hass, SLUG).read_text(encoding="utf-8") == before
+    assert (await get_install_store(hass).async_get(SLUG)).version == "2.0.0"
+
+
+async def test_reinstall_of_a_recipe_not_installed_halts(
+    hass: HomeAssistant, tmp_path: Path
+) -> None:
+    hass.config.config_dir = str(tmp_path)
+    result = await async_reinstall_recipe(hass, SLUG)
+    assert not result.ok
+    assert result.punch_list[0].code == "not_installed"
+
+
+@pytest.mark.parametrize(
+    ("version", "relation"),
+    [("2.1.0", "newer"), ("v2.0", "same"), ("1.9.0", "other"), ("latest", "other")],
+)
+async def test_staged_relation(
+    hass: HomeAssistant, installed: InstallRecord, version: str, relation: str
+) -> None:
+    assert await async_staged_relation(hass, SLUG, version) == ("2.0.0", relation)
+
+
+async def test_staged_relation_of_a_recipe_not_installed(
+    hass: HomeAssistant, tmp_path: Path
+) -> None:
+    hass.config.config_dir = str(tmp_path)
+    assert await async_staged_relation(hass, SLUG, "2.1.0") == (None, None)
+
+
+async def test_list_reports_a_newer_bundle_not_yet_applied(
+    hass: HomeAssistant, installed: InstallRecord
+) -> None:
+    from custom_components.selora_ai.recipes.ws import _ws_recipes_list  # noqa: PLC0415
+
+    async def _list() -> dict[str, Any]:
+        connection = MagicMock()
+        connection.user.is_admin = True
+        await _ws_recipes_list.__wrapped__(
+            hass, connection, {"id": 1, "type": "selora_ai/recipes/list"}
+        )
+        return connection.send_result.call_args[0][1]
+
+    assert (await _list())["staged"] == {}
+    _stage(hass, version="2.1.0")
+    assert (await _list())["staged"] == {SLUG: "2.1.0"}
+
+
+async def test_update_stream_applies_the_staged_bundle_without_downloading(
+    hass: HomeAssistant, installed: InstallRecord, tmp_path: Path
+) -> None:
+    from custom_components.selora_ai.recipes.ws import (  # noqa: PLC0415
+        _ws_recipes_update_stream,
+    )
+
+    _stage(hass, version="2.1.0")
+    download, urls = _fake_download(tmp_path, version="2.2.0")
+    connection = MagicMock()
+    connection.user.is_admin = True
+
+    with patch(FETCH, download):
+        await _ws_recipes_update_stream.__wrapped__(
+            hass,
+            connection,
+            {
+                "id": 1,
+                "type": "selora_ai/recipes/update_stream",
+                "slug": SLUG,
+                "staged": True,
+            },
+        )
+
+    assert urls == []
+    final = connection.send_message.call_args_list[-1][0][0]
+    assert final["event"]["event"]["result"]["ok"] is True
+    assert (await get_install_store(hass).async_get(SLUG)).version == "2.1.0"

@@ -3340,6 +3340,7 @@ class SeloraAIPanel extends LitElement {
         available: result.available || [],
         installed: result.installed || [],
         updates: result.updates || {},
+        staged: result.staged || {},
       };
       rememberDashboardCount(this);
     } catch (err) {
@@ -4534,8 +4535,7 @@ class SeloraAIPanel extends LitElement {
         url,
       });
       this._recipesUrl = "";
-      await this._loadRecipesList();
-      if (staged?.slug) this._openRecipeWizard(staged.slug);
+      await this._applyStagedRecipe(staged);
     } catch (err) {
       this._recipesInstallError =
         err?.message || err?.error || String(err) || "Unknown fetch error";
@@ -4568,8 +4568,7 @@ class SeloraAIPanel extends LitElement {
           payload?.message || `Upload failed (HTTP ${resp.status})`;
         return;
       }
-      await this._loadRecipesList();
-      if (payload?.slug) this._openRecipeWizard(payload.slug);
+      await this._applyStagedRecipe(payload);
     } catch (err) {
       this._recipesInstallError =
         err?.message || String(err) || "Upload failed";
