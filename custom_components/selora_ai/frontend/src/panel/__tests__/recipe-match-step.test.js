@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   flowFieldControl,
   isAutoSetupRow,
+  matchClosingId,
   nextMatchFocus,
 } from "../render-recipes.js";
 
@@ -109,5 +110,27 @@ describe("flowFieldControl", () => {
     );
     expect(flowFieldControl({ selector: { number: {} } }).type).toBe("number");
     expect(flowFieldControl({ type: "float" }).type).toBe("number");
+  });
+});
+
+describe("matchClosingId", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("folds the previous row away when another opens", () => {
+    vi.useFakeTimers();
+    const host = { requestUpdate: vi.fn() };
+    expect(matchClosingId(host, "lights")).toBe(null);
+    expect(matchClosingId(host, "door")).toBe("lights");
+    // Re-renders during the fold keep it closing.
+    expect(matchClosingId(host, "door")).toBe("lights");
+    vi.runAllTimers();
+    expect(host.requestUpdate).toHaveBeenCalled();
+    expect(matchClosingId(host, "door")).toBe(null);
+  });
+
+  it("does nothing while the same row stays open", () => {
+    const host = { requestUpdate: vi.fn() };
+    matchClosingId(host, "lights");
+    expect(matchClosingId(host, "lights")).toBe(null);
   });
 });
