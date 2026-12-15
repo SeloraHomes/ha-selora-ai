@@ -99,6 +99,28 @@ export const dashboardsStyles = css`
     font-variant-numeric: tabular-nums;
     color: var(--secondary-text-color);
   }
+  /* The update is offered under the name, so Manage and Open stay put. */
+  .dash-update-pill {
+    gap: 5px;
+    padding: 4px 10px 4px 6px;
+    border: 1px solid color-mix(in srgb, var(--selora-accent) 45%, transparent);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+  .dash-update-pill:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--selora-accent) 30%, transparent);
+  }
+  .dash-update-pill:disabled {
+    cursor: default;
+    opacity: 0.7;
+  }
+  .dash-update-pill ha-icon {
+    --mdc-icon-size: 16px;
+    color: var(--selora-accent-text);
+  }
   .dash-mine-tagline {
     font-size: 13px;
     color: var(--secondary-text-color);

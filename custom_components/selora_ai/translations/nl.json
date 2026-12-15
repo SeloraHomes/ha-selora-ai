@@ -1073,6 +1073,7 @@
     "recipes_update_button": "Bijwerken naar v{version}",
     "recipes_update_running": "Bijwerken…",
     "recipes_update_done": "Bijgewerkt naar v{version}.",
+    "recipes_update_reinstalled": "v{version} opnieuw geïnstalleerd.",
     "recipes_update_needs_choice": "v{version} vraagt een keuze die de huidige installatie niet heeft gemaakt. Configureer opnieuw om de update af te ronden.",
     "recipes_update_failed": "De update is niet voltooid.",
     "composer_next_prompt_accept": "Deze suggestie gebruiken",

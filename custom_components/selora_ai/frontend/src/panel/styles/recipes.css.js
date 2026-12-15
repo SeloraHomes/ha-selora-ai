@@ -60,7 +60,11 @@ export const recipeGridStyles = css`
     gap: 16px;
   }
   .recipe-tile {
-    --tile-tint: var(--selora-accent-text);
+    /* Fills, borders and glow take the bright gold; words and icons the
+       darker one, readable on white. The darker gold mixed into a fill
+       reads as brown. */
+    --tile-tint: var(--selora-accent);
+    --tile-ink: var(--selora-accent-text);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -157,7 +161,7 @@ export const recipeGridStyles = css`
   .recipe-tile:focus-visible .recipe-tile-icon {
     background-color: color-mix(in srgb, var(--tile-tint) 22%, transparent);
     border-color: color-mix(in srgb, var(--tile-tint) 35%, transparent);
-    color: var(--tile-tint);
+    color: var(--tile-ink);
     transform: scale(1.08);
   }
   .recipe-tile-media > img {
@@ -259,7 +263,7 @@ export const recipeGridStyles = css`
   }
   .recipe-tile:hover .recipe-tile-kind,
   .recipe-tile:focus-visible .recipe-tile-kind {
-    color: var(--tile-tint);
+    color: var(--tile-ink);
   }
   .recipe-tile-status ha-icon {
     --mdc-icon-size: 12px;
@@ -331,6 +335,68 @@ export const recipeGridStyles = css`
   }
   .recipe-tile-action {
     flex-shrink: 0;
+  }
+
+  /* A gold disc with a tick that draws itself in: an update landed. */
+  .update-done-mark {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--selora-accent);
+    display: grid;
+    place-items: center;
+    animation: update-mark-pop 520ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .update-done-mark svg {
+    width: 16px;
+    height: 16px;
+  }
+  .update-done-mark path {
+    fill: none;
+    stroke: #000;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 20;
+    stroke-dashoffset: 20;
+    animation: update-tick-draw 360ms 260ms ease-out forwards;
+  }
+  /* On a row or tile: a smaller mark beside "Updated to v…". */
+  .update-done {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--primary-text-color);
+  }
+  .update-done .update-done-mark {
+    width: 20px;
+    height: 20px;
+  }
+  .update-done .update-done-mark svg {
+    width: 12px;
+    height: 12px;
+  }
+  @keyframes update-mark-pop {
+    from {
+      transform: scale(0);
+    }
+  }
+  @keyframes update-tick-draw {
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .update-done-mark {
+      animation: none;
+    }
+    .update-done-mark path {
+      animation: none;
+      stroke-dashoffset: 0;
+    }
   }
 
   /* Loading placeholders: grey bars where the words will be, with a

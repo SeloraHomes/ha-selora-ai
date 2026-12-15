@@ -35,6 +35,7 @@ import {
   renderFilterChips,
   renderRecipeCard,
   renderSkeletonCards,
+  renderUpdateDoneMark,
   sortItems,
 } from "./recipe-grid.js";
 
@@ -2024,13 +2025,61 @@ const _STYLE = html`
         transparent
       );
     }
+    .recipe-update-notice:has(.recipe-update-notice-action) {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
     .recipe-update-notice.is-ok {
-      color: var(--success-color, #2e7d32);
-      background: color-mix(
-        in srgb,
-        var(--success-color, #2e7d32) 10%,
-        transparent
-      );
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--primary-text-color);
+      background: color-mix(in srgb, var(--selora-accent) 14%, transparent);
+      animation: update-notice-in 420ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .recipe-update-offer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 10px 10px 10px 14px;
+      border-radius: 12px;
+      border: 1px solid
+        color-mix(in srgb, var(--selora-accent) 45%, transparent);
+      background: color-mix(in srgb, var(--selora-accent) 12%, transparent);
+    }
+    .recipe-update-offer-text {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      color: var(--primary-text-color);
+    }
+    .recipe-update-offer-text ha-icon {
+      --mdc-icon-size: 20px;
+      color: var(--selora-accent-text);
+    }
+    .recipe-update-notice.is-running {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--secondary-text-color);
+      background: color-mix(in srgb, var(--primary-text-color) 5%, transparent);
+    }
+    @keyframes update-notice-in {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .recipe-update-notice.is-ok {
+        animation: none;
+      }
     }
     /* Installation-details rendered as a standalone card (Overview),
        expanded by default rather than a bare disclosure. */
@@ -4081,6 +4130,17 @@ export function settingValue(host, value) {
 
 // ── Wizard view ────────────────────────────────────────────────────
 
+// The recipe's version, or "v1.1.1 → v1.1.2" when the bundle on disk is
+// another version than the one installed: the wizard is then an update.
+export function _versionLabel(host, manifest) {
+  const record = (host._recipesList?.installed || []).find(
+    (r) => r.slug === manifest.slug,
+  );
+  return record?.version && record.version !== manifest.version
+    ? `v${record.version} → v${manifest.version}`
+    : `v${manifest.version}`;
+}
+
 // A recipe opened from the Dashboards page goes back there.
 function _backLabel(host) {
   return host._activeTab === "dashboards"
@@ -5550,7 +5610,7 @@ function _renderWizardHero(host, manifest, opts) {
           ${
             manifest.version
               ? html`<div class="wizard-compact-version">
-                  v${manifest.version}
+                  ${_versionLabel(host, manifest)}
                 </div>`
               : ""
           }
@@ -5585,7 +5645,9 @@ function _renderWizardHero(host, manifest, opts) {
           ${
             manifest.version
               ? html`<span class="wizard-eyebrow-sep">·</span>
-                  <span class="wizard-eyebrow-meta">v${manifest.version}</span>`
+                  <span class="wizard-eyebrow-meta"
+                    >${_versionLabel(host, manifest)}</span
+                  >`
               : ""
           }
           ${
@@ -5657,22 +5719,62 @@ function _renderStep1Overview(host) {
         : null;
     return html`
       <div class="step-pane">
-        ${renderDashboardPreview(
-          host,
-          record.owned_dashboard?.url_path,
-          _navigateInHA,
-        )}
-        ${_renderInstalledDetails(host, record, null, { asCard: true })}
+        ${
+          host._recipeUpdateSlug === manifest.slug
+            ? html`<div class="recipe-update-notice is-running" role="status">
+                <ha-icon class="icon-spin" icon="mdi:loading"></ha-icon>
+                <span>${host._t("recipes_update_running", "Updating…")}</span>
+              </div>`
+            : updateVersion && !notice
+              ? html`<div class="recipe-update-offer">
+                  <span class="recipe-update-offer-text">
+                    <ha-icon icon="mdi:arrow-up-circle-outline"></ha-icon>
+                    ${host._t("recipes_card_update_badge", "Update available")}
+                  </span>
+                  <button
+                    class="btn btn-primary"
+                    @click=${() => host._runRecipeUpdate(manifest.slug)}
+                    ?disabled=${host._recipesBusy}
+                  >
+                    ${interpolate(
+                      host._t("recipes_update_button", "Update to v{version}"),
+                      { version: updateVersion },
+                    )}
+                  </button>
+                </div>`
+              : ""
+        }
         ${
           notice
             ? html`<div
                 class="recipe-update-notice ${notice.ok ? "is-ok" : ""}"
                 role="status"
               >
-                ${notice.message}
+                ${notice.ok ? renderUpdateDoneMark() : ""}
+                <span>${notice.message}</span>
+                ${
+                  notice.ok
+                    ? ""
+                    : html`<button
+                        class="btn btn-primary recipe-update-notice-action"
+                        @click=${() => host._advanceRecipeStep()}
+                        ?disabled=${host._recipesBusy}
+                      >
+                        ${host._t(
+                          "recipes_card_reconfigure_button",
+                          "Reconfigure",
+                        )}
+                      </button>`
+                }
               </div>`
             : ""
         }
+        ${renderDashboardPreview(
+          host,
+          record.owned_dashboard?.url_path,
+          _navigateInHA,
+        )}
+        ${_renderInstalledDetails(host, record, null, { asCard: true })}
         <div class="overview-actions">
           <div class="overview-actions-group">
             ${
@@ -5703,27 +5805,6 @@ function _renderStep1Overview(host) {
             >
               ${host._t("recipes_card_reconfigure_button", "Reconfigure")}
             </button>
-            ${
-              updateVersion
-                ? html`<button
-                    class="btn btn-primary"
-                    @click=${() => host._runRecipeUpdate(manifest.slug)}
-                    ?disabled=${host._recipesBusy}
-                  >
-                    ${
-                      host._recipeUpdateSlug === manifest.slug
-                        ? host._t("recipes_update_running", "Updating…")
-                        : interpolate(
-                            host._t(
-                              "recipes_update_button",
-                              "Update to v{version}",
-                            ),
-                            { version: updateVersion },
-                          )
-                    }
-                  </button>`
-                : ""
-            }
           </div>
         </div>
       </div>

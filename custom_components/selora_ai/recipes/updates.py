@@ -8,6 +8,8 @@ the gap: :class:`RecipeUpdateChecker` reads the catalog on a timer and
 knows the newest compatible version of every recipe, and
 :func:`async_update_recipe` re-runs the install with the record's own
 choices, so an update is one action rather than a reconfiguration.
+A version uploaded or fetched by URL is applied the same way, by
+:func:`async_reinstall_recipe`, once it is on disk.
 
 The checker reads the catalog only while at least one recipe is
 installed: a home with none has nothing to update, and no reason to call
@@ -300,6 +302,27 @@ async def async_update_recipe(
         return _halt("download_failed", str(exc))
 
     _LOGGER.info("Updating recipe %s from v%s to v%s", slug, record.version, staged.version)
+    return await async_reinstall_recipe(hass, slug, on_event=on_event)
+
+
+async def async_reinstall_recipe(
+    hass: HomeAssistant,
+    slug: str,
+    *,
+    on_event: Callable[[dict[str, Any]], None] | None = None,
+) -> PipelineResult:
+    """Install the bundle on disk over the current install of ``slug``,
+    with the record's bindings and inputs.
+
+    The second half of :func:`async_update_recipe`, and the whole of an
+    update whose bundle was uploaded or fetched by URL. Same rules:
+    resolver inputs are worked out again, the dashboard step is skipped,
+    and a version that needs a choice the record lacks halts before
+    anything is written.
+    """
+    record = await get_install_store(hass).async_get(slug)
+    if record is None:
+        return _halt("not_installed", f"Recipe {slug!r} is not installed.")
     return await async_install(
         hass,
         slug=slug,
@@ -308,3 +331,24 @@ async def async_update_recipe(
         dashboard_target=SKIP_TARGET,
         on_event=on_event,
     )
+
+
+async def async_staged_relation(
+    hass: HomeAssistant, slug: str, version: str
+) -> tuple[str | None, str | None]:
+    """How a just-staged ``version`` of ``slug`` stands to the installed one.
+
+    Returns ``(installed_version, relation)``: ``relation`` is ``"newer"``,
+    ``"same"`` or ``"other"`` (older, or a version that doesn't parse), and
+    both are ``None`` when the recipe isn't installed. The panel applies a
+    newer or same version straight away and sends anything else through
+    the wizard.
+    """
+    record = await get_install_store(hass).async_get(slug)
+    if record is None:
+        return None, None
+    if is_newer(version, record.version):
+        return record.version, "newer"
+    if is_same_release(version, record.version):
+        return record.version, "same"
+    return record.version, "other"

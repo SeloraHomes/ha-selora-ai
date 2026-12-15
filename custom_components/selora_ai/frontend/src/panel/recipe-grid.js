@@ -21,7 +21,7 @@ import { html } from "lit";
 const PAGE_SIZE = 12;
 
 // Each category is told apart by its icon; every tile shares the
-// Selora gold (`--tile-tint`, set in `recipes.css.js`).
+// Selora gold (`--tile-tint` and `--tile-ink`, set in `recipes.css.js`).
 const _CATEGORY_ICON = {
   dashboard: "mdi:view-dashboard-outline",
   security: "mdi:lock-outline",
@@ -329,6 +329,59 @@ function _renderMedia(entry, picture, icon) {
   </div>`;
 }
 
+// An Update button runs the update where it is. Only an update that
+// needs a choice the install never made opens the recipe's page, where
+// the notice says what and Reconfigure finishes it.
+export async function updateInPlace(host, entry, open) {
+  await host._runRecipeUpdate(entry.slug);
+  const notice = host._recipeUpdateNotice;
+  if (notice?.slug === entry.slug && !notice.ok) open(entry, true);
+}
+
+// The tick that draws itself in once an update landed, and its words.
+export function renderUpdateDoneMark() {
+  return html`<span class="update-done-mark" aria-hidden="true"
+    ><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"></path></svg
+  ></span>`;
+}
+
+export function renderUpdateDone(host, slug) {
+  const notice = host._recipeUpdateNotice;
+  if (notice?.slug !== slug || !notice.ok) return null;
+  return html`<span class="update-done" role="status"
+    >${renderUpdateDoneMark()}${notice.message}</span
+  >`;
+}
+
+// An Update button: "Updating…" with a spinner while this one runs. A
+// tile is focused as a whole, so its button leaves the tab order.
+export function renderUpdateButton(
+  host,
+  entry,
+  open,
+  cls,
+  { inTile, label } = {},
+) {
+  const running = host._recipeUpdateSlug === entry.slug;
+  return html`<button
+    class=${cls}
+    type="button"
+    tabindex=${inTile ? "-1" : "0"}
+    ?disabled=${host._recipesBusy}
+    @click=${(e) => {
+      e.stopPropagation();
+      updateInPlace(host, entry, open);
+    }}
+  >
+    ${
+      running
+        ? html`<ha-icon class="icon-spin" icon="mdi:loading"></ha-icon>
+            ${host._t("recipes_update_running", "Updating…")}`
+        : label || host._t("recipes_action_update", "Update")
+    }
+  </button>`;
+}
+
 export function renderRecipeCard(host, item, open) {
   const { entry } = item;
   const s = _strings(host);
@@ -374,11 +427,12 @@ export function renderRecipeCard(host, item, open) {
         </div>
         <div class="recipe-tile-title">${entry.title}</div>
         ${
-          entry.tagline || entry.description
+          renderUpdateDone(host, entry.slug) ||
+          (entry.tagline || entry.description
             ? html`<div class="recipe-tile-desc">
                 ${entry.tagline || entry.description}
               </div>`
-            : ""
+            : "")
         }
       </div>
       <div class="recipe-tile-footer">
@@ -392,16 +446,26 @@ export function renderRecipeCard(host, item, open) {
               </span>`
             : html`<span></span>`
         }
-        <button
-          class="btn btn-outline recipe-tile-action"
-          tabindex="-1"
-          @click=${(e) => {
-            e.stopPropagation();
-            go();
-          }}
-        >
-          ${s.action[action]}
-        </button>
+        ${
+          action === "update"
+            ? renderUpdateButton(
+                host,
+                entry,
+                open,
+                "btn btn-primary recipe-tile-action",
+                { inTile: true },
+              )
+            : html`<button
+                class="btn btn-outline recipe-tile-action"
+                tabindex="-1"
+                @click=${(e) => {
+                  e.stopPropagation();
+                  go();
+                }}
+              >
+                ${s.action[action]}
+              </button>`
+        }
       </div>
     </div>
   `;

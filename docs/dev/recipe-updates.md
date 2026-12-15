@@ -11,6 +11,14 @@ then the ordinary install with the record's bindings and inputs.
   had halts at resolve/validate before anything is written. The entity raises
   and points at the panel; the Overview says so and Reconfigure opens the wizard
   prefilled from the record.
+- **An upload or URL fetch of an installed recipe is an update too.** The
+  archive is staged like any other; the response says whether it is `newer`,
+  the `same` or `other` (older, unparseable) than the install, and the panel
+  applies the first two at once through `update_stream` with `staged`, which
+  runs `async_reinstall_recipe` on the bundle on disk with the record's
+  choices. `other` goes through the wizard, which shows `v1.1.1 → v1.1.2` while
+  the bundle on disk differs from the install. A newer bundle not yet applied
+  is listed under `staged` by `recipes/list` and offered before the catalog's.
 - **The download lands before the install runs.** A halted update leaves the new
   bundle staged and the old package live, which is what the wizard needs to
   finish it. The record keeps the old version until an install succeeds.

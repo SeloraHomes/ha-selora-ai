@@ -13,19 +13,42 @@ import { interpolate } from "../shared/i18n.js";
 // opposed to a download or write that failed.
 const NEEDS_CHOICE_STAGES = new Set(["resolve", "validate"]);
 
-// Newer catalog version of an installed recipe, or null. The list and the
-// catalog read report the same thing; whichever arrived first answers.
+// Newer version of an installed recipe, or null: one already on disk (an
+// upload or URL fetch not yet applied) first, since the homeowner chose
+// it; else the catalog's. The list and the catalog read report the same
+// catalog version; whichever arrived first answers.
 export function _recipeUpdateVersion(slug) {
   return (
+    this._recipesList?.staged?.[slug] ||
     this._recipesList?.updates?.[slug] ||
     this._recipesCatalog?.updates?.[slug] ||
     null
   );
 }
 
-export async function _runRecipeUpdate(slug) {
+// A recipe archive was just uploaded or fetched by URL. A newer or the
+// same version of an installed recipe is applied at once with the
+// install's choices; anything else (a new recipe, an older version) goes
+// through the wizard, where nothing is written until the homeowner says.
+export async function _applyStagedRecipe(staged) {
+  await this._loadRecipesList();
+  if (!staged?.slug) return;
+  await this._openRecipeWizard(staged.slug);
+  if (staged.relation === "newer" || staged.relation === "same") {
+    await this._runRecipeUpdate(staged.slug, {
+      staged: true,
+      version: staged.version,
+      reinstall: staged.relation === "same",
+    });
+  }
+}
+
+// `staged` applies the bundle on disk rather than downloading the
+// catalog's; without options it is used whenever one is waiting.
+export async function _runRecipeUpdate(slug, opts = {}) {
   if (!slug || this._recipesBusy) return;
-  const version = this._recipeUpdateVersion(slug);
+  const staged = opts.staged ?? Boolean(this._recipesList?.staged?.[slug]);
+  const version = opts.version || this._recipeUpdateVersion(slug);
   this._recipesBusy = true;
   this._recipeUpdateSlug = slug;
   this._recipeUpdateNotice = null;
@@ -42,7 +65,11 @@ export async function _runRecipeUpdate(slug) {
               resolve();
             }
           },
-          { type: "selora_ai/recipes/update_stream", slug },
+          {
+            type: "selora_ai/recipes/update_stream",
+            slug,
+            ...(staged ? { staged: true } : {}),
+          },
         )
         .then((u) => {
           unsub = u;
@@ -72,7 +99,9 @@ export async function _runRecipeUpdate(slug) {
       slug,
       ok: true,
       message: interpolate(
-        this._t("recipes_update_done", "Updated to v{version}."),
+        opts.reinstall
+          ? this._t("recipes_update_reinstalled", "Reinstalled v{version}.")
+          : this._t("recipes_update_done", "Updated to v{version}."),
         { version: version || "" },
       ),
     };
@@ -104,9 +133,30 @@ export async function _runRecipeUpdate(slug) {
   // the record is: reload both so the Overview reads the current state. The
   // catalog is forced — its cached `updates` would keep offering this one.
   await Promise.all([this._loadRecipesList(), this._loadRecipesCatalog(true)]);
-  if (this._recipeWizardSlug === slug) {
-    const notice = this._recipeUpdateNotice;
-    await this._openRecipeWizard(slug);
-    this._recipeUpdateNotice = notice;
+  if (this._recipeWizardSlug !== slug) return;
+  if (result?.ok) {
+    // The page stays as it is and only its words change: reopening it
+    // would empty and reload it under the "Updated" notice.
+    await this._refreshRecipeWizardDetail(slug);
+    return;
   }
+  // The wizard must start again from the new version's needs.
+  const notice = this._recipeUpdateNotice;
+  await this._openRecipeWizard(slug);
+  this._recipeUpdateNotice = notice;
+}
+
+// Re-read an open recipe's manifest and package after it changed on disk,
+// without the reset (and the empty page) of opening it again.
+export async function _refreshRecipeWizardDetail(slug) {
+  try {
+    const detail = await this.hass.callWS({
+      type: "selora_ai/recipes/get",
+      slug,
+    });
+    if (this._recipeWizardSlug === slug) this._recipeWizardDetail = detail;
+  } catch (err) {
+    console.debug("Failed to refresh recipe detail", err);
+  }
+  this._loadRecipePackage?.(slug, true);
 }
