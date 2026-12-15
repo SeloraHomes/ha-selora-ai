@@ -814,23 +814,36 @@ def _offline_findings(
 
 
 def _check_batteries(ctx: _CheckContext) -> list[Finding]:
-    """Devices reporting a low battery."""
+    """Devices reporting a low battery. "Recharge" when the health monitor
+    judged the battery rechargeable; otherwise "replace" — and still "or
+    recharge", since a device it can't judge may be rechargeable too."""
     findings: list[Finding] = []
     sigs = [s for s in ctx.signals if s.get("kind") == HEALTH_KIND_BATTERY_LOW]
+    rechargeable = {s.get("target") for s in sigs if (s.get("evidence") or {}).get("rechargeable")}
     for g in _collapse_signals_by_device(ctx, sigs):
         area = f" ({g['area']})" if g["area"] else ""
+        if g["entities"] and all(e in rechargeable for e in g["entities"]):
+            title = f"Recharge battery: {g['name']}"
+            detail = (
+                f"{g['name']}{area} battery is low — charge it soon to avoid a gap in coverage."
+            )
+            action = "Recharge the battery"
+        else:
+            title = f"Replace battery: {g['name']}"
+            detail = (
+                f"{g['name']}{area} battery is low — replace or recharge it soon "
+                "to avoid a gap in coverage."
+            )
+            action = "Replace or recharge the battery"
         findings.append(
             {
                 "check_id": "low_batteries",
                 "severity": g["severity"] or "warning",
                 "category": "fix",
-                "title": f"Replace battery: {g['name']}",
-                "detail": (
-                    f"{g['name']}{area} battery is low — replace or recharge it soon "
-                    "to avoid a gap in coverage."
-                ),
+                "title": title,
+                "detail": detail,
                 "entities": g["entities"][:_MAX_LISTED],
-                "action": "Replace or recharge the battery",
+                "action": action,
                 "device_id": g["device_id"],
             }
         )

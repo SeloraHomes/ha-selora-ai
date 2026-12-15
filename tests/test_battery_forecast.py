@@ -64,7 +64,9 @@ def test_a_battery_charging_binary_sensor_marks_the_device_rechargeable() -> Non
     assert is_rechargeable({"zha"}, [companion], [])
 
 
-@pytest.mark.parametrize("state", ["charging", "Discharging", "full", "not_charging"])
+@pytest.mark.parametrize(
+    "state", ["charging", "Discharging", "full", "full_charge", "not_charging"]
+)
 def test_a_charging_state_sensor_marks_the_device_rechargeable(state: str) -> None:
     companion = Companion("sensor.watch_battery_state", None, state)
     assert is_rechargeable({"zha"}, [companion], [])
@@ -371,3 +373,39 @@ async def test_an_urgent_forecast_always_has_a_battery_low_signal(hass: HomeAssi
         signals = await store.get_signals(kind="battery_low")
 
     assert [s["target"] for s in signals] == [lock]
+
+
+async def test_a_low_rechargeable_battery_is_flagged_as_rechargeable(hass: HomeAssistant) -> None:
+    """A low battery stays a battery_low signal either way; the evidence says
+    "rechargeable" when the device shows it is charged, not swapped — here a
+    Matter lock's charge-state sensor, whose full state is "full_charge"."""
+    from custom_components.selora_ai.health_monitor import HealthMonitor
+    from custom_components.selora_ai.health_store import HealthStore
+
+    from .conftest import MockStore
+
+    lock = _battery_device(hass, "lock", domain="matter", level="9")
+    lock_entry = er.async_get(hass).async_get(lock)
+    assert lock_entry is not None
+    charge_state = (
+        er.async_get(hass)
+        .async_get_or_create(
+            "sensor",
+            "matter",
+            "lock_charge_state",
+            device_id=lock_entry.device_id,
+            translation_key="battery_charge_state",
+        )
+        .entity_id
+    )
+    hass.states.async_set(charge_state, "full_charge", {"device_class": "enum"})
+    door = _battery_device(hass, "door", level="9")
+
+    with patch("custom_components.selora_ai.health_store.Store", return_value=MockStore()):
+        store = HealthStore(hass)
+        await HealthMonitor(hass, store).async_scan(trigger_audit=False)
+        signals = {s["target"]: s for s in await store.get_signals(kind="battery_low")}
+
+    assert set(signals) == {lock, door}
+    assert signals[lock]["evidence"] == {"battery_level": 9, "rechargeable": True}
+    assert signals[door]["evidence"] == {"battery_level": 9}

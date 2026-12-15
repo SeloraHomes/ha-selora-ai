@@ -291,6 +291,11 @@ Additive within v2 (nullable/optional, no version bump):
   is `entity`; `null` for device/integration targets or unassigned entities.
 - `signals[].evidence.standby` — `true` on an `unavailable` signal for a media
   device that is off or asleep (see the health score). Absent → `false`.
+- `signals[].evidence.rechargeable` — `true` on a `battery_low` signal whose
+  device is recharged, not given new batteries (a phone, a vacuum, a lock with
+  a rechargeable pack). Judged from the device's integration and its charging
+  entities, never its history. Absent → unknown, not "replaceable": say
+  "replace or recharge".
 - `roster.entities[].device_id` — device the entity belongs to, or `null`.
 - `roster.integrations[].custom` — `true` for custom components (not built
   into Home Assistant).

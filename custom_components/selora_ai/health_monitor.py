@@ -683,6 +683,9 @@ class HealthMonitor:
         # where the battery reading is the only health signal available. Do not
         # "align" this with the other detectors by adding an `_in_scope` guard —
         # that would silently drop low-battery alerts for those devices.
+        # battery_forecast imports this module, so the import is local.
+        from .battery_forecast import battery_is_rechargeable  # noqa: PLC0415
+
         ent_reg = er.async_get(self._hass)
         offenders: dict[str, dict[str, Any]] = {}
         for state in self._hass.states.async_all():
@@ -704,6 +707,11 @@ class HealthMonitor:
             level = _battery_level(state)
             if level is not None and level <= HEALTH_BATTERY_LOW_PCT:
                 offenders[state.entity_id] = {"battery_level": level}
+        # The wording says "recharge" for these rather than "replace"; the
+        # alert stays, since a lock or a phone running flat matters as much.
+        for entity_id, evidence in offenders.items():
+            if battery_is_rechargeable(self._hass, entity_id):
+                evidence["rechargeable"] = True
         await self._reconcile(
             HEALTH_KIND_BATTERY_LOW,
             "entity",
