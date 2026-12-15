@@ -24,6 +24,7 @@ from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, Any
 
+import homeassistant.helpers.config_validation as cv
 from jinja2 import (
     DictLoader,
     StrictUndefined,
@@ -31,15 +32,36 @@ from jinja2 import (
     select_autoescape,
 )
 from jinja2.sandbox import SandboxedEnvironment
+import voluptuous as vol
 import yaml
 
 from .const import (
     BUNDLE_MAX_TEMPLATE_FILES,
+    FRONTEND_PACKAGE_KEYS,
     PACKAGE_RESOURCE_KINDS,
     RENDERED_PACKAGE_MAX_BYTES,
 )
 from .loader import Bundle
 from .resolver import ResolutionReport
+
+# Home Assistant's theme rules, kept here: core moves its frontend
+# internals between modules from one release to the next, and an import
+# that misses fails the whole integration on hubs running another core.
+# This is the stricter of core's two checks (the one that drops a theme);
+# a theme passing it passes the other, which refuses the whole config.
+_THEME_VARIABLES = vol.Schema({cv.string: cv.string})
+_THEME_SCHEMA = vol.Schema(
+    {
+        cv.string: cv.string,
+        vol.Optional("modes"): vol.All(
+            {
+                vol.Optional("light"): _THEME_VARIABLES,
+                vol.Optional("dark"): _THEME_VARIABLES,
+            },
+            cv.has_at_least_one_key("light", "dark"),
+        ),
+    }
+)
 
 if TYPE_CHECKING:
     from .manifest import Manifest
@@ -227,6 +249,9 @@ def _merge(
             )
         if body is None:
             continue
+        if kind == "frontend":
+            _merge_frontend(accumulator, name, body)
+            continue
         existing = accumulator.get(kind)
         if isinstance(body, list):
             if existing is None:
@@ -253,6 +278,58 @@ def _merge(
                 f"template {name!r}: kind {kind!r} body must be a list or "
                 f"mapping, got {type(body).__name__}"
             )
+
+
+def _merge_frontend(accumulator: dict[str, Any], name: str, body: Any) -> None:
+    """Merge a template's ``frontend:`` section: themes only.
+
+    Theme names are merged across templates (a shallow update would let a
+    second template's ``themes:`` drop the first's), and a name two
+    templates both define is refused rather than one silently winning.
+    Each theme must pass Home Assistant's own theme schemas: one failing
+    the first makes it refuse the whole config, leaving every theme, the
+    user's included, on its previous version; one failing the second is
+    dropped with only a log line. Either way the install would look done.
+    Names become strings as Home Assistant makes them, so ``1`` and
+    ``"1"`` are the same theme.
+    """
+    if not isinstance(body, dict):
+        raise RenderError(
+            f"template {name!r}: frontend must be a mapping, got {type(body).__name__}"
+        )
+    unknown = sorted(set(body) - FRONTEND_PACKAGE_KEYS)
+    if unknown:
+        raise RenderError(
+            f"template {name!r}: frontend may only hold "
+            f"{', '.join(sorted(FRONTEND_PACKAGE_KEYS))}, not {', '.join(unknown)}"
+        )
+    themes = body.get("themes")
+    if themes is None:
+        return
+    if not isinstance(themes, dict):
+        raise RenderError(f"template {name!r}: frontend.themes must map theme names to themes")
+    merged: dict[str, Any] = accumulator.setdefault("frontend", {}).setdefault("themes", {})
+    for raw_name, theme in themes.items():
+        try:
+            theme_name = cv.string(raw_name)
+        except vol.Invalid as err:
+            raise RenderError(f"template {name!r}: theme name {raw_name!r} is invalid") from err
+        if not isinstance(theme, dict):
+            raise RenderError(
+                f"template {name!r}: theme {theme_name!r} must be a mapping of "
+                f"its variables, got {type(theme).__name__}"
+            )
+        try:
+            _THEME_SCHEMA(theme)
+        except vol.Invalid as err:
+            raise RenderError(
+                f"template {name!r}: theme {theme_name!r} is not a valid Home Assistant theme: {err}"
+            ) from err
+        if theme_name in merged:
+            raise RenderError(
+                f"template {name!r}: theme {theme_name!r} is already defined by another template"
+            )
+        merged[theme_name] = theme
 
 
 def render_package(

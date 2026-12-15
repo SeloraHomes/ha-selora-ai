@@ -84,8 +84,14 @@ PACKAGE_RESOURCE_KINDS: frozenset[str] = frozenset(
         "notify",
         "group",
         "alert",
+        "frontend",
     }
 )
+
+# What a package's ``frontend:`` may hold: themes, nothing else. The same
+# key also takes ``extra_module_url`` and ``extra_js_url_es5``, JavaScript
+# every page would load, which a recipe ships as an asset instead.
+FRONTEND_PACKAGE_KEYS: frozenset[str] = frozenset({"themes"})
 
 # Dispatcher signals for the recipe update entities. INSTALLS_CHANGED
 # fires on every install-record write or removal (the slug is the only

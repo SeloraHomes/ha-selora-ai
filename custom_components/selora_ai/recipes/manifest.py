@@ -732,6 +732,10 @@ class Manifest:
     # Files from the bundle served by Home Assistant (a card's JS, its
     # fonts), some registered as Lovelace resources.
     assets: tuple[AssetSpec, ...] = ()
+    # A bundle-relative picture of what the recipe looks like installed,
+    # for a recipe that owns no dashboard (a theme). A dashboard recipe
+    # gives its picture as ``dashboard.preview``.
+    preview: str = ""
     # Full raw manifest dict — preserved for templates that want to read
     # an unschematized field. Should be considered opaque downstream.
     raw: dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
@@ -1021,6 +1025,11 @@ def load_manifest(bundle_root: Path) -> Manifest:
                 "dashboard.card", dashboard.card, role_ids, input_ids, lists=False
             )
 
+    preview = str(data.get("preview", "") or "").strip()
+    if preview and owned_dashboard is not None:
+        raise ManifestError("preview: a dashboard recipe gives its picture as dashboard.preview")
+    _validate_preview(preview, bundle_root, "preview")
+
     assets = _validate_assets(data.get("assets") or [], bundle_root)
     if assets and not _PATH_SAFE_VERSION_RE.fullmatch(version):
         raise ManifestError(
@@ -1047,6 +1056,7 @@ def load_manifest(bundle_root: Path) -> Manifest:
         dashboard=dashboard,
         owned_dashboard=owned_dashboard,
         assets=assets,
+        preview=preview,
         raw=data,
     )
 
@@ -1157,11 +1167,11 @@ def _font_ids(value: Any) -> tuple[str, ...]:
     return tuple(dict.fromkeys(v.strip() for v in value if v.strip()))
 
 
-def _validate_preview(rel: str, root: Path) -> None:
+def _validate_preview(rel: str, root: Path, key: str = "dashboard.preview") -> None:
     """The preview is a small raster image inside the bundle."""
     if not rel:
         return
-    where = f"dashboard.preview {rel!r}"
+    where = f"{key} {rel!r}"
     if rel.startswith("/") or ".." in Path(rel).parts:
         raise ManifestError(f"{where}: absolute paths and '..' are refused")
     target = (root / rel).resolve()

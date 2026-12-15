@@ -5,7 +5,8 @@
 // `detail.preview`, so it shows before anything is installed. The
 // overview puts it first, since the picture is what the recipe is; the
 // last step leads with the dashboard too, the picture (when there is
-// one) and the way into it.
+// one) and the way into it. A recipe that owns no dashboard (a theme)
+// may ship a picture of its own (`preview`), shown the same way.
 
 import { html } from "lit";
 
@@ -19,13 +20,23 @@ function _alt(host, title) {
 }
 
 // Step 1: the picture above what the recipe creates, or above what it
-// installed. Once installed (`urlPath` and `open` given) the picture
-// opens the dashboard. Nothing when the recipe owns no dashboard or
-// ships no picture.
+// installed. Once installed (`urlPath` and `open` given) a dashboard's
+// picture opens the dashboard. Nothing when the recipe ships no picture.
 export function renderDashboardPreview(host, urlPath = "", open = null) {
   const detail = host._recipeWizardDetail;
-  const owned = detail?.manifest?.owned_dashboard;
-  if (!owned || !detail.preview) return "";
+  if (!detail?.preview) return "";
+  const owned = detail.manifest?.owned_dashboard;
+  if (!owned) {
+    return html`
+      <figure class="dashboard-preview-figure">
+        <img
+          class="dashboard-preview"
+          src=${detail.preview}
+          alt=${detail.manifest?.title || ""}
+        />
+      </figure>
+    `;
+  }
   if (urlPath && open) {
     return html`<button
       class="dashboard-preview-link"

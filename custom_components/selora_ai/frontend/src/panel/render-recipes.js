@@ -20,6 +20,7 @@ import {
   renderDashboardPreview,
   renderOwnedDashboardOutcome,
 } from "./recipe-dashboard-preview.js";
+import { renderThemeOutcome } from "./recipe-theme-outcome.js";
 import { renderDashboardsPage } from "./render-dashboards.js";
 import {
   renderMarketplacePanel,
@@ -1027,6 +1028,11 @@ const _STYLE = html`
       .wizard-root-overview {
         grid-template-columns: 1fr;
       }
+    }
+    /* A recipe that needs nothing (a theme) has no rail: the page takes
+       the whole width rather than leave the rail's column empty. */
+    .wizard-root.wizard-root-norail {
+      grid-template-columns: minmax(0, 1fr);
     }
     /* On Step 1 the hero is the page itself — no card chrome around
        it. The only card on this screen is the "What you need" rail
@@ -5271,6 +5277,10 @@ function _humaniseSection(host, key, n) {
       host._t("recipes_section_shell_command_singular", "shell command"),
       host._t("recipes_section_shell_command_plural", "shell commands"),
     ],
+    theme: [
+      host._t("recipes_section_theme_singular", "theme"),
+      host._t("recipes_section_theme_plural", "themes"),
+    ],
     homeassistant: [
       host._t("recipes_section_customisation_singular", "customisation"),
       host._t("recipes_section_customisation_plural", "customisations"),
@@ -5356,6 +5366,8 @@ function _renderWhatYouNeedRail(host, manifest) {
     }
   }
   const brands = [...brandMap].map(([domain, title]) => ({ domain, title }));
+  // Nothing to need (a theme): no rail, rather than a heading over nothing.
+  if (!brands.length && !roles.length) return "";
   return html`
     <aside class="need-rail">
       <div class="need-rail-title">
@@ -5769,6 +5781,11 @@ function _renderStep1Overview(host) {
         ${renderDashboardPreview(
           host,
           record.owned_dashboard?.url_path,
+          _navigateInHA,
+        )}
+        ${renderThemeOutcome(
+          host,
+          host._recipePackages?.[manifest.slug]?.themes,
           _navigateInHA,
         )}
         ${_renderInstalledDetails(host, record, null, { asCard: true })}
@@ -6606,6 +6623,8 @@ function _renderStep5Activate(host) {
   const bindings = result?.bindings || {};
   const allBoundIds = Object.values(bindings).flat();
   const uniqueBound = [...new Set(allBoundIds)];
+  // A recipe with no device roles (a theme) has no devices to list.
+  const hasRoles = (host._recipeWizardDetail?.manifest?.roles || []).length > 0;
 
   const safety = [
     {
@@ -6627,11 +6646,15 @@ function _renderStep5Activate(host) {
     },
     {
       ok: Object.keys(counts).length > 0,
-      label:
-        Object.keys(counts).length > 0
+      label: counts.automation
+        ? host._t(
+            "recipes_safety_automations_generated",
+            "Automations generated",
+          )
+        : Object.keys(counts).length > 0
           ? host._t(
-              "recipes_safety_automations_generated",
-              "Automations generated",
+              "recipes_safety_items_created",
+              "Everything listed was created",
             )
           : host._t("recipes_safety_no_artifacts", "No artifacts created"),
     },
@@ -6654,6 +6677,7 @@ function _renderStep5Activate(host) {
         false,
       )}
       ${_renderOwnedDashboard(host)}
+      ${renderThemeOutcome(host, result?.preview?.themes, _navigateInHA)}
       <div class="activate-grid">
         <section class="overview-card">
           <h3 class="overview-card-title">
@@ -6679,37 +6703,43 @@ function _renderStep5Activate(host) {
           }
         </section>
 
-        <section class="overview-card">
-          <h3 class="overview-card-title">
-            ${host._t("recipes_step5_devices_linked", "Devices linked")}
-          </h3>
-          ${
-            uniqueBound.length
-              ? html`<ul class="overview-list compact">
-                  ${uniqueBound.slice(0, 8).map(
-                    (id) =>
-                      html`<li>
-                        <ha-icon icon=${_entityIcon(host.hass, id)}></ha-icon>
-                        ${_entityFriendlyName(host.hass, id)}
-                      </li>`,
-                  )}
-                  ${
-                    uniqueBound.length > 8
-                      ? html`<li class="panel-muted">
-                          + ${uniqueBound.length - 8}
-                          ${host._t("recipes_step5_more_suffix", "more")}
-                        </li>`
-                      : ""
-                  }
-                </ul>`
-              : html`<p class="step-prose panel-muted">
-                  ${host._t(
-                    "recipes_step5_no_devices",
-                    "No devices are tied to this recipe.",
-                  )}
-                </p>`
-          }
-        </section>
+        ${
+          hasRoles
+            ? html`<section class="overview-card">
+                <h3 class="overview-card-title">
+                  ${host._t("recipes_step5_devices_linked", "Devices linked")}
+                </h3>
+                ${
+                  uniqueBound.length
+                    ? html`<ul class="overview-list compact">
+                        ${uniqueBound.slice(0, 8).map(
+                          (id) =>
+                            html`<li>
+                              <ha-icon
+                                icon=${_entityIcon(host.hass, id)}
+                              ></ha-icon>
+                              ${_entityFriendlyName(host.hass, id)}
+                            </li>`,
+                        )}
+                        ${
+                          uniqueBound.length > 8
+                            ? html`<li class="panel-muted">
+                                + ${uniqueBound.length - 8}
+                                ${host._t("recipes_step5_more_suffix", "more")}
+                              </li>`
+                            : ""
+                        }
+                      </ul>`
+                    : html`<p class="step-prose panel-muted">
+                        ${host._t(
+                          "recipes_step5_no_devices",
+                          "No devices are tied to this recipe.",
+                        )}
+                      </p>`
+                }
+              </section>`
+            : ""
+        }
 
         <section class="overview-card safety-card">
           <h3 class="overview-card-title">
@@ -6779,7 +6809,11 @@ function _renderWizardView(host) {
       ? _renderWhatYouNeedRail(host, detail.manifest)
       : _renderWizardStepper(host);
   return html`
-    <div class="wizard-root ${step === 1 ? "wizard-root-overview" : ""}">
+    <div
+      class="wizard-root ${step === 1 ? "wizard-root-overview" : ""} ${
+        rail ? "" : "wizard-root-norail"
+      }"
+    >
       ${step === 1 ? "" : _renderWizardStepperCompact(host)}
       <div class="wizard-main">
         ${_renderWizardHero(host, detail.manifest, { compact: step !== 1 })}

@@ -1,0 +1,8 @@
+{# The theme's CSS is literal text: raw keeps Jinja off its braces. #}
+frontend:
+  themes:
+    Glass Theme:
+      primary-color: 'rgb(251, 191, 36)'
+      background-image: "center / cover no-repeat fixed url('/selora_ai_resources/{{ slug }}/{{ version }}/backgrounds/dark.jpg')"
+      card-mod-card: |
+        {% raw %}ha-card { background: transparent; }{% endraw %}
