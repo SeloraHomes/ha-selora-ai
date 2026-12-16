@@ -87,6 +87,16 @@ async def test_both_commands_of_a_sentence_run(hass: HomeAssistant) -> None:
     ]
 
 
+async def test_blinds_a_sibling_clause_placed_are_not_guessed(hass: HomeAssistant) -> None:
+    """Split off "office lights", "close the blinds" names the office and the
+    living room blinds alike: neither is closed on a guess."""
+    build_large_home(hass, {"cover.office_blinds": "open", "cover.living_room_blinds": "open"})
+    turn = await run_turn(hass, "Turn off the office lights and close the blinds")
+    assert ("cover.close_cover", "cover.living_room_blinds") not in [
+        (c["service"], c["target"]["entity_id"]) for c in turn.calls
+    ]
+
+
 async def test_a_clause_no_override_answers_leaves_the_sentence_to_the_model(
     hass: HomeAssistant,
 ) -> None:
@@ -642,6 +652,25 @@ async def test_a_light_named_but_not_meant_is_left_to_the_model(
     hass: HomeAssistant, sentence: str
 ) -> None:
     build_large_home(hass, {"light.office_desk_lamp": "on"})
+    turn = await run_turn(hass, sentence)
+    assert turn.calls == []
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # A word no place or light holds qualifies the ending: no bedroom
+        # desk lamp is the office's, no attic floor lamp the living room's.
+        "Turn on the bedroom desk lamp",
+        "Turn off the attic floor lamp",
+        # A place named does not turn a qualified light into all of its lights.
+        "Turn off the blue desk lamp in the kitchen",
+    ],
+)
+async def test_an_ending_qualified_by_another_word_names_nothing(
+    hass: HomeAssistant, sentence: str
+) -> None:
+    build_large_home(hass, {"light.living_room_floor_lamp": "on"})
     turn = await run_turn(hass, sentence)
     assert turn.calls == []
 

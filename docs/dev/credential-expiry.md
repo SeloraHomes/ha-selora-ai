@@ -13,11 +13,19 @@ learned of it from a reauth card once the devices had gone dark.
   there. Don't start a reauth flow early: HA's reauth repair would make the
   integration errors check report a working integration as failing.
 - **Exact beats learned beats documented.** A JWT `exp` in the entry's data is
-  the date. Otherwise the scan learns a lifetime per entry: from its data last
-  changing to HA asking to sign in again (reauth flow, or a setup error that
-  `is_auth_failure` reads as a rejected login). `_KNOWN_LIFETIMES` covers the
+  the date, unless the entry keeps a `password` and the token was issued
+  (`iat`) to last no longer than the warning window: the integration signs in
+  again for a new one. Without a password a short token may be pasted by the
+  owner, so it keeps its date. Otherwise the scan
+  learns a lifetime per entry: from its data last changing to HA asking to
+  sign in again (reauth flow, or a setup error that `is_auth_failure` reads as
+  a rejected login). `_KNOWN_LIFETIMES` covers the
   first cycle of a domain whose lifetime is documented; add one only from the
   library's or service's own documentation.
+- **A lifetime is learned only once the owner signs in again.** A failure is
+  held as `pending_lifetime` until the entry's data changes. An outage that
+  answers 401 and then clears on the same data drops it: learning it would
+  predict an expiry already past and push "any day now" for a week.
 - **Err early.** The shortest of the last three lifetimes predicts the next;
   an estimate warns a week or 15% of its lifetime ahead, whichever is longer.
   A lifetime under a day is a mistyped password, not an expiry. A passed
@@ -26,8 +34,9 @@ learned of it from a reauth card once the devices had gone dark.
   rotated its own credential. It is dated from the entry's `modified_at`, not
   the scan that noticed it, so a hub that was off still warns on time. A
   non-credential change (a new host) makes the next warning late, never false.
-- **OAuth2 entries and Selora's own are left out.** Core refreshes OAuth2
-  tokens, and their hourly rotation would teach a one-hour lifetime.
+- **Entries holding a `refresh_token` anywhere, and Selora's own, are left
+  out.** Core (OAuth2) or the integration renews them, and their hourly
+  rotation would teach a one-hour lifetime or warn about a token due tomorrow.
 - **Nothing derived from a credential is stored or sent** except its expiry.
   The record keeps a truncated SHA-256 of the data to tell one credential
   from the next, and JWTs are decoded without verifying, only for `exp`.

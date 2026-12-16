@@ -25,6 +25,19 @@ _OTHER_DEVICE_RE = re.compile(
     r"climate|valve|valves|sprinkler|sprinklers|vacuum|lock|locks)\b"
 )
 _JOINING_WORDS = frozenset({"and", "plus", "also", "well"})
+# Words that may come just before the end of a light's name the sentence
+# says: an article, a verb, a filler. Any other word qualifies the name
+# ("the porch ceiling light" is not "Kitchen Ceiling Light"), so the ending
+# names nothing unless that word is the light's own or a place said.
+_ENDING_LEAD_WORDS = frozenset(
+    {
+        "the", "my", "our", "a", "an", "this", "that", "your",
+        "turn", "switch", "shut", "power", "toggle", "activate", "deactivate",
+        "set", "dim", "brighten", "make", "change", "put", "light", "up",
+        "on", "off", "to", "of", "for", "in", "at",
+        "please", "and", "also", "then", "plus", "all", "both", "just", "only",
+    }
+)  # fmt: skip
 _EXCLUSION_RE = re.compile(
     r"\b(?:except|excluding|but\s+not|other\s+than|apart\s+from|besides|"
     r"don'?t|do\s+not|never)\b"
@@ -71,7 +84,11 @@ class _CommandsLightMixin:
 
     @staticmethod
     def _resolve_named_light(
-        msg: str, lights: list[Any], *, home: list[Any] | None = None
+        msg: str,
+        lights: list[Any],
+        *,
+        home: list[Any] | None = None,
+        place_words: frozenset[str] = frozenset(),
     ) -> tuple[str | None, bool]:
         """The one light of ``lights`` named in ``msg`` by friendly_name / slug,
         and whether ``msg`` names lights it cannot settle on one.
@@ -79,7 +96,8 @@ class _CommandsLightMixin:
         A whole name wins; failing that, the light named by its last words
         (``_said_endings``). Unsettled when several share the ending said, or
         the sentence names another light of ``home`` (default ``lights``) too,
-        which one target would drop.
+        which one target would drop. ``place_words`` are the words of the
+        areas and floors ``msg`` names, which may qualify an ending.
         """
         target_eid: str | None = None
         mention = ""
@@ -96,17 +114,24 @@ class _CommandsLightMixin:
                 if len(hit) > len(mention):
                     mention = hit
                     target_eid = state.entity_id
-        endings = _CommandsLightMixin._said_endings(msg, lights)
+        endings = _CommandsLightMixin._said_endings(msg, lights, place_words)
         if target_eid is None:
             longest = max((len(e) for e in endings.values()), default=0)
             best = [eid for eid, e in endings.items() if len(e) == longest]
+            if not best:
+                # "the blue desk lamp" names a light, just not one settled: it
+                # must not read as no light named, or "in the kitchen" would
+                # turn every kitchen light off.
+                return None, bool(
+                    _CommandsLightMixin._said_endings(msg, lights, place_words, qualified=True)
+                )
             if len(best) != 1:
-                return None, bool(best)
+                return None, True
             target_eid = best[0]
             mention = " ".join(endings[target_eid])
         mentioned = f" {' '.join(_WORD_RE.findall(mention))} "
         if home is not None:
-            endings = _CommandsLightMixin._said_endings(msg, home)
+            endings = _CommandsLightMixin._said_endings(msg, home, place_words)
         for eid, ending in endings.items():
             if eid != target_eid and f" {' '.join(ending)} " not in mentioned:
                 return None, True
@@ -130,7 +155,13 @@ class _CommandsLightMixin:
         )
 
     @staticmethod
-    def _said_endings(msg: str, lights: list[Any]) -> dict[str, list[str]]:
+    def _said_endings(
+        msg: str,
+        lights: list[Any],
+        place_words: frozenset[str] = frozenset(),
+        *,
+        qualified: bool = False,
+    ) -> dict[str, list[str]]:
         """Each light whose name ends in words ``msg`` says, with the longest
         such ending: "the desk lamp" is "Office Desk Lamp".
 
@@ -139,15 +170,28 @@ class _CommandsLightMixin:
         The longest names the light ("bedroom ceiling light" over "ceiling
         light"); a tie names none: "the ceiling light" with several is a
         question.
+
+        The word said just before an ending must not qualify it with
+        something else: "the porch ceiling light" does not name "Kitchen
+        Ceiling Light" (``_ENDING_LEAD_WORDS``); a word of the light's own
+        name or of a place said (``place_words``) may. ``qualified`` drops
+        that rule, to tell a light named but qualified from none named.
         """
-        said = f" {' '.join(_WORD_RE.findall(msg))} "
+        said = _WORD_RE.findall(msg)
         out: dict[str, list[str]] = {}
         for state in lights:
             name = str((state.attributes or {}).get("friendly_name") or "").lower()
             words = _WORD_RE.findall(name) or state.entity_id.split(".", 1)[-1].split("_")
+            allowed = _ENDING_LEAD_WORDS | place_words | set(words)
             for start in range(len(words) - 1):
                 ending = words[start:]
-                if not set(ending) <= _LIGHT_NOUNS and f" {' '.join(ending)} " in said:
+                if set(ending) <= _LIGHT_NOUNS:
+                    continue
+                size = len(ending)
+                if any(
+                    said[i : i + size] == ending and (qualified or i == 0 or said[i - 1] in allowed)
+                    for i in range(len(said) - size + 1)
+                ):
                     out[state.entity_id] = ending
                     break
         return out
@@ -349,13 +393,17 @@ class _CommandsLightMixin:
         collective_or_plural = bool(re.search(r"\b(all|every|each|both)\b", msg)) or bool(
             re.search(r"\b(lights|lamps)\b", msg)
         )
-        specific, unsettled = self._resolve_named_light(msg, lights)
+        place_words = self._named_place_words(msg)
+        specific, unsettled = self._resolve_named_light(msg, lights, place_words=place_words)
         # A place named may hold no light at all ("the desk lamp in the
         # kitchen"), so it is the place, not its lights, that is checked.
         if not collective_or_plural and (scope_targets or self._area_ids_for_named_scope(msg)):
             # The place narrows the name: "the ceiling light in the office".
             local, local_unsettled = self._resolve_named_light(
-                msg, [s for s in lights if s.entity_id in scope_targets], home=lights
+                msg,
+                [s for s in lights if s.entity_id in scope_targets],
+                home=lights,
+                place_words=place_words,
             )
             if local is not None and not local_unsettled:
                 specific, unsettled = local, False

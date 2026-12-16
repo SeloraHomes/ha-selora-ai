@@ -149,6 +149,32 @@ class _CommandsDevicesMixin:
                     matched.add(area.id)
         return matched
 
+    def _named_place_words(self, msg: str) -> frozenset[str]:
+        """The words of every area and floor name or alias ``msg`` says."""
+        if not self._hass:
+            return frozenset()
+        try:
+            from homeassistant.helpers import area_registry as ar
+            from homeassistant.helpers import floor_registry as fr
+        except Exception:  # noqa: BLE001 — registries are best-effort here
+            return frozenset()
+        names: list[str] = []
+        for area in ar.async_get(self._hass).async_list_areas():
+            names.append(area.name)
+            names.extend(getattr(area, "aliases", None) or ())
+        try:
+            for floor in fr.async_get(self._hass).async_list_floors():
+                names.append(getattr(floor, "name", "") or "")
+                names.extend(getattr(floor, "aliases", None) or ())
+        except Exception:  # noqa: BLE001 — floor registry is best-effort here
+            pass
+        words: set[str] = set()
+        for name in names:
+            nl = str(name or "").strip().lower()
+            if len(nl) >= 3 and re.search(rf"\b{re.escape(nl)}\b", msg):
+                words.update(re.findall(r"[^\W_]+", nl))
+        return frozenset(words)
+
     def _named_scope_at(self, text: str, *, floor: bool = False) -> tuple[set[str], int]:
         """The area-ids of the area or floor whose name ``text`` starts with, and that name's length.
 

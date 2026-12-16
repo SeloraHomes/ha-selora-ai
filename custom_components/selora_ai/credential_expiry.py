@@ -14,8 +14,9 @@ Two predictions, in order of trust:
   cycle the next expiry is predicted from it. ``_KNOWN_LIFETIMES`` seeds a
   domain whose lifetime is documented, so the first cycle is warned about too.
 
-OAuth2 tokens (``data["token"]`` with a ``refresh_token``) are left out: core
-refreshes them, and they rotate too often for a lifetime to mean anything.
+Entries holding a ``refresh_token`` anywhere in their data are left out: core
+(OAuth2) or the integration renews them, and they rotate too often for a
+lifetime to mean anything.
 Nothing derived from a credential leaves this module except its expiry; the
 stored fingerprint is a truncated SHA-256, never the data.
 """
@@ -98,10 +99,20 @@ def fingerprint(data: Mapping[str, Any]) -> str:
     return hashlib.sha256(blob).hexdigest()[:16]
 
 
-def is_oauth2(data: Mapping[str, Any]) -> bool:
-    """Whether core refreshes this entry's token itself."""
-    token = data.get("token")
-    return isinstance(token, Mapping) and "refresh_token" in token
+def _holds_key(value: Any, key: str, depth: int = 0) -> bool:
+    if depth > _MAX_DEPTH:
+        return False
+    if isinstance(value, Mapping):
+        return key in value or any(_holds_key(item, key, depth + 1) for item in value.values())
+    if isinstance(value, list | tuple):
+        return any(_holds_key(item, key, depth + 1) for item in value)
+    return False
+
+
+def renews_itself(data: Mapping[str, Any]) -> bool:
+    """Whether the entry's data holds a refresh token, which core (OAuth2) or
+    the integration uses to renew its credential without the owner."""
+    return _holds_key(data, "refresh_token")
 
 
 def auth_failed(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -128,8 +139,15 @@ def _strings(value: Any, depth: int = 0) -> Iterator[str]:
             yield from _strings(item, depth + 1)
 
 
-def jwt_expiry(token: str) -> datetime | None:
-    """The ``exp`` of a JWT, read without verifying it; None for anything else."""
+def jwt_expiry(token: str, *, renewable: bool = False) -> datetime | None:
+    """The ``exp`` of a JWT, read without verifying it; None for anything else.
+
+    With ``renewable`` (the entry keeps a password to sign in again), None
+    too for a token issued to last no longer than ``WARN_BEFORE``: it is an
+    access token the integration renews, warned about from the day it exists.
+    Without a password a short token may be one the owner pastes, so it keeps
+    its date.
+    """
     if not _JWT_RE.match(token):
         return None
     payload = token.split(".")[1]
@@ -139,6 +157,14 @@ def jwt_expiry(token: str) -> datetime | None:
         return None
     exp = claims.get("exp") if isinstance(claims, dict) else None
     if isinstance(exp, bool) or not isinstance(exp, int | float):
+        return None
+    iat = claims.get("iat")
+    if (
+        renewable
+        and not isinstance(iat, bool)
+        and isinstance(iat, int | float)
+        and exp - iat <= WARN_BEFORE.total_seconds()
+    ):
         return None
     try:
         return dt_util.utc_from_timestamp(exp)
@@ -152,7 +178,8 @@ def _data_expiry(data: Mapping[str, Any], now: datetime) -> datetime | None:
     A JWT already past ``exp`` on an entry that still works is not what signs
     it in, so it is ignored rather than reported as expired.
     """
-    expiries = [e for s in _strings(data) if (e := jwt_expiry(s)) and e > now]
+    renewable = _holds_key(data, "password")
+    expiries = [e for s in _strings(data) if (e := jwt_expiry(s, renewable=renewable)) and e > now]
     return min(expiries, default=None)
 
 
@@ -163,13 +190,16 @@ def observe(
 ) -> bool:
     """Update each entry's record from what the scan sees; True if any changed.
 
-    New data starts a new lifetime; the first time HA asks to sign in again,
-    the lifetime that just ended is recorded.
+    New data starts a new lifetime. The first time HA asks to sign in again,
+    the lifetime that just ended is held as pending; it is learned only when
+    new data shows the owner signed in again. An entry that recovers with the
+    same data (a server outage read as a rejected login) drops it, since the
+    credential never expired.
     """
     changed = False
     live: set[str] = set()
     for entry in hass.config_entries.async_entries():
-        if entry.domain == DOMAIN or is_oauth2(entry.data):
+        if entry.domain == DOMAIN or renews_itself(entry.data):
             continue
         live.add(entry.entry_id)
         fp = fingerprint(entry.data)
@@ -178,16 +208,32 @@ def observe(
             # Dated from the entry's last change, not this scan: a hub that was
             # off, or upgrading mid-cycle, still predicts this cycle on time.
             since = min(entry.modified_at, now)
+            lifetimes = list((record or {}).get("lifetimes", []))
+            if record and (pending := record.get("pending_lifetime")):
+                lifetimes = [*lifetimes, pending][-_KEEP_LIFETIMES:]
+                _LOGGER.debug(
+                    "%s sign-in lasted %s before the owner signed in again",
+                    entry.domain,
+                    timedelta(seconds=pending),
+                )
             records[entry.entry_id] = {
                 "domain": entry.domain,
                 "fingerprint": fp,
                 "since": since.isoformat(),
                 "failed": False,
-                "lifetimes": list((record or {}).get("lifetimes", [])),
+                "lifetimes": lifetimes,
             }
             record = records[entry.entry_id]
             changed = True
-        if record.get("failed") or not auth_failed(hass, entry):
+        failing = auth_failed(hass, entry)
+        if record.get("failed"):
+            if not failing:
+                # Working again on the same data: it never expired.
+                record["failed"] = False
+                record.pop("pending_lifetime", None)
+                changed = True
+            continue
+        if not failing:
             continue
         record["failed"] = True
         changed = True
@@ -196,11 +242,7 @@ def observe(
             continue
         lifetime = now - since_dt
         if lifetime >= _MIN_LIFETIME:
-            kept = [*record.get("lifetimes", []), lifetime.total_seconds()]
-            record["lifetimes"] = kept[-_KEEP_LIFETIMES:]
-            _LOGGER.debug(
-                "%s sign-in lasted %s before HA asked to sign in again", entry.domain, lifetime
-            )
+            record["pending_lifetime"] = lifetime.total_seconds()
     for entry_id in set(records) - live:
         del records[entry_id]
         changed = True
@@ -215,7 +257,7 @@ def predict(
     """Every working entry whose sign-in expiry can be predicted."""
     predictions: list[CredentialExpiry] = []
     for entry in hass.config_entries.async_entries():
-        if entry.domain == DOMAIN or is_oauth2(entry.data):
+        if entry.domain == DOMAIN or renews_itself(entry.data):
             continue
         if entry.state is not ConfigEntryState.LOADED:
             continue

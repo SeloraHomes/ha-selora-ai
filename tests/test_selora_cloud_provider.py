@@ -17,6 +17,7 @@ Two regressions fixed here, pinned by these tests:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from unittest.mock import AsyncMock
 
@@ -904,6 +905,79 @@ class TestRefreshPrefersJwtExp:
         )
         assert await provider._refresh_access_token() is _RefreshResult.OK
         assert provider._expires_at == 1_800_000_000.0
+
+
+class _SlowRotationResponse(_FakeResponse):
+    """A refresh the gateway has rotated, answered after a delay."""
+
+    def __init__(self, release: asyncio.Event) -> None:
+        super().__init__(
+            200,
+            {
+                "access_token": _make_jwt(1_800_000_000),
+                "refresh_token": "aigw_rotated",
+            },
+        )
+        self._release = release
+
+    async def json(self) -> dict:
+        await self._release.wait()
+        return await super().json()
+
+
+class TestRefreshSurvivesCallerDeadline:
+    """A caller's deadline must not cancel a refresh the gateway has rotated:
+    the new refresh token would be lost and the hub would need re-linking."""
+
+    async def test_rotated_token_is_kept_when_the_caller_times_out(
+        self, hass, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from custom_components.selora_ai.providers import selora_cloud
+
+        provider = _make_refresh_provider(hass)
+        persisted: list[str | None] = []
+        monkeypatch.setattr(
+            provider, "_persist_tokens", lambda: persisted.append(provider._refresh_token)
+        )
+        release = asyncio.Event()
+        monkeypatch.setattr(
+            selora_cloud,
+            "async_get_clientsession",
+            lambda _hass: _FakeSession(_SlowRotationResponse(release)),
+        )
+
+        with pytest.raises(TimeoutError):
+            async with asyncio.timeout(0.01):
+                await provider._ensure_token()
+
+        release.set()
+        async with provider._refresh_lock:
+            pass
+        assert provider._refresh_token == "aigw_rotated"
+        assert persisted == ["aigw_rotated"]
+
+    async def test_decide_gives_up_without_losing_the_rotation(
+        self, hass, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from custom_components.selora_ai.providers import selora_cloud
+
+        provider = _make_refresh_provider(hass)
+        monkeypatch.setattr(provider, "_persist_tokens", lambda: None)
+        monkeypatch.setattr(provider, "async_refresh_capabilities", AsyncMock())
+        provider._decisions_capable = True
+        release = asyncio.Event()
+        monkeypatch.setattr(
+            selora_cloud,
+            "async_get_clientsession",
+            lambda _hass: _FakeSession(_SlowRotationResponse(release)),
+        )
+
+        assert await provider.async_decide({"input": "x", "questions": []}, timeout=0.01) is None
+
+        release.set()
+        async with provider._refresh_lock:
+            pass
+        assert provider._refresh_token == "aigw_rotated"
 
 
 class TestAuthErrorRefreshRetry:
