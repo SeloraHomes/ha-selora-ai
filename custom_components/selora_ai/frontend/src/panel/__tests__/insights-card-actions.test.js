@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { canIgnore } from "../render-insights.js";
+import { canIgnore, linkLabel } from "../render-insights.js";
 
 describe("Ignore on a Health card", () => {
   it("is offered for the devices or repair a card is about", () => {
@@ -26,5 +26,21 @@ describe("Ignore on a Health card", () => {
 
   it("is not offered with nothing to exclude", () => {
     expect(canIgnore({ check_id: "backups", entities: [] })).toBe(false);
+  });
+});
+
+describe("a Health card's link", () => {
+  const host = { _t: (key, fallback) => `${key}|${fallback}` };
+
+  it("names Repairs for a repair", () => {
+    expect(
+      linkLabel(host, { link: "/config/repairs", link_label: "Open Repairs" }),
+    ).toBe("insights_open_repairs|Open Repairs");
+  });
+
+  it("names Settings otherwise", () => {
+    expect(
+      linkLabel(host, { link: "/config/integrations/integration/zha" }),
+    ).toBe("insights_open_settings|Open in Settings");
   });
 });

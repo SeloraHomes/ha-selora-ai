@@ -49,6 +49,39 @@ describe("_runRecipeUpdate", () => {
   });
 });
 
+describe("_runRecipeUpdate when the connection drops", () => {
+  it("never resubscribes, and stops waiting when Home Assistant goes away", async () => {
+    const host = hostWith(null);
+    const listeners = {};
+    let options;
+    host.hass.connection = {
+      addEventListener: (name, fn) => {
+        listeners[name] = fn;
+      },
+      removeEventListener: vi.fn(),
+      // Acknowledged, then silent: the result never comes.
+      subscribeMessage: (_callback, _msg, opts) => {
+        options = opts;
+        queueMicrotask(() => listeners.disconnected());
+        return Promise.resolve(() => {});
+      },
+    };
+
+    await _runRecipeUpdate.call(host, "pool");
+
+    expect(options).toEqual({ resubscribe: false });
+    expect(host._recipesBusy).toBe(false);
+    expect(host._recipeUpdateNotice.ok).toBe(false);
+    expect(host._recipeUpdateNotice.message).toContain(
+      "Lost the connection to Home Assistant",
+    );
+    expect(host.hass.connection.removeEventListener).toHaveBeenCalledWith(
+      "disconnected",
+      listeners.disconnected,
+    );
+  });
+});
+
 // A host whose stream records what it was asked, for the staged path.
 const stagedHost = (result = { ok: true }) => {
   const asked = [];

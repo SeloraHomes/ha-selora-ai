@@ -23,12 +23,18 @@ import voluptuous as vol
 from custom_components.selora_ai.recipes.manifest import ManifestError, load_manifest
 from custom_components.selora_ai.recipes.packager import (
     async_reload_core_config,
+    package_path,
+    packages_root,
     configuration_path,
     ensure_packages_include,
     remove_package,
     write_package,
 )
-from custom_components.selora_ai.recipes.pipeline import async_install, async_uninstall
+from custom_components.selora_ai.recipes.pipeline import (
+    async_install,
+    async_preview,
+    async_uninstall,
+)
 from custom_components.selora_ai.recipes.renderer import _THEME_SCHEMA, RenderError, _merge
 from custom_components.selora_ai.recipes.ws import (
     _count_package_sections,
@@ -150,6 +156,73 @@ async def test_a_theme_recipe_installs_its_theme_and_uninstalls_it(
 
     assert result.ok, result.punch_list
     assert "Glass Theme" not in hass.data[DATA_THEMES]
+
+
+USER_GLASS_THEME = """\
+# The user's own package, not written by Selora AI.
+frontend:
+  themes:
+    Glass Theme:
+      primary-color: red
+"""
+
+
+@pytest.mark.usefixtures("_served")
+async def test_a_theme_name_already_taken_is_refused_before_install(
+    hass: HomeAssistant,
+) -> None:
+    """Core would merge the recipe's theme into the user's of that name,
+    change it, and never show the recipe's: the wizard says so instead."""
+    await _setup(hass)
+    user_package = packages_root(hass) / "mine.yaml"
+
+    def _write() -> None:
+        user_package.parent.mkdir(parents=True, exist_ok=True)
+        user_package.write_text(USER_GLASS_THEME, encoding="utf-8")
+
+    await hass.async_add_executor_job(_write)
+    await async_reload_core_config(hass)
+    assert hass.data[DATA_THEMES]["Glass Theme"] == {"primary-color": "red"}
+    _stage_bundle(hass, "glass-theme")
+
+    preview = await async_preview(hass, slug="glass-theme", selections={})
+    result = await async_install(hass, slug="glass-theme", selections={})
+
+    for outcome in (preview, result):
+        assert not outcome.ok
+        assert [(p.code, p.target) for p in outcome.punch_list] == [("theme_taken", "Glass Theme")]
+    assert not package_path(hass, "glass-theme").exists()
+    assert hass.data[DATA_THEMES]["Glass Theme"] == {"primary-color": "red"}
+
+
+@pytest.mark.usefixtures("_served")
+async def test_a_theme_name_in_yaml_not_yet_reloaded_is_taken(hass: HomeAssistant) -> None:
+    await _setup(hass)
+    user_package = packages_root(hass) / "mine.yaml"
+
+    def _write() -> None:
+        user_package.parent.mkdir(parents=True, exist_ok=True)
+        user_package.write_text(USER_GLASS_THEME, encoding="utf-8")
+
+    await hass.async_add_executor_job(_write)
+    assert "Glass Theme" not in hass.data[DATA_THEMES]
+    _stage_bundle(hass, "glass-theme")
+
+    preview = await async_preview(hass, slug="glass-theme", selections={})
+
+    assert [(p.code, p.target) for p in preview.punch_list] == [("theme_taken", "Glass Theme")]
+
+
+@pytest.mark.usefixtures("_served")
+async def test_a_recipe_replaces_its_own_theme(hass: HomeAssistant) -> None:
+    await _setup(hass)
+    _stage_bundle(hass, "glass-theme")
+    assert (await async_install(hass, slug="glass-theme", selections={})).ok
+
+    result = await async_install(hass, slug="glass-theme", selections={})
+
+    assert result.ok, result.punch_list
+    assert "Glass Theme" in hass.data[DATA_THEMES]
 
 
 # ── What a package's frontend: may hold ───────────────────────────
