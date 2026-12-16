@@ -1223,6 +1223,9 @@ class CredentialRecord(TypedDict, total=False):
     since: str  # ISO-8601: when the current credentials appeared
     failed: bool  # HA already asked to sign in again with these credentials
     lifetimes: list[float]  # seconds the last few credentials lasted, oldest first
+    # Seconds these credentials lasted before HA asked to sign in again; kept
+    # only once new credentials prove the old ones expired.
+    pending_lifetime: float
 
 
 class HealthStoreData(TypedDict):

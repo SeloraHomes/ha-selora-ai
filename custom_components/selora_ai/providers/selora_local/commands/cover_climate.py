@@ -143,6 +143,7 @@ class _CommandsCoverClimateMixin:
 
         msg_tokens = {_stem(t) for t in re.split(r"[^a-z0-9]+", msg) if len(t) >= 3}
         best_overlap = 0
+        tied = False
         for state in covers:
             name_tokens: set[str] = set()
             for src in (
@@ -155,6 +156,13 @@ class _CommandsCoverClimateMixin:
                 best_overlap = overlap
                 best_eid = state.entity_id
                 best_fname = _fname(state)
+                tied = False
+            elif overlap and overlap == best_overlap:
+                tied = True
+        if tied:
+            # "close the blinds" with Office Blinds and Bedroom Blinds names
+            # neither: the list's first one is no answer.
+            return []
         if best_overlap >= 1 and best_eid is not None:
             return [(best_eid, best_fname)]
 

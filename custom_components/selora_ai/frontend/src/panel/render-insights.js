@@ -126,6 +126,14 @@ function _updateButton(host, rec) {
   });
 }
 
+// Whether Ignore fits the card: a repair, or the devices it is about. An
+// integration's error lists the devices it took down as evidence; excluding
+// them would hide working devices from Selora and leave the error showing.
+export function canIgnore(rec) {
+  if (rec.check_id === "integration_errors") return false;
+  return Boolean(rec.repair || rec.device_id || rec.entities?.length);
+}
+
 function _recCard(host, rec) {
   // A finding with nothing for an AI to look into (a pending update) offers
   // no Ask buttons.
@@ -196,7 +204,7 @@ function _recCard(host, rec) {
               : ""
           }
           ${
-            rec.repair || rec.device_id || (rec.entities && rec.entities.length)
+            canIgnore(rec)
               ? renderActionButton({
                   label: host._t("insights_ignore_short", "Ignore"),
                   mark: "mdi:bell-off-outline",

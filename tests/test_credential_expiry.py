@@ -86,9 +86,12 @@ async def test_learns_lifetime_from_a_rejected_login(
     _expire(hass, entry)
     credential_expiry.observe(hass, records, START + timedelta(days=40))
     credential_expiry.observe(hass, records, START + timedelta(days=41))
-    assert records[entry.entry_id]["lifetimes"] == [timedelta(days=40).total_seconds()]
+    # Held until the owner signs in again: an outage read as a rejected
+    # login would otherwise teach a lifetime.
+    assert records[entry.entry_id]["lifetimes"] == []
+    assert records[entry.entry_id]["pending_lifetime"] == timedelta(days=40).total_seconds()
 
-    # Signing in again starts the next lifetime, keeping what was learned.
+    # Signing in again starts the next lifetime, learning the last one.
     later = START + timedelta(days=42)
     freezer.move_to(later)
     hass.config_entries.async_update_entry(entry, data={"api_key": "new"})
@@ -97,10 +100,35 @@ async def test_learns_lifetime_from_a_rejected_login(
     credential_expiry.observe(hass, records, later + timedelta(days=7))
     assert records[entry.entry_id]["since"] == later.isoformat()
     assert records[entry.entry_id]["failed"] is False
+    assert records[entry.entry_id]["lifetimes"] == [timedelta(days=40).total_seconds()]
+    assert "pending_lifetime" not in records[entry.entry_id]
 
     (pred,) = credential_expiry.predict(hass, records, later)
     assert pred.expires_at == later + timedelta(days=40)
     assert not pred.exact
+
+
+async def test_a_login_error_that_clears_itself_teaches_nothing(
+    hass: HomeAssistant, health_store: HealthStore, freezer: FrozenDateTimeFactory
+) -> None:
+    """A cloud outage answering 401, then working again on the same data:
+    the credential never expired, so nothing is learned or warned about."""
+    freezer.move_to(START)
+    entry = _entry(hass, "rivian", {"api_key": "opaque"}, title="Rivian")
+    records = await health_store.get_credentials()
+    credential_expiry.observe(hass, records, START)
+
+    entry.mock_state(hass, ConfigEntryState.SETUP_RETRY, reason="401 Unauthorized")
+    credential_expiry.observe(hass, records, START + timedelta(days=20))
+    entry.mock_state(hass, ConfigEntryState.LOADED)
+    assert credential_expiry.observe(hass, records, START + timedelta(days=20, hours=1))
+    assert records[entry.entry_id]["failed"] is False
+    assert "pending_lifetime" not in records[entry.entry_id]
+    await health_store.set_credentials(records)
+
+    freezer.move_to(START + timedelta(days=21))
+    assert await _findings(hass) == []
+    assert credential_expiry.predict(hass, records, START + timedelta(days=21)) == []
 
 
 async def test_a_same_day_failure_is_not_a_lifetime(
@@ -113,6 +141,7 @@ async def test_a_same_day_failure_is_not_a_lifetime(
     _expire(hass, entry)
     credential_expiry.observe(hass, records, START + timedelta(hours=2))
     assert records[entry.entry_id]["lifetimes"] == []
+    assert "pending_lifetime" not in records[entry.entry_id]
 
 
 async def test_oauth2_and_own_entries_are_left_out(
@@ -130,6 +159,44 @@ async def test_oauth2_and_own_entries_are_left_out(
     credential_expiry.observe(hass, records, START)
     assert records == {}
     assert credential_expiry.predict(hass, records, START) == []
+
+
+async def test_a_token_the_integration_renews_is_left_out(
+    hass: HomeAssistant, health_store: HealthStore, freezer: FrozenDateTimeFactory
+) -> None:
+    """An access token kept beside its refresh token, or issued for hours, is
+    renewed without the owner: it would warn from the day it exists."""
+    freezer.move_to(START)
+    issued = int(START.timestamp())
+    _entry(
+        hass,
+        "letpot_like",
+        {"access_token": _jwt({"exp": issued + 3600}), "refresh_token": "r"},
+    )
+    _entry(
+        hass,
+        "relogin",
+        {"password": "p", "token": _jwt({"iat": issued, "exp": issued + 2 * 86400})},
+    )
+    assert await _findings(hass) == []
+    assert credential_expiry.predict(hass, {}, START) == []
+
+
+async def test_a_short_token_with_no_way_to_renew_keeps_its_date(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """No refresh token, no password: the owner pastes the next one."""
+    freezer.move_to(START)
+    issued = int(START.timestamp())
+    _entry(hass, "pasted", {"token": _jwt({"iat": issued, "exp": issued + 2 * 86400})})
+    (pred,) = credential_expiry.predict(hass, {}, START)
+    assert pred.expires_at == START + timedelta(days=2)
+
+
+def test_a_long_lived_jwt_keeps_its_expiry() -> None:
+    issued = int(START.timestamp())
+    token = _jwt({"iat": issued, "exp": issued + 90 * 86400})
+    assert credential_expiry.jwt_expiry(token) == START + timedelta(days=90)
 
 
 async def test_removed_entries_are_forgotten(

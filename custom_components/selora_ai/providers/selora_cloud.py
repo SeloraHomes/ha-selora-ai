@@ -504,6 +504,18 @@ class SeloraCloudProvider(OpenAICompatibleProvider):
         return time.time() + AIGATEWAY_REFRESH_LEEWAY_SECONDS >= self._expires_at
 
     async def _refresh_access_token(self, *, stale_token: str | None = None) -> _RefreshResult:
+        """Refresh the access token, finishing even if the caller is cancelled.
+
+        The gateway rotates the refresh token as soon as it handles the
+        request, so a refresh cancelled between its POST and
+        ``_persist_tokens`` keeps a refresh token the gateway has already
+        revoked, and the hub must be re-linked. A caller with a short
+        deadline (the decisions hint) must therefore stop waiting, never
+        stop the refresh: it runs shielded and lands for the next caller.
+        """
+        return await asyncio.shield(self._refresh_access_token_once(stale_token=stale_token))
+
+    async def _refresh_access_token_once(self, *, stale_token: str | None = None) -> _RefreshResult:
         """Refresh the access token using the stored refresh token.
 
         Returns ``_RefreshResult.OK`` on success, ``TERMINAL`` when the
