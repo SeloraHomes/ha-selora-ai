@@ -1057,6 +1057,7 @@
     "recipes_update_running": "正在更新…",
     "recipes_update_done": "已更新至 v{version}。",
     "recipes_update_reinstalled": "已重新安裝 v{version}。",
+    "recipes_update_finish_button": "完成",
     "recipes_update_needs_choice": "v{version} 需要目前安裝未做過的選擇。請重新設定以完成更新。",
     "recipes_update_failed": "更新未完成。",
     "composer_next_prompt_accept": "使用此建議",
