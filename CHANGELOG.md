@@ -1,3 +1,48 @@
+## [1.6.0](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/compare/v1.5.0...v1.6.0) (2026-12-16)
+
+### Features
+
+* add a dashboard from a URL or file ([0cbab82](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/0cbab827014d192282837b8efd6dcb48683aa4c1))
+* apply an uploaded recipe version in place ([aa7a88b](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/aa7a88bb91200c248bcd65c9008b6fa7ccf75394))
+* ask your own AI or update from Health cards ([94652e1](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/94652e198856e06cac44272f96a3f6bb0e2d3676))
+* **chat:** pin needed devices in any language ([fafd1d0](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/fafd1d07af85f6473ddf1aaf5fdf2bd3b3df5a01))
+* dashboard recipes take lists of devices ([e028abe](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/e028abed61f4c15e65ab6dbfe3a8400a1af89a46))
+* describe Selora Vision alerts in the flow ([24e4499](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/24e4499895a7af28ee9a52dc5cde33bbc7a78152))
+* drop a recipe archive anywhere to install ([c2fcdd7](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/c2fcdd75bace546a723c7780b3bb979cbaa67e50))
+* fold chat tool steps behind a summary ([6182604](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/6182604bcc1e900895dc02704a0d0b8464676dde))
+* frosted glass dark mode for the panel ([67771a5](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/67771a57e99dad050bb6d810f32a6d93b1c46743))
+* frosted glass in light mode ([1f65c7c](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/1f65c7c9ee8cf399c06bb89f666fe07ea79865d6))
+* recipes can install themes ([eb43ba1](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/eb43ba1890233c43185891dbc3efd05e72680816))
+* show Home Assistant repairs in Health ([d9e143a](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/d9e143adec9231b3e6ebfd671af291ffd52fd93b))
+* suggest a doorbell alert with a picture ([a2b0edc](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/a2b0edcbe90160498cf07cdaf7f02adc10cd0b0f))
+* unfold a recipe row's setup in place ([29847c9](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/29847c9fc159317052a1928f939df37eca7d6789))
+* warn before integration sign-ins expire ([15fd6e5](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/15fd6e573f4775a0bd60c1199f8a66c0cc7f666a))
+
+### Bug Fixes
+
+* 1.6.0 follow-up fixes ([c3673d3](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/c3673d36c1c704995fc21ed0c44bf0476bebae46))
+* 1.6.0 pre-release fixes ([5e19115](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/5e191154526d1d01ff53fcc46f1ff61165584ca5))
+* automations heading and phone toolbar ([a0e8233](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/a0e823310135d471255beb851fe886034eff4930))
+* **chat:** lead with the devices a request needs ([43076be](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/43076be82f6f0de33e8f40e098f3731f55c69164))
+* close the selora benchmark's local misses ([f1eab8e](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/f1eab8e6e3db332629eaf1cc47f00598920c4267))
+* composer glow and header tabs in frosted glass ([5f43a67](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/5f43a67c7e436abf0c8c87ca47ac3f4ac13271ca))
+* composer grows to text carried across chats ([ecd6806](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/ecd68063d691d102d5700fde4f8088ffdb193c95))
+* continue recipe settings on Enter ([3cc9bc6](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/3cc9bc695d41084241fe5a90df44155c9b2b38a1))
+* explain devices offline from a failed login ([18f96f6](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/18f96f6171b55ee8b0216838e2e864517ec43cf1))
+* hide the hub-managed Frigate's updates ([eb644fc](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/eb644fc0a165551ee4aba107213ce13211b8ecbe))
+* keep the live tool step until the turn ends ([b7c5457](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/b7c54575152a86639637ad968b7ad67a83317aae))
+* label Selora scenes instead of a name prefix ([188b4c9](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/188b4c90f89e06cfa83fee3de693a213b855ab39))
+* let the chat finish several dashboard edits ([ec2ce69](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/ec2ce6944b7fb57b58d996b2208cf066a12be586))
+* loading placeholders instead of empty states ([b9a31a0](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/b9a31a035f23fd40f013893a15d471947b9f89d1))
+* name other dashboards on a default read ([a844920](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/a8449200e99538e9a98a780e7f7cf3e9789d1a4c))
+* offer the duplicate's delete from Health ([b800055](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/b80005534100eb80e8d87db4739c227d36a31cc7))
+* readable gold text in light mode ([45860f4](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/45860f4b1dd6e37e439018117973a71f5ea94d8b))
+* recipe page fixes ([b2b6e0c](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/b2b6e0c43f5c9263853221f9a7eee7e4d6e056ca))
+* resolve a light named by the end of its name ([28bb4e9](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/28bb4e9404fddb6e17ce67508eb2ee65e22f0575))
+* say recharge for rechargeable batteries ([749d979](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/749d97900f566217ecabe9e43d9509b1bc9f0819))
+* speaker room lights, state-only placeholders ([fe8c402](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/fe8c4026e1aba2043b3bc4de4ddb29f26e6d2a32))
+* suggest the doorbell alert as a recipe ([38279a1](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/commit/38279a1515a4044119c4184c9e7d2bfa5603b9e6))
+
 ## [1.5.0](https://gitlab.com/selorahomes/products/selora-ai/ha-integration/compare/v1.4.0...v1.5.0) (2026-12-09)
 
 ### Features
