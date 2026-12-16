@@ -7096,6 +7096,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await audit_runner.async_start()
         except Exception:  # noqa: BLE001 — audit startup is independent
             _LOGGER.exception("Audit runner startup failed; continuing without it")
+        # Notices integrations freezing Home Assistant; armed by timers.
+        from .loop_watchdog import async_setup_loop_watchdog
+
+        async_setup_loop_watchdog(hass, entry.entry_id)
         # The Home Health sensor was added before this block wired the store
         # into hass.data. Nudge it to refresh now so it surfaces the last audit
         # score persisted across restarts (the first fresh audit runs ~3 min
@@ -7390,6 +7394,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await task
 
     # Stop Insights (health monitor + host export + daily audit)
+    from .loop_watchdog import async_release_loop_watchdog
+
+    await async_release_loop_watchdog(hass, entry.entry_id, data.get("health_store"))
     health_monitor = data.get("health_monitor")
     if health_monitor:
         await health_monitor.async_stop()
@@ -7399,6 +7406,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     audit_runner = data.get("audit_runner")
     if audit_runner:
         await audit_runner.async_stop()
+    # Stalls wait for the next scan's save; a reload must not drop them.
+    health_store = data.get("health_store")
+    if health_store:
+        await health_store.async_save_stalls()
 
     # Stop pattern detection
     cache_invalidator = data.get("cache_invalidator")

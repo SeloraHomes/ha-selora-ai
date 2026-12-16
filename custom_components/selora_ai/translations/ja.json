@@ -1321,6 +1321,7 @@
     "settings_scan_interval_seconds_label": "スキャン間隔（秒）",
     "insights_open_settings": "設定で開く",
     "insights_open_repairs": "修復を開く",
+    "insights_technical_details": "技術的な詳細",
     "insights_install_update": "更新",
     "insights_updating": "更新中…",
     "insights_update_done": "{name} は最新です",

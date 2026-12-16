@@ -17,11 +17,11 @@ entry to ``CHECKS``, and cover it with a fixture-home test in
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 import logging
 import math
@@ -33,6 +33,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.loader import IntegrationNotLoaded, async_get_loaded_integration
 from homeassistant.util import dt as dt_util
 
 from .automation_utils import (
@@ -68,6 +69,7 @@ from .frigate.analysis import (
 from .frigate.client import hub_managed_entity_ids
 from .health_store import get_health_store
 from .helpers import integration_error_detail, integration_error_title, is_auth_failure
+from .loop_watchdog import STALL_UNCERTAINTY
 from .repairs_manager import (
     async_open_repairs,
     failing_integration_domains,
@@ -81,9 +83,11 @@ if TYPE_CHECKING:
         CheckResult,
         CredentialRecord,
         Finding,
+        LoopStall,
         ScoreBreakdown,
         ScoreContribution,
         ScoreSection,
+        TechnicalDetail,
     )
 
 _LOGGER = logging.getLogger(__name__)
@@ -111,6 +115,7 @@ class _CheckContext:
     # Open repairs with their rendered row; None when they couldn't be read.
     repairs: list[tuple[ir.IssueEntry, dict[str, Any]]] | None
     credentials: dict[str, CredentialRecord]  # each entry's sign-in history
+    stalls: list[LoopStall]  # event-loop freezes, oldest first
 
 
 @dataclass(frozen=True)
@@ -152,6 +157,12 @@ CHECKS: list[Check] = [
         lambda c: _check_unresponsive(c),
     ),
     Check("unstable_devices", "Unstable devices", KIND_DETERMINISTIC, lambda c: _check_unstable(c)),
+    Check(
+        "loop_stalls",
+        "Home Assistant freezes",
+        KIND_DETERMINISTIC,
+        lambda c: _check_loop_stalls(c),
+    ),
     # Automation & config hygiene.
     Check(
         "duplicate_automations",
@@ -228,6 +239,7 @@ async def async_run_checks(
     store = get_health_store(hass)
     signals = await store.get_active_signals() if store is not None else []
     credentials = await store.get_credentials() if store is not None else {}
+    stalls = await store.get_loop_stalls() if store is not None else []
 
     # Read here because the checks are synchronous and the text needs the
     # integrations' translation catalogs.
@@ -247,6 +259,7 @@ async def async_run_checks(
         cameras or CameraReports(None),
         repairs,
         credentials,
+        stalls,
     )
 
     results: list[CheckResult] = []
@@ -1100,6 +1113,126 @@ def _check_integration_errors(ctx: _CheckContext) -> list[Finding]:
             ]
         findings.append(finding)
     return findings
+
+
+# Freezes are judged over this window, so a card clears a day after the last.
+LOOP_STALL_WINDOW = timedelta(hours=24)
+# One freeze this long is worth a card on its own; shorter ones need company.
+_LOOP_STALL_LONG_SECS = 5.0
+_LOOP_STALL_REPEATS = 3
+# Long enough to drop remote access and the app's connection.
+_LOOP_STALL_CRITICAL_SECS = 10.0
+
+
+def _integration_name(hass: HomeAssistant, domain: str) -> str:
+    with suppress(IntegrationNotLoaded):
+        return async_get_loaded_integration(hass, domain).name
+    return domain
+
+
+def _stall_counts(stalls: list[LoopStall]) -> str:
+    longest = max(s.get("seconds", 0.0) for s in stalls)
+    times = "once" if len(stalls) == 1 else f"{len(stalls)} times"
+    return f"{times} in the last 24 hours, for up to {longest:.0f} seconds"
+
+
+def _check_loop_stalls(ctx: _CheckContext) -> list[Finding]:
+    """Integrations that froze Home Assistant's event loop (``loop_watchdog``).
+
+    One card per integration named by the stack samples. Freezes nobody could
+    be named for (the first one, before sampling starts) get a card of their
+    own only while no integration has one."""
+    since = dt_util.utcnow() - LOOP_STALL_WINDOW
+    by_domain: dict[str | None, list[LoopStall]] = defaultdict(list)
+    for stall in ctx.stalls:
+        at = dt_util.parse_datetime(stall.get("at", ""))
+        if at is not None and at >= since:
+            by_domain[stall.get("domain")].append(stall)
+    effect = (
+        "While it is frozen, the app, dashboards, automations, voice and remote "
+        "access stop responding."
+    )
+    findings: list[Finding] = []
+    for domain, stalls in sorted(by_domain.items(), key=lambda kv: kv[0] or ""):
+        if domain is None or not _stalls_matter(stalls):
+            continue
+        name = _integration_name(ctx.hass, domain)
+        custom = any(s.get("custom") for s in stalls)
+        advice = (
+            "It is a custom integration: check for an update, report it to its author, "
+            "or uninstall it if you can do without it."
+            if custom
+            else "Check for an update, or disable it until it is fixed."
+        )
+        findings.append(
+            {
+                "check_id": "loop_stalls",
+                "severity": _stall_severity(stalls),
+                "category": "issue",
+                "title": f"{name} is freezing Home Assistant",
+                "detail": f"{name} froze Home Assistant {_stall_counts(stalls)}. {effect} {advice}",
+                "entities": [],
+                "action": f"Update, reconfigure or disable {name}",
+                "link": f"/config/integrations/integration/{domain}",
+                "link_label": "Open in Settings",
+                "technical": _stall_technical(domain, custom, stalls),
+            }
+        )
+    unnamed = by_domain.get(None, [])
+    if not findings and _stalls_matter(unnamed):
+        findings.append(
+            {
+                "check_id": "loop_stalls",
+                "severity": _stall_severity(unnamed),
+                "category": "issue",
+                "title": "Home Assistant keeps freezing",
+                "detail": f"Home Assistant froze {_stall_counts(unnamed)}. {effect} "
+                "Selora is watching for the next one to find which integration causes it.",
+                "entities": [],
+                "action": None,
+                "ask_ai": False,
+                "technical": _stall_technical(None, False, unnamed),
+            }
+        )
+    return findings
+
+
+def _stall_technical(
+    domain: str | None, custom: bool, stalls: list[LoopStall]
+) -> list[TechnicalDetail]:
+    """What a developer needs to find the blocking call: the integration, the
+    frame its code was in, and the call that was waiting."""
+    rows: list[TechnicalDetail] = []
+    if domain:
+        kind = "custom integration" if custom else "built-in integration"
+        rows.append({"label": "Integration", "value": f"{domain} ({kind})", "code": True})
+    wheres = Counter(s["where"] for s in stalls if s.get("where"))
+    if wheres:
+        rows.append({"label": "Code running", "value": wheres.most_common(1)[0][0], "code": True})
+    blocked = Counter(s["blocked_in"] for s in stalls if s.get("blocked_in"))
+    if blocked and (waiting := blocked.most_common(1)[0][0]) not in wheres:
+        rows.append({"label": "Waiting in", "value": waiting, "code": True})
+    longest = max(s.get("seconds", 0.0) for s in stalls)
+    rows.append({"label": "Freezes in 24 h", "value": f"{len(stalls)}, longest {longest:.1f} s"})
+    rows.append({"label": "Last freeze", "value": stalls[-1].get("at", ""), "time": True})
+    return rows
+
+
+def _could_last(stall: LoopStall, secs: float) -> bool:
+    """A recorded duration is within ``STALL_UNCERTAINTY`` of the real one, so
+    a 10 s freeze recorded as 9.8 s still counts as 10 s."""
+    return stall.get("seconds", 0.0) + STALL_UNCERTAINTY >= secs
+
+
+def _stalls_matter(stalls: list[LoopStall]) -> bool:
+    return any(_could_last(s, _LOOP_STALL_LONG_SECS) for s in stalls) or (
+        sum(_could_last(s, 1.0) for s in stalls) >= _LOOP_STALL_REPEATS
+    )
+
+
+def _stall_severity(stalls: list[LoopStall]) -> str:
+    critical = any(_could_last(s, _LOOP_STALL_CRITICAL_SECS) for s in stalls)
+    return "critical" if critical else "warning"
 
 
 def _check_unresponsive(ctx: _CheckContext) -> list[Finding]:

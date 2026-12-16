@@ -1321,6 +1321,7 @@
     "settings_scan_interval_seconds_label": "Intervallo di scansione (s)",
     "insights_open_settings": "Apri nelle Impostazioni",
     "insights_open_repairs": "Apri Riparazioni",
+    "insights_technical_details": "Dettagli tecnici",
     "insights_install_update": "Aggiorna",
     "insights_updating": "Aggiornamento…",
     "insights_update_done": "{name} è aggiornato",

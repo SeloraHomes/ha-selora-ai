@@ -64,6 +64,7 @@ NOTIFY_CHECKS = frozenset(
         "expiring_credentials",
         "unresponsive_sensors",
         "unstable_devices",
+        "loop_stalls",
     }
 )
 
@@ -76,7 +77,7 @@ _CONFIRMED = frozenset({_ANNOUNCED, _BASELINE})
 # Checks about an integration as a whole: the devices they list are its
 # evidence, which changes as devices drop and recover while it stays broken,
 # so they are keyed by the integration's link.
-_INTEGRATION_CHECKS = frozenset({"integration_errors"})
+_INTEGRATION_CHECKS = frozenset({"integration_errors", "loop_stalls"})
 
 
 def issue_id(finding: Finding) -> str | None:
