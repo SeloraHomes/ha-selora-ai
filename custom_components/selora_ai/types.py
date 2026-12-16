@@ -1228,6 +1228,18 @@ class CredentialRecord(TypedDict, total=False):
     pending_lifetime: float
 
 
+class LoopStall(TypedDict, total=False):
+    """One freeze of Home Assistant's event loop (``loop_watchdog``)."""
+
+    at: str  # ISO-8601 UTC, when it began
+    seconds: float
+    samples: int  # stack samples taken during it; 0 = nobody named
+    domain: str  # the integration whose code was running
+    custom: bool  # a custom (HACS / hand-installed) integration
+    where: str  # "coordinator.py:142 in _fetch", inside that integration
+    blocked_in: str  # the innermost frame: the call it was waiting on
+
+
 class HealthStoreData(TypedDict):
     """Persisted shape of ``health_store``."""
 
@@ -1284,6 +1296,16 @@ class Finding(TypedDict, total=False):
     score_points: float  # points this finding took off the health score (set by scoring)
     repair: RepairRef  # repairs findings: the HA issue Ignore ignores (not an exclude)
     repairs: list[RepairRef]  # integration_errors: the repairs about it, told on this card
+    technical: list[TechnicalDetail]  # for a developer: shown collapsed, sent with Ask
+
+
+class TechnicalDetail(TypedDict, total=False):
+    """One line of a finding's collapsed technical details."""
+
+    label: str
+    value: str
+    code: bool  # a file, function or id: shown monospace
+    time: bool  # an ISO timestamp: shown in the viewer's locale and time zone
 
 
 class RepairRef(TypedDict):

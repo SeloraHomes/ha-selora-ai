@@ -1321,6 +1321,7 @@
     "settings_scan_interval_seconds_label": "Интервал сканирования (с)",
     "insights_open_settings": "Открыть в настройках",
     "insights_open_repairs": "Открыть исправления",
+    "insights_technical_details": "Технические подробности",
     "insights_install_update": "Обновить",
     "insights_updating": "Обновление…",
     "insights_update_done": "{name}: установлена последняя версия",

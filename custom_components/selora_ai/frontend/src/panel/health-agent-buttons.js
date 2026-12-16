@@ -3,6 +3,7 @@ import { renderActionButton } from "../shared/action-button.js";
 import { renderAgentLogo } from "../shared/agent-logos.js";
 import { writeClipboard } from "../shared/clipboard.js";
 import { interpolate } from "../shared/i18n.js";
+import { technicalLines } from "./health-technical.js";
 
 // "Ask Claude" / "Ask Codex" on a Health finding, beside "Ask Selora AI": one
 // button per AI app the household connected over MCP lately
@@ -20,6 +21,7 @@ export function agentPrompt(rec) {
   ];
   if (rec.detail) lines.push(rec.detail);
   if (rec.device_id) lines.push(`Device id: ${rec.device_id}.`);
+  lines.push(...technicalLines(rec));
   if (rec.entities && rec.entities.length) {
     lines.push(`Affected entities: ${rec.entities.join(", ")}.`);
   }

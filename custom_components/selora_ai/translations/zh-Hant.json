@@ -1321,6 +1321,7 @@
     "settings_scan_interval_seconds_label": "掃描間隔（秒）",
     "insights_open_settings": "在設定中開啟",
     "insights_open_repairs": "開啟修復",
+    "insights_technical_details": "技術詳情",
     "insights_install_update": "更新",
     "insights_updating": "正在更新…",
     "insights_update_done": "{name} 已是最新版本",

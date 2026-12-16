@@ -1321,6 +1321,7 @@
     "settings_scan_interval_seconds_label": "스캔 간격(초)",
     "insights_open_settings": "설정에서 열기",
     "insights_open_repairs": "수리 열기",
+    "insights_technical_details": "기술 세부 정보",
     "insights_install_update": "업데이트",
     "insights_updating": "업데이트 중…",
     "insights_update_done": "{name}이(가) 최신 상태입니다",

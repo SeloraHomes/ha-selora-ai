@@ -419,6 +419,37 @@ export const insightsStyles = css`
     line-height: 1.5;
     margin-top: 6px;
   }
+  .audit-card-tech {
+    margin-top: 8px;
+    font-size: 12px;
+  }
+  .audit-card-tech summary {
+    cursor: pointer;
+    opacity: 0.6;
+    width: fit-content;
+  }
+  .audit-card-tech summary:hover {
+    opacity: 0.85;
+  }
+  .audit-card-tech dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 4px 12px;
+    margin: 6px 0 0;
+    opacity: 0.82;
+  }
+  .audit-card-tech dt {
+    opacity: 0.7;
+  }
+  .audit-card-tech dd {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .audit-card-tech code {
+    font-family: var(--code-font-family, ui-monospace, monospace);
+    font-size: 12px;
+  }
   .audit-card-entities {
     display: flex;
     flex-wrap: wrap;

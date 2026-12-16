@@ -16,6 +16,7 @@ Data layout::
             "last_scan": str,         # ISO-8601
             "health_events": HealthEventState,
             "credentials": {entry_id: CredentialRecord},
+            "loop_stalls": [LoopStall],  # newest last, capped
         },
     }
 """
@@ -38,11 +39,20 @@ from .const import (
 )
 
 if TYPE_CHECKING:
-    from .types import CredentialRecord, HealthEventState, HealthSignal, HealthStoreData
+    from .types import (
+        CredentialRecord,
+        HealthEventState,
+        HealthSignal,
+        HealthStoreData,
+        LoopStall,
+    )
 
 _LOGGER = logging.getLogger(__name__)
 
 _STORE_VERSION = 1
+
+# Enough for a day of a freeze every ~10 minutes, the worst seen on a hub.
+_MAX_LOOP_STALLS = 200
 
 _STATUS_ACTIVE = "active"
 _STATUS_RESOLVED = "resolved"
@@ -121,6 +131,8 @@ class HealthStore:
         # `generated_at` of the audit record actually written to disk, so an
         # unchanged-content run can tell how stale the persisted copy has become.
         self._audit_persisted_ts: datetime | None = None
+        # Loop stalls added since the last write (``add_loop_stalls``).
+        self._stalls_unsaved = False
 
     async def _ensure_loaded(self) -> None:
         if self._data is not None:
@@ -147,6 +159,7 @@ class HealthStore:
 
     async def _save(self) -> None:
         if self._data is not None:
+            self._stalls_unsaved = False
             self._enforce_cap(self._data["signals"])
             await self._store.async_save(self._data)
             # Any write persists the whole document, so it flushes whatever
@@ -425,6 +438,28 @@ class HealthStore:
         data = await self._get_loaded_data()
         data["meta"]["credentials"] = deepcopy(records)
         if save:
+            await self._save()
+
+    async def get_loop_stalls(self) -> list[LoopStall]:
+        """Recorded event-loop freezes, oldest first."""
+        data = await self._get_loaded_data()
+        stalls = data["meta"].get("loop_stalls")
+        return deepcopy(stalls) if isinstance(stalls, list) else []
+
+    async def add_loop_stalls(self, stalls: list[LoopStall]) -> None:
+        """Append freezes, keeping the newest ``_MAX_LOOP_STALLS``. Never
+        written on its own: the next scan's save carries them, so a hub that
+        freezes often doesn't also write its store each time."""
+        data = await self._get_loaded_data()
+        kept = data["meta"].get("loop_stalls")
+        kept = kept if isinstance(kept, list) else []
+        data["meta"]["loop_stalls"] = [*kept, *deepcopy(stalls)][-_MAX_LOOP_STALLS:]
+        self._stalls_unsaved = True
+
+    async def async_save_stalls(self) -> None:
+        """Write the store if it holds stalls not yet on disk: on unload and
+        shutdown, which would otherwise lose them."""
+        if self._stalls_unsaved:
             await self._save()
 
     async def get_insight_overrides(self) -> dict[str, str]:

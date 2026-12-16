@@ -6,6 +6,7 @@ import {
   renderAskAgentModal,
 } from "./health-agent-buttons.js";
 import { renderQuickActions } from "./quick-actions.js";
+import { renderTechnical, technicalLines } from "./health-technical.js";
 import { renderHealthGauge } from "./health-gauge.js";
 import {
   renderScoreBar,
@@ -74,6 +75,9 @@ function _askPrompt(rec) {
   if (rec.entities && rec.entities.length) {
     parts.push(`Affected entities: ${rec.entities.join(", ")}.`);
   }
+  const technical = technicalLines(rec);
+  if (technical.length)
+    parts.push(`Technical details: ${technical.join("; ")}.`);
   // Without the "nothing new" guard the architect reads "how do I fix it" on
   // an automation finding as "build the automation". The fix itself is often
   // a delete or an edit (a duplicate automation), so the reply may offer it:
@@ -172,7 +176,7 @@ function _recCard(host, rec) {
             ? html`<div class="audit-card-detail">${rec.detail}</div>`
             : ""
         }
-        ${_entityCards(host, rec.entities)}
+        ${renderTechnical(host, rec)} ${_entityCards(host, rec.entities)}
         <div class="audit-card-actions">
           ${
             // The quick-action pills, one gold answer per row: Update where

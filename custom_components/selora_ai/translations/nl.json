@@ -1341,6 +1341,7 @@
     "settings_scan_interval_seconds_label": "Scaninterval (s)",
     "insights_open_settings": "Openen in Instellingen",
     "insights_open_repairs": "Reparaties openen",
+    "insights_technical_details": "Technische details",
     "insights_install_update": "Bijwerken",
     "insights_updating": "Bijwerken…",
     "insights_update_done": "{name} is bijgewerkt",

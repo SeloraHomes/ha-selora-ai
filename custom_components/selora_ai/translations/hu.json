@@ -1341,6 +1341,7 @@
     "settings_scan_interval_seconds_label": "Vizsgálati időköz (s)",
     "insights_open_settings": "Megnyitás a Beállításokban",
     "insights_open_repairs": "Javítások megnyitása",
+    "insights_technical_details": "Technikai részletek",
     "insights_install_update": "Frissítés",
     "insights_updating": "Frissítés…",
     "insights_update_done": "{name} naprakész",
