@@ -754,6 +754,8 @@
     "recipes_card_start_over_button": "Opnieuw beginnen",
     "recipes_card_start_over_title": "Opgeslagen voortgang weggooien en de wizard helemaal opnieuw starten",
     "recipes_card_uninstall_button": "Verwijderen",
+    "recipes_discard_button": "Verwijderen",
+    "recipes_discard_use_catalog": "Versie uit de catalogus gebruiken",
     "recipes_catalog_fetching": "Catalogus ophalen…",
     "recipes_catalog_source_overridden": "Catalogusbron overschreven:",
     "recipes_catalog_unreachable": "Kon de receptencatalogus niet bereiken:",

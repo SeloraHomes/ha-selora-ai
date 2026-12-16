@@ -156,6 +156,10 @@ STAGES = (
 )
 
 
+# {slug: installs running}, read by ``install_running``.
+_DATA_INSTALLING = "selora_ai_recipes_installing"
+
+
 async def async_preview(
     hass: HomeAssistant,
     *,
@@ -202,15 +206,28 @@ async def async_install(
     Failures are caught and dropped so a broken subscriber can't
     take the install down with it.
     """
-    return await _run(
-        hass,
-        slug=slug,
-        inputs=inputs,
-        selections=selections,
-        dashboard_target=dashboard_target,
-        write=True,
-        on_event=on_event,
-    )
+    running: dict[str, int] = hass.data.setdefault(_DATA_INSTALLING, {})
+    running[slug] = running.get(slug, 0) + 1
+    try:
+        return await _run(
+            hass,
+            slug=slug,
+            inputs=inputs,
+            selections=selections,
+            dashboard_target=dashboard_target,
+            write=True,
+            on_event=on_event,
+        )
+    finally:
+        running[slug] -= 1
+        if not running[slug]:
+            del running[slug]
+
+
+def install_running(hass: HomeAssistant, slug: str) -> bool:
+    """Whether an install of ``slug`` is under way: its bundle is in use,
+    and the record that says so is not written until it finishes."""
+    return slug in hass.data.get(_DATA_INSTALLING, {})
 
 
 async def async_uninstall(

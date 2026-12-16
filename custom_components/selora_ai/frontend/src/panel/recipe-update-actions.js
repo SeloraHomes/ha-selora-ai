@@ -8,7 +8,7 @@
 // install's choices, on the newer bundle the update already downloaded.
 
 import { interpolate } from "../shared/i18n.js";
-import { isDashboardRecipe } from "./recipe-grid.js";
+import { forgetRecipePreview, isDashboardRecipe } from "./recipe-grid.js";
 
 // Pipeline stages a halt at which means "the new version needs input", as
 // opposed to a download or write that failed.
@@ -35,6 +35,8 @@ export function _recipeUpdateVersion(slug) {
 // screen when the archive was dropped in the chat, or a dashboard archive
 // on the Recipes page.
 export async function _applyStagedRecipe(staged) {
+  // The archive may carry a new picture under a slug already drawn.
+  forgetRecipePreview(this, staged?.slug);
   await this._loadRecipesList();
   if (!staged?.slug) return;
   const entry = (this._recipesList?.available || []).find(
@@ -160,6 +162,7 @@ export async function _runRecipeUpdate(slug, opts = {}) {
   // Either way the bundle on disk may now be the new version, and on success
   // the record is: reload both so the Overview reads the current state. The
   // catalog is forced — its cached `updates` would keep offering this one.
+  forgetRecipePreview(this, slug);
   await Promise.all([this._loadRecipesList(), this._loadRecipesCatalog(true)]);
   if (this._recipeWizardSlug !== slug) return;
   if (result?.ok) {

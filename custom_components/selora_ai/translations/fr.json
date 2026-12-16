@@ -734,6 +734,8 @@
     "recipes_card_start_over_button": "Recommencer",
     "recipes_card_start_over_title": "Abandonner la progression enregistrée et redémarrer l'assistant à zéro",
     "recipes_card_uninstall_button": "Désinstaller",
+    "recipes_discard_button": "Supprimer",
+    "recipes_discard_use_catalog": "Utiliser la version du catalogue",
     "recipes_catalog_fetching": "Récupération du catalogue…",
     "recipes_catalog_source_overridden": "Source du catalogue remplacée :",
     "recipes_catalog_unreachable": "Impossible de joindre le catalogue de recettes :",

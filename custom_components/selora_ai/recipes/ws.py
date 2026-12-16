@@ -8,6 +8,7 @@ Five commands, all admin-gated:
 - ``selora_ai/recipes/install``   — full pipeline including disk write
 - ``selora_ai/recipes/package``   — read an installed package's YAML + counts
 - ``selora_ai/recipes/uninstall`` — remove package + record
+- ``selora_ai/recipes/discard``   — delete a downloaded recipe never installed
 - ``selora_ai/recipes/update_stream`` — install the catalog's newer version
   (or, with ``staged``, the version already on disk) with the choices
   already on the install record
@@ -36,7 +37,7 @@ from ..hacs_bridge import WARNING_NOT_ACCEPTED
 from .archive import ArchiveError, async_install_from_url
 from .catalog import CatalogError, _catalog_url, async_get_catalog
 from .dashboard import async_insert_card, list_writable_dashboards
-from .loader import async_list_bundles, async_load_bundle
+from .loader import async_list_bundles, async_load_bundle, async_remove_bundle, is_bundle_slug
 from .manifest import PREVIEW_MEDIA_TYPES, ManifestError
 from .marketplace import (
     MarketplaceError,
@@ -55,6 +56,7 @@ from .pipeline import (
     async_install,
     async_preview,
     async_uninstall,
+    install_running,
 )
 from .pipeline_items import derive_items
 from .readiness import catalog_readiness, readiness
@@ -950,6 +952,45 @@ async def _ws_recipes_uninstall(
 @websocket_api.async_response
 @decorators.websocket_command(
     {
+        vol.Required("type"): "selora_ai/recipes/discard",
+        vol.Required("slug"): str,
+    }
+)
+async def _ws_recipes_discard(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Delete a downloaded recipe that was never installed: an uploaded or
+    fetched archive someone no longer wants. An installed recipe's bundle
+    is what its updates and Reconfigure run from, so it goes only with
+    Uninstall."""
+    if not _require_admin(connection, msg):
+        return
+    slug = msg["slug"]
+    if not is_bundle_slug(slug):
+        connection.send_error(msg["id"], "invalid_format", f"Not a recipe slug: {slug!r}")
+        return
+    if install_running(hass, slug):
+        connection.send_error(msg["id"], "installing", f"Recipe {slug!r} is being installed")
+        return
+    if await get_install_store(hass).async_get(slug) is not None:
+        connection.send_error(
+            msg["id"], "installed", f"Recipe {slug!r} is installed: uninstall it instead"
+        )
+        return
+    try:
+        removed = await async_remove_bundle(hass, slug)
+    except OSError as exc:
+        _LOGGER.warning("Recipe %s: could not remove its bundle: %s", slug, exc)
+        connection.send_error(msg["id"], "remove_failed", str(exc))
+        return
+    connection.send_result(msg["id"], {"removed": removed})
+
+
+@websocket_api.async_response
+@decorators.websocket_command(
+    {
         vol.Required("type"): "selora_ai/recipes/catalog",
         vol.Optional("force_refresh", default=False): bool,
         vol.Optional("url"): str,
@@ -1237,5 +1278,6 @@ def async_register_recipe_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, _ws_recipes_restart)
     websocket_api.async_register_command(hass, _ws_recipes_package)
     websocket_api.async_register_command(hass, _ws_recipes_uninstall)
+    websocket_api.async_register_command(hass, _ws_recipes_discard)
     websocket_api.async_register_command(hass, _ws_recipes_install_from_url)
     websocket_api.async_register_command(hass, _ws_recipes_catalog)

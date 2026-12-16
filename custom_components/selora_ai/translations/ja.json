@@ -734,6 +734,8 @@
     "recipes_card_start_over_button": "最初からやり直す",
     "recipes_card_start_over_title": "保存された進行状況を破棄し、ウィザードを最初からやり直します",
     "recipes_card_uninstall_button": "アンインストール",
+    "recipes_discard_button": "削除",
+    "recipes_discard_use_catalog": "カタログのバージョンを使う",
     "recipes_catalog_fetching": "カタログを取得中…",
     "recipes_catalog_source_overridden": "カタログソースを上書きしました：",
     "recipes_catalog_unreachable": "レシピカタログに到達できませんでした：",

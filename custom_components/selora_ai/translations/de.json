@@ -734,6 +734,8 @@
     "recipes_card_start_over_button": "Von vorne beginnen",
     "recipes_card_start_over_title": "Gespeicherten Fortschritt verwerfen und den Assistenten von Grund auf neu starten",
     "recipes_card_uninstall_button": "Deinstallieren",
+    "recipes_discard_button": "Entfernen",
+    "recipes_discard_use_catalog": "Version aus dem Katalog verwenden",
     "recipes_catalog_fetching": "Katalog wird abgerufen…",
     "recipes_catalog_source_overridden": "Katalogquelle überschrieben:",
     "recipes_catalog_unreachable": "Der Rezeptkatalog konnte nicht erreicht werden:",

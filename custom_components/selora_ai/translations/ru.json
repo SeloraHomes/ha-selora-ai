@@ -734,6 +734,8 @@
     "recipes_card_start_over_button": "Начать заново",
     "recipes_card_start_over_title": "Отбросить сохранённый прогресс и запустить мастер с самого начала",
     "recipes_card_uninstall_button": "Удалить",
+    "recipes_discard_button": "Удалить",
+    "recipes_discard_use_catalog": "Использовать версию из каталога",
     "recipes_catalog_fetching": "Загрузка каталога…",
     "recipes_catalog_source_overridden": "Источник каталога переопределён:",
     "recipes_catalog_unreachable": "Не удалось получить доступ к каталогу рецептов:",

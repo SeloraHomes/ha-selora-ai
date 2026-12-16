@@ -734,6 +734,8 @@
     "recipes_card_start_over_button": "Start over",
     "recipes_card_start_over_title": "Throw away saved progress and start the wizard from scratch",
     "recipes_card_uninstall_button": "Uninstall",
+    "recipes_discard_button": "Remove",
+    "recipes_discard_use_catalog": "Use the catalog's version",
     "recipes_catalog_fetching": "Fetching catalog…",
     "recipes_catalog_source_overridden": "Catalog source overridden:",
     "recipes_catalog_unreachable": "Couldn't reach the recipes catalog:",
