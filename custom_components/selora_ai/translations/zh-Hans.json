@@ -734,6 +734,8 @@
     "recipes_card_start_over_button": "重新开始",
     "recipes_card_start_over_title": "丢弃已保存的进度并从头开始运行向导",
     "recipes_card_uninstall_button": "卸载",
+    "recipes_discard_button": "移除",
+    "recipes_discard_use_catalog": "使用目录中的版本",
     "recipes_catalog_fetching": "正在获取目录…",
     "recipes_catalog_source_overridden": "目录来源已覆盖：",
     "recipes_catalog_unreachable": "无法访问配方目录：",

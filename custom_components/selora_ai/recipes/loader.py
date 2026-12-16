@@ -35,6 +35,13 @@ class Bundle:
     templates: dict[str, str] = field(default_factory=dict)
 
 
+def is_bundle_slug(slug: str) -> bool:
+    """Whether ``slug`` can name a bundle: the manifest's rule (letters,
+    digits, ``-`` and ``_``), so it is one directory under the bundles dir
+    and never a path into another."""
+    return bool(slug) and all(c.isalnum() or c in "-_" for c in slug)
+
+
 def bundles_dir(hass: HomeAssistant) -> Path:
     """Return the directory all recipe bundles live in for this HA install."""
     return Path(hass.config.path(RECIPE_BUNDLE_DIR))
@@ -73,6 +80,8 @@ async def async_remove_bundle(hass: HomeAssistant, slug: str) -> bool:
     panel's "Installed recipes" list. Defensive: only removes a direct child
     of the bundles dir (no path traversal via a crafted slug).
     """
+    if not is_bundle_slug(slug):
+        return False
     base = bundles_dir(hass)
 
     def _remove() -> bool:

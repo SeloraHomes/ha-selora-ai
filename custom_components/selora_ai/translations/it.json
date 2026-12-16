@@ -734,6 +734,8 @@
     "recipes_card_start_over_button": "Ricomincia",
     "recipes_card_start_over_title": "Scarta i progressi salvati e riavvia la procedura guidata da zero",
     "recipes_card_uninstall_button": "Disinstalla",
+    "recipes_discard_button": "Rimuovi",
+    "recipes_discard_use_catalog": "Usa la versione del catalogo",
     "recipes_catalog_fetching": "Recupero del catalogo…",
     "recipes_catalog_source_overridden": "Origine del catalogo sovrascritta:",
     "recipes_catalog_unreachable": "Impossibile raggiungere il catalogo delle ricette:",

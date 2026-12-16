@@ -187,11 +187,25 @@ function _icon(entry) {
   );
 }
 
-// A dashboard recipe's picture: the catalog's, else the one in its
-// downloaded archive. Null while that archive is still being read, so
-// a page can hold the picture's place rather than show "no picture".
+// A dashboard recipe's picture: the one in its downloaded archive, which
+// is what Install puts on the wall (an upload may be newer than the
+// catalog), else the catalog's, which also stands in while the archive
+// is read. Null while it is read and the catalog has none, so a page can
+// hold the picture's place rather than show "no picture".
 export function dashboardPicture(host, entry) {
-  return entry.preview_url || _localPreview(host, entry.slug);
+  const local = _localPreview(host, entry.slug);
+  return local || entry.preview_url || local;
+}
+
+// Read a recipe's picture from its archive again: a new archive was
+// downloaded or uploaded under the same slug, or the old one removed.
+export function forgetRecipePreview(host, slug) {
+  if (!slug) return;
+  host._recipePreviewAsked?.delete(slug);
+  if (host._recipePreviews && slug in host._recipePreviews) {
+    const { [slug]: _gone, ...rest } = host._recipePreviews;
+    host._recipePreviews = rest;
+  }
 }
 
 // A downloaded recipe's picture, read from its archive once.
@@ -204,10 +218,13 @@ function _localPreview(host, slug) {
   if (!downloaded || !host.hass) return "";
   // Asked once per slug; the property is set outside this render, which
   // may not change properties.
-  host._recipePreviewAsked ??= new Set();
+  host._recipePreviewAsked ??= new Map();
   if (host._recipePreviewAsked.has(slug)) return null;
-  host._recipePreviewAsked.add(slug);
+  const ask = {};
+  host._recipePreviewAsked.set(slug, ask);
   const settle = (preview) => {
+    // An answer about an archive forgotten meanwhile is the old picture.
+    if (host._recipePreviewAsked.get(slug) !== ask) return;
     host._recipePreviews = { ...host._recipePreviews, [slug]: preview };
   };
   queueMicrotask(() => {

@@ -74,6 +74,7 @@ import * as versionActions from "./panel/version-actions.js";
 import * as fileAccessActions from "./panel/file-access-actions.js";
 import * as recipeDeepLink from "./panel/recipe-deep-link.js";
 import * as recipeUpdateActions from "./panel/recipe-update-actions.js";
+import { _discardRecipe } from "./panel/recipe-discard.js";
 import * as suggestionActions from "./panel/suggestion-actions.js";
 import * as insightsActions from "./panel/insights-actions.js";
 import * as chatActions from "./panel/chat-actions.js";
@@ -353,6 +354,8 @@ class SeloraAIPanel extends LitElement {
       _recipesUploadBusy: { type: Boolean },
       _recipesDragOver: { type: Boolean },
       _recipesInstallError: { type: String },
+      // Why removing a downloaded recipe failed, on its page.
+      _recipeDiscardError: { type: String },
       // Slug awaiting uninstall confirmation. ``null`` when no
       // confirmation is in flight; otherwise the recipe's slug.
       _recipeUninstallPending: { type: String },
@@ -687,6 +690,7 @@ class SeloraAIPanel extends LitElement {
     this._recipesUploadBusy = false;
     this._recipesDragOver = false;
     this._recipesInstallError = null;
+    this._recipeDiscardError = null;
     this._recipeUninstallPending = null;
     this._recipeUninstallEntries = {};
     this._recipeActiveItemId = null;
@@ -3691,6 +3695,7 @@ class SeloraAIPanel extends LitElement {
     this._recipeWizardSlug = null;
     this._setRecipeWizardUrl?.(null);
     this._recipeWizardDetail = null;
+    this._recipeDiscardError = null;
     this._recipeWizardInputs = {};
     this._recipeWizardSelections = {};
     this._recipeWizardPreview = null;
@@ -5625,6 +5630,7 @@ Object.assign(SeloraAIPanel.prototype, sessionActions);
 Object.assign(SeloraAIPanel.prototype, versionActions);
 Object.assign(SeloraAIPanel.prototype, fileAccessActions);
 Object.assign(SeloraAIPanel.prototype, recipeUpdateActions);
+Object.assign(SeloraAIPanel.prototype, { _discardRecipe });
 Object.assign(SeloraAIPanel.prototype, recipeDeepLink);
 Object.assign(SeloraAIPanel.prototype, suggestionActions);
 Object.assign(SeloraAIPanel.prototype, insightsActions);

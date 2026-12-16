@@ -101,9 +101,17 @@ Two recipes shape this note:
   times, drawn differently each time, were confusing. The gallery shows the
   picture at full card width; the catalog marks a dashboard with
   `kind: dashboard` and may give its picture as `preview_url`, kept only when
-  hosted beside the catalog (every browser opening the page loads it); a
-  downloaded one's picture comes from its archive. Recipes is one grid of
-  same-shaped cards that chips (Installed, Updates, each category) only narrow.
+  hosted beside the catalog (every browser opening the page loads it). A
+  downloaded archive's own picture wins over the catalog's, since it is what
+  Install puts on the wall (an upload may be newer than the catalog), and is
+  read again whenever an upload, fetch or update replaces the archive.
+  A downloaded recipe never installed can be removed from its page
+  (`recipes/discard`): one the catalog does not list leaves the panel, an
+  upload of one it does at another version gives way to the catalog's;
+  otherwise an upload stays in the gallery for good. An installed one goes
+  only with Uninstall, since its updates and Reconfigure run from it.
+  Recipes is one grid of same-shaped cards that chips (Installed, Updates,
+  each category) only narrow.
 - **A card's "Ready to install" is the wizard's own answer.** The catalog and
   list responses carry `readiness`, computed by `recipes/readiness.py` from
   the resolver's role matcher and the install's integration test, never

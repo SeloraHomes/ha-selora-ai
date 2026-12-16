@@ -734,6 +734,8 @@
     "recipes_card_start_over_button": "Recomeçar",
     "recipes_card_start_over_title": "Descartar o progresso guardado e iniciar o assistente do zero",
     "recipes_card_uninstall_button": "Desinstalar",
+    "recipes_discard_button": "Remover",
+    "recipes_discard_use_catalog": "Usar a versão do catálogo",
     "recipes_catalog_fetching": "A obter o catálogo…",
     "recipes_catalog_source_overridden": "Origem do catálogo substituída:",
     "recipes_catalog_unreachable": "Não foi possível alcançar o catálogo de receitas:",

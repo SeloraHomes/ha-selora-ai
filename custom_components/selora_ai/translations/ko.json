@@ -734,6 +734,8 @@
     "recipes_card_start_over_button": "처음부터 다시",
     "recipes_card_start_over_title": "저장된 진행 상황을 버리고 마법사를 처음부터 시작합니다",
     "recipes_card_uninstall_button": "제거",
+    "recipes_discard_button": "제거",
+    "recipes_discard_use_catalog": "카탈로그 버전 사용",
     "recipes_catalog_fetching": "카탈로그를 가져오는 중…",
     "recipes_catalog_source_overridden": "카탈로그 소스가 재정의되었습니다:",
     "recipes_catalog_unreachable": "레시피 카탈로그에 연결할 수 없습니다:",

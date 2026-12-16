@@ -21,6 +21,7 @@ import {
   renderOwnedDashboardOutcome,
 } from "./recipe-dashboard-preview.js";
 import { renderThemeOutcome } from "./recipe-theme-outcome.js";
+import { renderDiscardButton } from "./recipe-discard.js";
 import { renderDashboardsPage } from "./render-dashboards.js";
 import {
   renderMarketplacePanel,
@@ -2016,6 +2017,15 @@ const _STYLE = html`
     .overview-actions-hint {
       font-size: var(--selora-fs-sm);
       color: var(--secondary-text-color);
+    }
+    .overview-actions-hint.is-error {
+      color: var(--error-color, #c62828);
+    }
+    .overview-actions-discard {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
     }
     .recipe-update-notice {
       font-size: var(--selora-fs-sm);
@@ -5870,6 +5880,9 @@ function _renderStep1Overview(host) {
           : ""
       }
       <div class="overview-actions">
+        <div class="overview-actions-discard">
+          ${renderDiscardButton(host, manifest.slug)}
+        </div>
         <div class="overview-actions-group">
           ${
             host._recipesBusy

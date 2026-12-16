@@ -754,6 +754,8 @@
     "recipes_card_start_over_button": "Újrakezdés",
     "recipes_card_start_over_title": "Dobja el a mentett előrehaladást, és indítsa újra a varázslót az elejétől",
     "recipes_card_uninstall_button": "Eltávolítás",
+    "recipes_discard_button": "Eltávolítás",
+    "recipes_discard_use_catalog": "A katalógus verziójának használata",
     "recipes_catalog_fetching": "Katalógus lekérése…",
     "recipes_catalog_source_overridden": "Katalógusforrás felülbírálva:",
     "recipes_catalog_unreachable": "Nem sikerült elérni a receptkatalógust:",

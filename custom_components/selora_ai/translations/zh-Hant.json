@@ -734,6 +734,8 @@
     "recipes_card_start_over_button": "重新開始",
     "recipes_card_start_over_title": "捨棄已儲存的進度，從頭開始執行精靈",
     "recipes_card_uninstall_button": "解除安裝",
+    "recipes_discard_button": "移除",
+    "recipes_discard_use_catalog": "使用目錄中的版本",
     "recipes_catalog_fetching": "正在擷取目錄…",
     "recipes_catalog_source_overridden": "目錄來源已覆寫：",
     "recipes_catalog_unreachable": "無法連線至食譜目錄：",
