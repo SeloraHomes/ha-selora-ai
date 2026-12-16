@@ -5629,6 +5629,9 @@ function _renderWizardHero(host, manifest, opts) {
   }
   const released = manifest.released
     ? new Date(manifest.released).toLocaleDateString(undefined, {
+        // A bare date reads as midnight UTC: shown in the local zone it
+        // falls on the day before anywhere west of Greenwich.
+        timeZone: "UTC",
         year: "numeric",
         month: "short",
         day: "numeric",
@@ -5813,12 +5816,25 @@ function _renderStep1Overview(host) {
               ${host._t("recipes_card_uninstall_button", "Uninstall")}
             </button>
             <button
-              class="btn ${updateVersion ? "btn-outline" : "btn-primary"}"
+              class="btn ${
+                updateVersion || notice?.ok ? "btn-outline" : "btn-primary"
+              }"
               @click=${() => host._advanceRecipeStep()}
               ?disabled=${host._recipesBusy}
             >
               ${host._t("recipes_card_reconfigure_button", "Reconfigure")}
             </button>
+            ${
+              notice?.ok
+                ? html`<button
+                    class="btn btn-primary"
+                    @click=${() => host._closeRecipeWizard()}
+                    ?disabled=${host._recipesBusy}
+                  >
+                    ${host._t("recipes_update_finish_button", "Done")}
+                  </button>`
+                : ""
+            }
           </div>
         </div>
       </div>

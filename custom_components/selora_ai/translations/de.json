@@ -1065,6 +1065,7 @@
     "recipes_update_running": "Wird aktualisiert…",
     "recipes_update_done": "Auf v{version} aktualisiert.",
     "recipes_update_reinstalled": "v{version} neu installiert.",
+    "recipes_update_finish_button": "Fertig",
     "recipes_update_needs_choice": "v{version} braucht eine Auswahl, die bei der aktuellen Installation nicht getroffen wurde. Neu konfigurieren, um das Update abzuschließen.",
     "recipes_update_failed": "Das Update wurde nicht abgeschlossen.",
     "recipes_update_connection_lost": "Die Verbindung zu Home Assistant wurde unterbrochen. Das Update wird eventuell trotzdem abgeschlossen: Prüfe das Rezept, sobald die Verbindung wieder steht.",

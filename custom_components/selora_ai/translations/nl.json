@@ -1085,6 +1085,7 @@
     "recipes_update_running": "Bijwerken…",
     "recipes_update_done": "Bijgewerkt naar v{version}.",
     "recipes_update_reinstalled": "v{version} opnieuw geïnstalleerd.",
+    "recipes_update_finish_button": "Klaar",
     "recipes_update_needs_choice": "v{version} vraagt een keuze die de huidige installatie niet heeft gemaakt. Configureer opnieuw om de update af te ronden.",
     "recipes_update_failed": "De update is niet voltooid.",
     "recipes_update_connection_lost": "De verbinding met Home Assistant is verbroken. De update kan alsnog voltooien: controleer het recept zodra de verbinding terug is.",

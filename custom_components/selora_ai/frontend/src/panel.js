@@ -72,6 +72,7 @@ import {
 import * as sessionActions from "./panel/session-actions.js";
 import * as versionActions from "./panel/version-actions.js";
 import * as fileAccessActions from "./panel/file-access-actions.js";
+import * as recipeDeepLink from "./panel/recipe-deep-link.js";
 import * as recipeUpdateActions from "./panel/recipe-update-actions.js";
 import * as suggestionActions from "./panel/suggestion-actions.js";
 import * as insightsActions from "./panel/insights-actions.js";
@@ -3331,7 +3332,18 @@ class SeloraAIPanel extends LitElement {
   // — no chat session, no LLM. The wizard's three views (list / wizard
   // / result) are pure functions of the state these mutators maintain.
 
-  async _loadRecipesList() {
+  // Every call fetches afresh (a caller reloading after an install must
+  // not get a list read before it); the latest request is kept so a deep
+  // link can wait for the one a tab activation already started.
+  _loadRecipesList() {
+    const loading = this._fetchRecipesList().finally(() => {
+      if (this._recipesListLoading === loading) this._recipesListLoading = null;
+    });
+    this._recipesListLoading = loading;
+    return loading;
+  }
+
+  async _fetchRecipesList() {
     this._recipesBusy = true;
     try {
       const result = await this.hass.callWS({
@@ -3484,41 +3496,6 @@ class SeloraAIPanel extends LitElement {
     } finally {
       this._recipesStagingSlug = null;
     }
-  }
-
-  // Deep-link entry point (marketing site → /selora-ai/recipes/<slug>).
-  // The bundle may not be on disk yet — if the slug isn't staged
-  // locally, fetch it from the catalog first so the wizard opens on
-  // the Overview instead of failing to load the manifest.
-  async _openRecipeFromDeepLink(slug) {
-    const staged = (this._recipesList?.available || []).some(
-      (r) => r.slug === slug,
-    );
-    if (staged) {
-      this._openRecipeWizard(slug);
-      return;
-    }
-    // Not on disk — stage it from the catalog by slug.
-    await this._loadRecipesCatalog();
-    const find = () =>
-      (this._recipesCatalog?.recipes || []).find((r) => r.slug === slug);
-    let entry = find();
-    // The cached catalog may predate a recipe this deep link points at
-    // (marketing links to freshly-published recipes). Force a fresh
-    // fetch and re-check before falling through to the error path.
-    if (!entry) {
-      await this._loadRecipesCatalog(true);
-      entry = find();
-    }
-    if (entry?.package_url) {
-      // _installFromCatalogEntry stages the tarball then opens the
-      // wizard for the staged slug on success.
-      await this._installFromCatalogEntry(entry);
-      return;
-    }
-    // Unknown slug — open anyway so the wizard surfaces the load error
-    // rather than silently doing nothing.
-    this._openRecipeWizard(slug);
   }
 
   async _openRecipeWizard(slug) {
@@ -5648,6 +5625,7 @@ Object.assign(SeloraAIPanel.prototype, sessionActions);
 Object.assign(SeloraAIPanel.prototype, versionActions);
 Object.assign(SeloraAIPanel.prototype, fileAccessActions);
 Object.assign(SeloraAIPanel.prototype, recipeUpdateActions);
+Object.assign(SeloraAIPanel.prototype, recipeDeepLink);
 Object.assign(SeloraAIPanel.prototype, suggestionActions);
 Object.assign(SeloraAIPanel.prototype, insightsActions);
 Object.assign(SeloraAIPanel.prototype, chatActions);

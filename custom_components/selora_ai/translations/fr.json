@@ -1065,6 +1065,7 @@
     "recipes_update_running": "Mise à jour…",
     "recipes_update_done": "Mise à jour vers v{version} effectuée.",
     "recipes_update_reinstalled": "v{version} réinstallée.",
+    "recipes_update_finish_button": "Terminé",
     "recipes_update_needs_choice": "La v{version} demande un choix que l'installation actuelle n'a pas fait. Reconfigurez pour terminer la mise à jour.",
     "recipes_update_failed": "La mise à jour n'a pas abouti.",
     "recipes_update_connection_lost": "La connexion à Home Assistant a été perdue. La mise à jour peut tout de même aboutir : vérifiez la recette une fois la connexion revenue.",

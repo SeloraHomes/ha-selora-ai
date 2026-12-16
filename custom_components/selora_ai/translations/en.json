@@ -1065,6 +1065,7 @@
     "recipes_update_running": "Updating…",
     "recipes_update_done": "Updated to v{version}.",
     "recipes_update_reinstalled": "Reinstalled v{version}.",
+    "recipes_update_finish_button": "Done",
     "recipes_update_needs_choice": "v{version} needs a choice the current install didn't make. Reconfigure to finish the update.",
     "recipes_update_failed": "The update didn't complete.",
     "recipes_update_connection_lost": "Lost the connection to Home Assistant. The update may still finish: check the recipe once it's back.",
