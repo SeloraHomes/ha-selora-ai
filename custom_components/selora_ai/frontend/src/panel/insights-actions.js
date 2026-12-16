@@ -172,13 +172,17 @@ async function _ignoreRepair(host, { domain, issue_id }) {
 
 // UpdateEntityFeature.BACKUP: the entity can back up before installing.
 const _UPDATE_BACKUP = 8;
+// home-assistant-js-websocket's ERR_CONNECTION_LOST.
+const _ERR_CONNECTION_LOST = 3;
 
 // An update finding's Update button. The service call lasts as long as the
 // install, so the card says "Updating…" until it returns, then the rescan
 // drops the finding. A backup is taken first whenever the entity offers one,
 // as HA's own update dialog does by default. A Core update restarts Home
 // Assistant, so its call usually ends with the connection dropping rather
-// than a result: the panel reconnects on its own after the restart.
+// than a result: for an update the backend marks as restarting it (Core, OS)
+// that is said as a restart, not a failure. Any other dropped connection
+// leaves the outcome unknown, and says so. The panel reconnects on its own.
 export async function _installUpdate(fix) {
   const entityId = fix.update_entity;
   if (!entityId || this._installingUpdates.has(entityId)) return;
@@ -200,6 +204,24 @@ export async function _installUpdate(fix) {
       "success",
     );
   } catch (err) {
+    if (err?.code === _ERR_CONNECTION_LOST) {
+      this._showToast(
+        interpolate(
+          fix.restarts_home_assistant
+            ? this._t(
+                "insights_update_restarting",
+                "Home Assistant is restarting to finish updating {name}.",
+              )
+            : this._t(
+                "insights_update_connection_lost",
+                "Lost the connection while updating {name}. Check Updates once Home Assistant is back.",
+              ),
+          { name },
+        ),
+        "info",
+      );
+      return;
+    }
     this._showToast(
       interpolate(
         this._t("insights_update_failed", "Couldn't update {name}: {error}"),

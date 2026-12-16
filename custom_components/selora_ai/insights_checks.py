@@ -1263,6 +1263,17 @@ def _check_broken_automations(ctx: _CheckContext) -> list[Finding]:
     return findings
 
 
+# The Supervisor's devices whose update restarts Home Assistant: Core, and
+# the operating system it runs on (``hassio/entity.py``).
+_RESTARTING_UPDATES = frozenset({("hassio", "core"), ("hassio", "OS")})
+
+
+def _restarts_home_assistant(hass: HomeAssistant, entity_id: str) -> bool:
+    entry = er.async_get(hass).async_get(entity_id)
+    device = dr.async_get(hass).async_get(entry.device_id) if entry and entry.device_id else None
+    return bool(device and device.identifiers & _RESTARTING_UPDATES)
+
+
 def _check_updates_available(ctx: _CheckContext) -> list[Finding]:
     """Devices/add-ons/HA components with a pending update (``update`` entity on).
 
@@ -1299,6 +1310,10 @@ def _check_updates_available(ctx: _CheckContext) -> list[Finding]:
         features = int(st.attributes.get("supported_features") or 0)
         if features & UpdateEntityFeature.INSTALL:
             finding["update_entity"] = st.entity_id
+            if _restarts_home_assistant(ctx.hass, st.entity_id):
+                # The panel's connection drops as it installs: a restart,
+                # not a failure.
+                finding["restarts_home_assistant"] = True
         findings.append(finding)
     return findings
 

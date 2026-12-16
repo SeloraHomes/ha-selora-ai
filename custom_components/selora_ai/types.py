@@ -1277,6 +1277,7 @@ class Finding(TypedDict, total=False):
     link_label: str  # label for ``link``
     ask_ai: bool  # False: nothing for an AI to look into (no Ask buttons); default True
     update_entity: str  # update findings whose entity can install: the card's Update button
+    restarts_home_assistant: bool  # installing it (Core, OS) restarts Home Assistant
     offline_seconds: int  # offline findings: how long the device has been down
     removable: bool  # offline long enough AND its integration can delete it
     device_name: str  # bare device name, for the delete confirmation (removable only)

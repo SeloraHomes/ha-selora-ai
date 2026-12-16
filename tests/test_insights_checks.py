@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from homeassistant.components.update import UpdateEntityFeature
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 import pytest
@@ -257,6 +258,35 @@ async def test_an_update_the_entity_can_install_is_installed_from_the_card(
     assert updates["update.router"]["update_entity"] == "update.router"
     assert "update_entity" not in updates["update.bulb"]
     assert all(f["ask_ai"] is False and f["link"] == "/config/updates" for f in updates.values())
+
+
+@pytest.mark.asyncio
+async def test_a_core_or_os_update_is_marked_as_restarting(hass: HomeAssistant) -> None:
+    """Installing Core or the OS drops the panel's connection: the card must
+    read that as a restart. An add-on's update restarts nothing."""
+    entry = MockConfigEntry(domain="hassio")
+    entry.add_to_hass(hass)
+    devices = dr.async_get(hass)
+    entities = er.async_get(hass)
+    for key in ("core", "OS", "supervisor", "zwave_js"):
+        device = devices.async_get_or_create(
+            config_entry_id=entry.entry_id, identifiers={("hassio", key)}
+        )
+        reg = entities.async_get_or_create(
+            "update", "hassio", f"{key}_update", config_entry=entry, device_id=device.id
+        )
+        hass.states.async_set(
+            reg.entity_id,
+            "on",
+            {"friendly_name": key, "supported_features": UpdateEntityFeature.INSTALL},
+        )
+    findings = flatten_findings(await async_run_checks(hass))
+    restarting = {
+        f["title"].removeprefix("Update available: ")
+        for f in findings
+        if f["check_id"] == "updates_available" and f.get("restarts_home_assistant")
+    }
+    assert restarting == {"core", "OS"}
 
 
 def _frigate_update(hass: HomeAssistant, url: str, key: str) -> str:

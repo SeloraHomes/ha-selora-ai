@@ -94,3 +94,29 @@ describe("installing an update from its Health card", () => {
     expect(h._installingUpdates.size).toBe(0);
   });
 });
+
+describe("an update that loses the connection", () => {
+  const lost = () => Object.assign(new Error("Connection lost"), { code: 3 });
+
+  it("is a restart for Core, not a failure", async () => {
+    const h = host(1, vi.fn().mockRejectedValue(lost()));
+    await _installUpdate.call(h, {
+      ...FINDING,
+      restarts_home_assistant: true,
+    });
+    expect(h._showToast).toHaveBeenCalledWith(
+      "Home Assistant is restarting to finish updating Router.",
+      "info",
+    );
+    expect(h._installingUpdates.size).toBe(0);
+  });
+
+  it("is an unknown outcome for anything else", async () => {
+    const h = host(1, vi.fn().mockRejectedValue(lost()));
+    await _installUpdate.call(h, FINDING);
+    expect(h._showToast).toHaveBeenCalledWith(
+      "Lost the connection while updating Router. Check Updates once Home Assistant is back.",
+      "info",
+    );
+  });
+});

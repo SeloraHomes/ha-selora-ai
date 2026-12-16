@@ -56,7 +56,9 @@ export async function _applyStagedRecipe(staged) {
 }
 
 // `staged` applies the bundle on disk rather than downloading the
-// catalog's; without options it is used whenever one is waiting.
+// catalog's; without options it is used whenever one is waiting. The stream
+// is never resubscribed: on reconnect that would run the update again. A
+// dropped connection ends the wait instead of leaving the spinner on.
 export async function _runRecipeUpdate(slug, opts = {}) {
   if (!slug || this._recipesBusy) return;
   const staged = opts.staged ?? Boolean(this._recipesList?.staged?.[slug]);
@@ -66,9 +68,21 @@ export async function _runRecipeUpdate(slug, opts = {}) {
   this._recipeUpdateNotice = null;
   let result = null;
   let unsub = null;
+  let onDisconnect = null;
+  const connection = this.hass.connection;
   try {
     await new Promise((resolve, reject) => {
-      this.hass.connection
+      onDisconnect = () =>
+        reject(
+          new Error(
+            this._t(
+              "recipes_update_connection_lost",
+              "Lost the connection to Home Assistant. The update may still finish: check the recipe once it's back.",
+            ),
+          ),
+        );
+      connection.addEventListener?.("disconnected", onDisconnect);
+      connection
         .subscribeMessage(
           (evt) => {
             const payload = evt?.event;
@@ -82,6 +96,7 @@ export async function _runRecipeUpdate(slug, opts = {}) {
             slug,
             ...(staged ? { staged: true } : {}),
           },
+          { resubscribe: false },
         )
         .then((u) => {
           unsub = u;
@@ -95,6 +110,7 @@ export async function _runRecipeUpdate(slug, opts = {}) {
       punch_list: [{ message: err?.message || String(err) }],
     };
   } finally {
+    connection.removeEventListener?.("disconnected", onDisconnect);
     if (unsub) {
       try {
         unsub();

@@ -17,7 +17,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from functools import partial
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from homeassistant import config as conf_util
+from homeassistant.exceptions import HomeAssistantError
+import yaml
 
 from .assets import (
     async_abandon_assets,
@@ -44,8 +49,10 @@ from .packager import (
     PackagerError,
     async_reload_core_config,
     ensure_packages_include,
+    package_path,
     remove_package,
     write_package,
+    written_by,
 )
 from .renderer import RenderedPackage, RenderError, render_package
 from .resolver import resolve
@@ -60,8 +67,6 @@ from .validator import (
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from homeassistant.core import HomeAssistant
 
     from .store import InstallRecord
@@ -396,6 +401,64 @@ async def async_uninstall(
 # ── Internal: shared install/preview flow ──────────────────────────
 
 
+# Core's ``frontend.DATA_THEMES``: the themes it loaded, by name. Copied, not
+# imported: core moves its frontend internals between releases.
+_DATA_THEMES = "frontend_themes"
+
+
+def _package_theme_names(contents: Any) -> set[str]:
+    themes = ((contents or {}).get("frontend") or {}).get("themes")
+    return {str(name) for name in themes} if isinstance(themes, dict) else set()
+
+
+async def _async_taken_theme_names(
+    hass: HomeAssistant,
+    slug: str,
+    rendered: RenderedPackage,
+    prior_record: InstallRecord | None,
+) -> list[str]:
+    """The themes this package adds whose name Home Assistant already has
+    from elsewhere: the user's own, or another recipe's.
+
+    Core merges a package's theme into a same-named one variable by
+    variable, stops at the first both define and logs it: the user's theme
+    is changed, the recipe's never appears, and the install would read as
+    done. Both the themes loaded and those of the configuration the install
+    will reload count: a theme added to YAML but not reloaded yet is taken
+    too. The themes this recipe's own package already holds are its to
+    replace.
+    """
+    names = _package_theme_names(rendered.contents)
+    if not names:
+        return []
+    loaded = hass.data.get(_DATA_THEMES)
+    existing = {str(name) for name in loaded} if isinstance(loaded, dict) else set()
+    try:
+        # What reload_core_config will read, packages merged.
+        configured = await conf_util.async_hass_config_yaml(hass)
+    except HomeAssistantError:
+        configured = {}
+    existing |= _package_theme_names(configured if isinstance(configured, dict) else {})
+    taken = names & existing
+    if not taken:
+        return []
+    path = (
+        Path(prior_record.package_path)
+        if prior_record and prior_record.package_path
+        else package_path(hass, slug)
+    )
+
+    def _own() -> set[str]:
+        if not path.is_file() or not written_by(path, slug):
+            return set()
+        try:
+            return _package_theme_names(yaml.safe_load(path.read_text(encoding="utf-8")))
+        except (OSError, yaml.YAMLError):
+            return set()
+
+    return sorted(taken - await hass.async_add_executor_job(_own))
+
+
 def _safe_emit(
     on_event: Callable[[dict[str, Any]], None] | None,
     payload: dict[str, Any],
@@ -616,6 +679,35 @@ async def _run(
                     code="render_failed",
                     message=str(exc),
                 ),
+            ),
+            bindings=resolution.bindings,
+            candidates=resolution.candidates,
+            pinned=resolution.pinned,
+            selection_modes=selection_modes,
+        )
+
+    # Checked on preview too, so the wizard says it before Install.
+    taken = await _async_taken_theme_names(hass, slug, rendered, prior_record)
+    if taken:
+        if write:
+            _safe_emit(
+                on_event,
+                {"type": "apply", "step": "render", "status": "failed", "detail": taken[0]},
+            )
+        return PipelineResult(
+            ok=False,
+            stage_reached="render",
+            punch_list=tuple(
+                PunchItem(
+                    stage="render",
+                    code="theme_taken",
+                    message=(
+                        f"A theme named {name!r} already exists in Home Assistant. "
+                        "Rename or remove it before installing this recipe."
+                    ),
+                    target=name,
+                )
+                for name in taken
             ),
             bindings=resolution.bindings,
             candidates=resolution.candidates,

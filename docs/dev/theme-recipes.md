@@ -29,6 +29,13 @@ gets the catalog, updates and uninstall of every recipe.
 - **Two templates add themes side by side; the same name twice is
   refused.** A shallow merge let the second template's `themes:` drop the
   first's.
+- **A theme name Home Assistant already has is refused before Install.**
+  Core merges a package's theme into a same-named one variable by variable
+  and stops at the first both define: the user's theme changes, the
+  recipe's never appears, and the install read as done. The check runs on
+  preview and install (`theme_taken`), against the themes loaded and those
+  of the configuration the install will reload; the themes the recipe's own
+  package already holds are its to replace.
 - **Pictures are assets, addressed by version.** The template builds the URL
   from `slug` and `version`
   (`/selora_ai_resources/{{ slug }}/{{ version }}/…`), so an update moves the

@@ -345,6 +345,102 @@ def test_issue_id_falls_back_without_a_device() -> None:
     assert issue_id(integration) == "integration_errors:/config/integrations/integration/zha"
 
 
+def test_an_integration_error_keeps_its_id_as_its_devices_change() -> None:
+    """The devices listed are evidence: one more going down, or one coming
+    back, is the same broken integration, not a new problem to push."""
+    link = "/config/integrations/integration/zha"
+    base = {"check_id": "integration_errors", "title": "zha", "link": link}
+    ids = {
+        issue_id({**base, "entities": entities})
+        for entities in (["light.a", "light.b"], ["light.b"], ["light.0", "light.a"])
+    }
+    assert ids == {f"integration_errors:{link}"}
+
+
+@pytest.mark.asyncio
+async def test_an_integration_error_recorded_by_device_is_not_raised_again(
+    hass: HomeAssistant, store
+) -> None:
+    """A hub that keyed an announced integration error by its first device
+    moves it to the link: no false clear, no second push."""
+    link = "/config/integrations/integration/zha"
+    finding = {
+        "check_id": "integration_errors",
+        "severity": "critical",
+        "title": "zha integration needs attention",
+        "detail": "",
+        "entities": ["light.porch"],
+        "link": link,
+    }
+    old_id = "integration_errors:light.porch"
+    await store.set_health_events(
+        {
+            "scans": {"integration_errors": _at(-60)},
+            "issues": {
+                old_id: {
+                    "state": "announced",
+                    "since": _at(-120),
+                    "missing_since": None,
+                    "issue": {
+                        "issue_id": old_id,
+                        "check": "integration_errors",
+                        "entities": ["light.porch"],
+                        "link": link,
+                        "since": _at(-120),
+                    },
+                }
+            },
+        }
+    )
+    raised = async_capture_events(hass, EVENT_HEALTH_ISSUE_RAISED)
+    cleared = async_capture_events(hass, EVENT_HEALTH_ISSUE_CLEARED)
+    tracker = HealthEventTracker(hass, store)
+    results = [
+        {
+            "check_id": "integration_errors",
+            "title": "integration_errors",
+            "kind": "deterministic",
+            "status": "issues",
+            "findings": [finding],
+        }
+    ]
+
+    for minutes in (0, 30, 24 * 60):
+        await tracker.async_process(results, scan=_at(minutes))
+        await hass.async_block_till_done()
+
+    assert raised == [] and cleared == []
+    issues = (await store.get_health_events())["issues"]
+    assert list(issues) == [f"integration_errors:{link}"]
+    assert issues[f"integration_errors:{link}"]["state"] == "announced"
+
+
+def test_rekeying_keeps_the_announced_record_of_an_integration() -> None:
+    """Announced under a device, then pending under the link once its
+    devices were gone: the announced one stays, so it is not pushed twice."""
+    from custom_components.selora_ai.health_events import _rekey_integration_issues
+
+    link = "/config/integrations/integration/zha"
+
+    def record(iid: str, state: str, since: str) -> dict:
+        issue = {"issue_id": iid, "check": "integration_errors", "link": link}
+        return {"state": state, "since": since, "missing_since": None, "issue": issue}
+
+    new_id = f"integration_errors:{link}"
+    records = {
+        new_id: record(new_id, "pending", _at(-10)),
+        "integration_errors:light.porch": record(
+            "integration_errors:light.porch", "announced", _at(-600)
+        ),
+    }
+    _rekey_integration_issues(records)
+
+    assert list(records) == [new_id]
+    assert records[new_id]["state"] == "announced"
+    assert records[new_id]["since"] == _at(-600)
+    assert records[new_id]["issue"]["issue_id"] == new_id
+
+
 @pytest.mark.asyncio
 async def test_audit_runner_feeds_the_tracker_once_settled(
     hass: HomeAssistant, store, monkeypatch

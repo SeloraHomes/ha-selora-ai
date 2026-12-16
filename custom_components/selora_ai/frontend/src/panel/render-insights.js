@@ -134,6 +134,18 @@ export function canIgnore(rec) {
   return Boolean(rec.repair || rec.device_id || rec.entities?.length);
 }
 
+// The link button's words, translated: the backend's link_label is the
+// English fallback for the page the link opens.
+export function linkLabel(host, rec) {
+  if (rec.link?.startsWith("/config/repairs")) {
+    return host._t("insights_open_repairs", rec.link_label || "Open Repairs");
+  }
+  return host._t(
+    "insights_open_settings",
+    rec.link_label || "Open in Settings",
+  );
+}
+
 function _recCard(host, rec) {
   // A finding with nothing for an AI to look into (a pending update) offers
   // no Ask buttons.
@@ -180,10 +192,7 @@ function _recCard(host, rec) {
           ${
             rec.link
               ? renderActionButton({
-                  label: host._t(
-                    "insights_open_settings",
-                    rec.link_label || "Open in Settings",
-                  ),
+                  label: linkLabel(host, rec),
                   mark: "mdi:open-in-new",
                   tone: ask || rec.update_entity ? "quiet" : "primary",
                   onClick: () => _openLink(rec.link),

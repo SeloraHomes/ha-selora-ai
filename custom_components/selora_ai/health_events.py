@@ -73,14 +73,55 @@ _BASELINE = "baseline"
 _CONFIRMED = frozenset({_ANNOUNCED, _BASELINE})
 
 
+# Checks about an integration as a whole: the devices they list are its
+# evidence, which changes as devices drop and recover while it stays broken,
+# so they are keyed by the integration's link.
+_INTEGRATION_CHECKS = frozenset({"integration_errors"})
+
+
 def issue_id(finding: Finding) -> str | None:
     """Stable id for the problem a finding reports, across audits."""
     check = finding.get("check_id")
     if not check:
         return None
+    if check in _INTEGRATION_CHECKS and finding.get("link"):
+        return f"{check}:{finding['link']}"
     subject = finding.get("device_id") or next(iter(finding.get("entities") or ()), None)
     subject = subject or finding.get("link") or finding.get("title")
     return f"{check}:{subject}" if subject else None
+
+
+# Which of two records of one integration to keep: one already pushed must
+# never give way to one that would be pushed again.
+_REKEY_RANK = {"pending": 0, "baseline": 1, "announced": 2}
+
+
+def _rekey_order(record: HealthIssueRecord) -> tuple[int, str]:
+    """Furthest along first, then earliest."""
+    return (-_REKEY_RANK.get(record["state"], 0), record["since"])
+
+
+def _rekey_integration_issues(records: dict[str, HealthIssueRecord]) -> None:
+    """Move an integration's issue recorded under a device's id to its link.
+
+    Hubs that ran a build keying integration errors by their first device
+    would otherwise read the next audit as one problem cleared and a new
+    one raised: a false push for a fault that never changed. Two records of
+    one integration merge into the one furthest along, the earliest first.
+    """
+    for old in list(records):
+        issue = records[old]["issue"]
+        link = issue.get("link")
+        if issue.get("check") not in _INTEGRATION_CHECKS or not link:
+            continue
+        new = f"{issue['check']}:{link}"
+        if new == old:
+            continue
+        record = records.pop(old)
+        record["issue"]["issue_id"] = new
+        kept = records.get(new)
+        if kept is None or _rekey_order(record) < _rekey_order(kept):
+            records[new] = record
 
 
 def _issue(finding: Finding, iid: str, since: str) -> HealthIssue:
@@ -185,6 +226,7 @@ class HealthEventTracker:
 
         records: dict[str, HealthIssueRecord] = state["issues"]
         before = (deepcopy(records), baselined)
+        _rekey_integration_issues(records)
         raised: list[HealthIssue] = []
         cleared: list[HealthIssue] = []
 
