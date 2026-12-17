@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import contextlib
 import dataclasses
@@ -20,7 +21,8 @@ from ..const import (
 )
 from ..helpers import CallerCredential
 from ..selora_auth import SeloraAuthContext
-from .access import FRIGATE_TOOLS, _can_access_tool, _check_tool_access
+from .access import FRIGATE_TOOLS, _can_access_tool, _check_tool_access, is_read_tool
+from .admission import Busy, admission, refusal
 from .apps import (
     _tool_get_app_logs,
     _tool_get_app_options,
@@ -426,8 +428,13 @@ async def _jsonrpc_dispatch(
     auth_ctx: SeloraAuthContext,
     *,
     user_agent: str = "",
+    deadline: asyncio.Timeout | None = None,
 ) -> dict[str, Any]:
-    """Dispatch a JSON-RPC method and return the result payload."""
+    """Dispatch a JSON-RPC method and return the result payload.
+
+    *deadline* is the request's timeout; a tool call that waited for a slot
+    gets its whole budget again once admitted.
+    """
     if method == "initialize":
         from .clients import note_seen, remember  # noqa: PLC0415
 
@@ -463,7 +470,12 @@ async def _jsonrpc_dispatch(
         tool_name = (params or {}).get("name", "")
         arguments = (params or {}).get("arguments", {})
         content = await _dispatch(
-            hass, tool_name, arguments, auth_ctx=auth_ctx, user_agent=user_agent
+            hass,
+            tool_name,
+            arguments,
+            auth_ctx=auth_ctx,
+            user_agent=user_agent,
+            deadline=deadline,
         )
         return {"content": [dataclasses.asdict(c) for c in content]}
     raise ValueError(f"Unknown method: {method}")
@@ -688,6 +700,7 @@ async def _dispatch(
     *,
     auth_ctx: SeloraAuthContext,
     user_agent: str = "",
+    deadline: asyncio.Timeout | None = None,
 ) -> list[MCPTextContent | MCPImageContent]:
     """Route a tool call to its handler and return its MCP content blocks."""
     result: dict[str, Any] | list[dict[str, Any]] | ToolImage
@@ -717,12 +730,23 @@ async def _dispatch(
         ):
             if handler is None:
                 result = {"error": f"Unknown tool: {name}"}
-            elif name in _NO_ARGS_TOOLS:
-                result = await handler(hass)
             else:
-                result = await handler(hass, arguments)
+                timeout = deadline.when() if deadline is not None else None
+                loop = asyncio.get_running_loop()
+                started = loop.time()
+                async with admission(hass).slot(credential, name, write=not is_read_tool(name)):
+                    if deadline is not None and timeout is not None:
+                        # The wait is not the tool's: a YAML edit cut off
+                        # because it queued would lose its rollback.
+                        deadline.reschedule(timeout + (loop.time() - started))
+                    if name in _NO_ARGS_TOOLS:
+                        result = await handler(hass)
+                    else:
+                        result = await handler(hass, arguments)
     except Unauthorized as exc:
         result = {"error": str(exc)}
+    except Busy as exc:
+        result = refusal(str(exc), exc.retry_after)
     except Exception:
         _LOGGER.exception("Tool %s raised an exception", name)
         result = {"error": "Tool execution failed"}

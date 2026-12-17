@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from http import HTTPStatus
 import logging
+import math
 import time
 import weakref
 
@@ -18,7 +19,8 @@ from ..const import (
     SELORA_JWT_ISSUER,
 )
 from ..selora_auth import AuthenticationError, SeloraAuthContext, authenticate_request
-from .dispatch import _jsonrpc_dispatch
+from .admission import refusal_result
+from .dispatch import _credential_key, _jsonrpc_dispatch
 from .protocol import (
     _CONTENT_TYPE_JSON,
     _MCP_URL,
@@ -106,10 +108,19 @@ def _add_cors(request: web.Request, response: web.Response) -> web.Response:
 
 # ── Rate limiting ──────────────────────────────────────────────────────────────
 
-# Per-IP sliding window: max requests in the window before returning 429.
+# Sliding windows; past one, a request gets 429.
 _RATE_LIMIT_WINDOW = 60  # seconds
-_RATE_LIMIT_MAX_REQUESTS = 30  # max requests per IP per window
+# Per IP, on the unauthenticated OAuth token proxy (each request opens a
+# connection to Connect).
+_RATE_LIMIT_MAX_REQUESTS = 30
 _RATE_LIMIT_AUTH_FAILURES = 5  # max auth failures per IP per window
+# Per IP on the MCP endpoint, before auth: a flood guard only. Remote calls
+# arrive through a tunnel, so one address can carry every app in the home.
+_RATE_LIMIT_MCP_FLOOD = 600
+# Per credential, tool calls only: the budget an authenticated app works in.
+# Two apps on one credential share it: the credential is what a grant binds,
+# the app name is self-reported (see admission.py for the per-app lanes).
+_RATE_LIMIT_TOOL_CALLS = 120
 
 
 class _RateLimiter:
@@ -170,6 +181,14 @@ class _RateLimiter:
             self._last_sweep = now
         return True
 
+    def retry_after(self, key: str) -> int:
+        """Whole seconds until *key* may be allowed again (0 when it may now)."""
+        bucket = self._hits.get(key)
+        if not bucket or len(bucket) < self._max_hits:
+            return 0
+        wait = bucket[-self._max_hits] + self._window - time.monotonic()
+        return max(1, math.ceil(wait))
+
     def _evict_empty(self, *, now: float | None = None, cutoff: float | None = None) -> int:
         """Drop keys whose buckets have aged out entirely.
 
@@ -190,6 +209,8 @@ class _RateLimiter:
 
 _request_limiter = _RateLimiter(_RATE_LIMIT_WINDOW, _RATE_LIMIT_MAX_REQUESTS)
 _auth_fail_limiter = _RateLimiter(_RATE_LIMIT_WINDOW, _RATE_LIMIT_AUTH_FAILURES)
+_mcp_flood_limiter = _RateLimiter(_RATE_LIMIT_WINDOW, _RATE_LIMIT_MCP_FLOOD)
+_tool_call_limiter = _RateLimiter(_RATE_LIMIT_WINDOW, _RATE_LIMIT_TOOL_CALLS)
 
 
 def _get_client_ip(request: web.Request) -> str:
@@ -487,7 +508,7 @@ class SeloraAIMCPView(HomeAssistantView):
     async def get(self, request: web.Request) -> web.Response:
         """Handle GET — used by MCP clients to probe auth requirements."""
         client_ip = _get_client_ip(request)
-        if not _request_limiter.is_allowed(client_ip):
+        if not _mcp_flood_limiter.is_allowed(client_ip):
             return web.Response(
                 status=HTTPStatus.TOO_MANY_REQUESTS,
                 text="Rate limit exceeded",
@@ -520,8 +541,8 @@ class SeloraAIMCPView(HomeAssistantView):
         hass: HomeAssistant = request.app[KEY_HASS]
         client_ip = _get_client_ip(request)
 
-        # ── Rate limiting ──
-        if not _request_limiter.is_allowed(client_ip):
+        # ── Flood guard (per-credential limits come after auth) ──
+        if not _mcp_flood_limiter.is_allowed(client_ip):
             return web.Response(
                 status=HTTPStatus.TOO_MANY_REQUESTS,
                 text="Rate limit exceeded",
@@ -601,16 +622,34 @@ class SeloraAIMCPView(HomeAssistantView):
                 status=HTTPStatus.BAD_REQUEST,
             )
 
+        # A tool call over the credential's budget is refused as a tool result
+        # the model reads and waits on; a 429 looks like a broken server.
+        if method == "tools/call":
+            credential = _credential_key(auth_ctx)
+            if not _tool_call_limiter.is_allowed(credential):
+                wait = _tool_call_limiter.retry_after(credential)
+                _LOGGER.warning(
+                    "MCP credential over %d tool calls a minute", _RATE_LIMIT_TOOL_CALLS
+                )
+                message = (
+                    f"Too many tool calls: this connection may make {_RATE_LIMIT_TOOL_CALLS} "
+                    f"a minute. Wait {wait}s before the next one."
+                )
+                return web.json_response(
+                    {"jsonrpc": "2.0", "id": req_id, "result": refusal_result(message, wait)}
+                )
+
         # Dispatch
         timeout = request_timeout(method, params)
         try:
-            async with asyncio.timeout(timeout):
+            async with asyncio.timeout(timeout) as deadline:
                 result = await _jsonrpc_dispatch(
                     hass,
                     method,
                     params,
                     auth_ctx,
                     user_agent=request.headers.get("User-Agent", ""),
+                    deadline=deadline,
                 )
         except TimeoutError:
             _LOGGER.warning("MCP request timed out after %ss", timeout)
