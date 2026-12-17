@@ -396,6 +396,44 @@ _READ_ONLY_TOOLS = frozenset(
     }
 )
 
+# Admin tools that change nothing: they need the grant for what they show
+# (logs, cameras, files, backups), not for what they do.
+_ADMIN_READ_TOOLS = frozenset(
+    {
+        TOOL_LIST_BLUEPRINTS,
+        TOOL_GET_BLUEPRINT,
+        TOOL_EVAL_TEMPLATE,
+        TOOL_GET_CONFIG_YAML,
+        TOOL_HACS_SEARCH,
+        TOOL_HACS_INFO,
+        TOOL_LIST_FILES,
+        TOOL_READ_FILE,
+        TOOL_GET_LOGS,
+        TOOL_GET_AUTOMATION_TRACES,
+        TOOL_GET_CAMERA_IMAGE,
+        TOOL_FIND_CAMERA_EVENTS,
+        TOOL_GET_FRIGATE_SNAPSHOT,
+        TOOL_GET_FRIGATE_STATUS,
+        TOOL_GET_CAMERA_DESCRIPTIONS,
+        TOOL_GET_FACE_RECOGNITION,
+        TOOL_GET_RELEASE_NOTES,
+        TOOL_GET_BACKUPS,
+        TOOL_LIST_APPS,
+        TOOL_GET_APP_LOGS,
+        TOOL_SEARCH_APP_STORE,
+        TOOL_GET_APP_OPTIONS,
+        TOOL_CHECK_SYSTEM,
+        TOOL_GET_SYSTEM_HEALTH,
+        TOOL_GET_DIAGNOSTICS,
+        TOOL_GET_NETWORK_HEALTH,
+    }
+)
+
+
+def is_read_tool(tool_name: str) -> bool:
+    """True when *tool_name* only reads; anything unknown counts as a change."""
+    return tool_name in _READ_ONLY_TOOLS or tool_name in _ADMIN_READ_TOOLS
+
 
 def _jwt_has_write(auth_ctx: SeloraAuthContext) -> bool:
     """Selora JWT carries write capability via the ``mcp:write`` scope."""

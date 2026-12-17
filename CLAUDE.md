@@ -233,6 +233,8 @@ because the obvious implementation shipped and broke something quietly.
 - `registry-tools.md` — areas, floors, entities, scripts, labels, categories,
   diagnostics.
 - `mcp-service-calls.md` — any service over MCP, gated by risk and `confirmed`.
+- `mcp-admission.md` — MCP rate limits per credential and concurrency per app,
+  read vs change tools.
 - `config-yaml.md` — editing configuration/package/theme YAML over MCP.
 - `config-files.md` — reading and writing www/, themes/, templates and dashboard files over MCP.
 - `file-access.md` — temporary browser-code access a person grants one MCP client,
