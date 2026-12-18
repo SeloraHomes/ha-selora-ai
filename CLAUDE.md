@@ -217,7 +217,7 @@ the matching note before changing that feature** — most of its rules exist
 because the obvious implementation shipped and broke something quietly.
 
 - `chat-tools.md` — tool lanes and schema sizing, adding a chat or delete tool,
-  MCP tool derivation, leaked tool-call markup.
+  MCP tool derivation and annotations, leaked tool-call markup.
 - `automation-proposals.md` — chat proposals, accept-time create vs update,
   follow-up edits, MCP refinement.
 - `resumption.md` — continuing a turn after the user confirms a card.
