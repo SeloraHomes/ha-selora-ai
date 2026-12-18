@@ -113,6 +113,20 @@ deriver:
 - appends a correction to any tool in `_DELETE_TOOLS` / `_DESTRUCTIVE_TOOLS`: the
   chat description promises a confirmation card, but MCP has none and executes on
   the spot.
+- adds `_MCP_ONLY_PARAMS`, which chat has no use for (see below).
+
+**A whole replacement over MCP takes the fingerprint its read gave.**
+`get_automation`, `get_scene`, `get_script` (and the dashboard card/view reads)
+return a `fingerprint`; the matching replace takes it as `expected_fingerprint`
+and refuses with `conflict` when the entry changed since, so another app's or
+the editor's edit is not overwritten with the stale rest of a copy. The check
+runs under Selora's file lock against the entry about to be written; a check
+before the lock is only a fast refusal. That lock orders Selora's writers only:
+Home Assistant's editor doesn't take it, so an edit landing in the instant
+between that re-read and the write can still be lost. The guard closes the gap
+of an agent's turn (read, think, write), not that one, and no lock core exposes
+could close it. It is optional, so a client that never reads one still writes. Chat doesn't advertise it on `set_script`: its
+confirmation card captures the fingerprint and passes it on confirm.
 
 **The MCP `serverInfo.version` is `<manifest version>+<tool-set hash>`**
 (`_async_server_version`). A client may keep the tool list it already has while

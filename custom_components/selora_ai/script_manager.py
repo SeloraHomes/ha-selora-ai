@@ -291,8 +291,9 @@ def script_fingerprint(config: Any) -> str:
     sha256 rather than md5: SAST flags md5 as weak crypto, and this is cheap
     enough that the stronger hash costs nothing.
     """
-    canonical = json.dumps(config or {}, sort_keys=True, ensure_ascii=False, default=str)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    from .helpers import canonical_json  # noqa: PLC0415
+
+    return hashlib.sha256(canonical_json(config or {}).encode("utf-8")).hexdigest()
 
 
 def _fingerprint_mismatch(
@@ -395,6 +396,8 @@ async def async_get_script(hass: HomeAssistant, ref: str) -> dict[str, Any]:
         "config": config,
         "step_count": step_count,
         "editable": True,
+        # What set_script's expected_fingerprint checks, under the file lock.
+        "fingerprint": script_fingerprint(scripts[object_id]),
     }
     if len(json.dumps(editable, ensure_ascii=False, default=str)) <= _MAX_RESULT_CHARS:
         return editable
@@ -585,7 +588,9 @@ async def async_set_script(
                     f"read it with get_script and ask again."
                 )
             }
-        if existed and (error := _fingerprint_mismatch(scripts, target, expected_fingerprint)):
+        # A fingerprint means "replace the script that was read": one deleted
+        # since is refused too, not quietly made again.
+        if error := _fingerprint_mismatch(scripts, target, expected_fingerprint):
             return {"error": f"'{sanitize_untrusted_text(alias, 80)}' {error}"}
         previous = _restorable(target, scripts[target]) if existed else None
         if previous is not None and (

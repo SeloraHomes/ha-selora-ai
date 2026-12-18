@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from ..const import (
     DOMAIN,
 )
-from ..helpers import attach_previous
+from ..helpers import attach_previous, config_fingerprint
 from .common import _sanitize
 
 if TYPE_CHECKING:
@@ -282,6 +282,8 @@ async def _tool_get_scene(hass: HomeAssistant, arguments: dict[str, Any]) -> dic
         "entities": entities,
         "yaml": yaml_text,
     }
+    if yaml_entry is not None:
+        result["fingerprint"] = config_fingerprint(yaml_entry)
     if record is not None:
         result.update(_serialize_scene_record(record))
     else:
@@ -735,6 +737,7 @@ async def _tool_update_scene(hass: HomeAssistant, arguments: dict[str, Any]) -> 
     from ..helpers import get_scene_store  # noqa: PLC0415
     from ..scene_utils import (  # noqa: PLC0415
         SCENE_ID_PREFIX,
+        SceneChangedError,
         SceneRenameError,
         ScenesYamlError,
         async_edit_scene_yaml,
@@ -784,7 +787,17 @@ async def _tool_update_scene(hass: HomeAssistant, arguments: dict[str, Any]) -> 
             entities=entities,
             icon=icon,
             clear_icon="icon" in clear,
+            expected_fingerprint=str(arguments.get("expected_fingerprint") or "").strip() or None,
         )
+    except SceneChangedError:
+        return {
+            "error": (
+                f"Scene {_sanitize(scene_id)} changed since it was read, so nothing was "
+                "written. Read it again with selora_get_scene, make the change on that, "
+                "and pass its new fingerprint."
+            ),
+            "conflict": True,
+        }
     except (SceneRenameError, ScenesYamlError) as exc:
         return {"error": f"The scene was not changed: {exc}"}
 
