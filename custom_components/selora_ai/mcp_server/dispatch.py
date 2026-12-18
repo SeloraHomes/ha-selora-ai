@@ -23,6 +23,7 @@ from ..helpers import CallerCredential
 from ..selora_auth import SeloraAuthContext
 from .access import FRIGATE_TOOLS, _can_access_tool, _check_tool_access, is_read_tool
 from .admission import Busy, admission, refusal
+from .annotations import tool_annotations
 from .apps import (
     _tool_get_app_logs,
     _tool_get_app_options,
@@ -404,11 +405,22 @@ async def _async_server_version(hass: HomeAssistant) -> str:
 
 
 def _listed(tool: MCPTool) -> dict[str, Any]:
-    """*tool* as ``tools/list`` gives it: a Frigate tool says what the user calls Frigate."""
+    """*tool* as ``tools/list`` gives it: a Frigate tool says what the user calls Frigate.
+
+    The title goes in ``annotations`` (2025-03-26) and at the top level
+    (2025-06-18 on), so a client of either revision shows it.
+    """
     description = tool.description
     if tool.name in FRIGATE_TOOLS:
         description += FRIGATE_NAME_NOTE
-    return {"name": tool.name, "description": description, "inputSchema": tool.inputSchema}
+    annotations = tool_annotations(tool.name)
+    return {
+        "name": tool.name,
+        "title": annotations["title"],
+        "description": description,
+        "inputSchema": tool.inputSchema,
+        "annotations": annotations,
+    }
 
 
 @functools.cache

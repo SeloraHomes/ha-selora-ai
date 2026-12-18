@@ -117,7 +117,17 @@ deriver:
 **The MCP `serverInfo.version` is `<manifest version>+<tool-set hash>`**
 (`_async_server_version`). A client may keep the tool list it already has while
 the version is unchanged, and the manifest moves only on release. The hash covers every definition's
-name, description and schema, so touching a tool moves it with no manual bump.
+name, description, schema and annotations, so touching a tool moves it with no
+manual bump.
+
+**Every MCP tool carries a title and all four hints** (`mcp_server/annotations.py`),
+because a client fills a missing hint with the spec's worst case and then
+confirms every read. `readOnlyHint` is `access.is_read_tool` and nothing else,
+since a change marked read-only runs without asking. A new change tool is
+destructive, not idempotent and closed-world until it's named in
+`ADDITIVE_TOOLS`, `IDEMPOTENT_CHANGES` or `OPEN_WORLD_TOOLS`. Leave a tool out
+of the idempotent list if a repeat could create a second object or act on
+whatever now sits at an index: a client may retry an idempotent tool on its own.
 
 ## Leaked tool markup
 
