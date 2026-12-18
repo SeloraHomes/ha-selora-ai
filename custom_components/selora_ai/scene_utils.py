@@ -462,6 +462,10 @@ class SceneRenameError(Exception):
     """Raised when a scene's name cannot be rewritten in scenes.yaml."""
 
 
+class SceneChangedError(SceneRenameError):
+    """Raised when the scene no longer matches the fingerprint it was read with."""
+
+
 def _rename_applied(hass: HomeAssistant, scene_id: str, stored_name: str) -> bool:
     """Whether the reloaded scene platform is serving *stored_name*.
 
@@ -551,6 +555,7 @@ async def async_edit_scene_yaml(
     entities: dict[str, Any] | None = None,
     icon: str | None = None,
     clear_icon: bool = False,
+    expected_fingerprint: str | None = None,
 ) -> dict[str, Any]:
     """Change one scene in scenes.yaml in place — its name, the states it
     sets, its icon — and reload.
@@ -574,10 +579,17 @@ async def async_edit_scene_yaml(
     Selora scene is written without the legacy ``[Selora AI]`` prefix, so a
     rename also drops one it still had; nobody else's name is touched.
 
+    ``expected_fingerprint`` (from ``get_scene``) is checked under the file
+    lock against the entry about to be changed; ``SceneChangedError`` when it
+    no longer matches, so an edit made since the read is not overwritten. The
+    lock orders Selora's writers only: an editor save in the instant between
+    this re-read and the write is not caught.
+
     Raises ``SceneRenameError`` when the change is unusable, the scene is
     absent from the file, or the reload rejects the result (rolled back in
     that case), and ``ScenesYamlError`` when the file cannot be parsed.
     """
+    from .helpers import config_fingerprint  # noqa: PLC0415
     from .scene_store import scene_content_hash  # noqa: PLC0415
     from .scene_validation import (  # noqa: PLC0415
         sanitize_scene_name,
@@ -632,6 +644,8 @@ async def async_edit_scene_yaml(
         )
         if target is None:
             raise SceneRenameError(f"Scene {scene_id!r} is not in scenes.yaml")
+        if expected_fingerprint and config_fingerprint(target) != expected_fingerprint:
+            raise SceneChangedError(f"Scene {scene_id!r} changed since it was read")
         # In update_scene's terms, and only what this edit changes: the old
         # states passed back after a rename would be re-checked, and one whose
         # device has since gone would refuse the undo.

@@ -318,6 +318,56 @@ def sanitize_untrusted_text(value: object, limit: int = 200) -> str:
     return text
 
 
+# Opens the markers below. YAML from an editor never holds a NUL, so a marker
+# cannot be mistaken for a key or value someone wrote.
+_CANONICAL_MARK: Final = "\x00"
+
+
+def _string_keyed(value: Any) -> Any:
+    """*value* with every mapping key a string, for a sorted dump.
+
+    YAML allows ``{1: a, on: b}``, and ``sort_keys`` cannot order an int against
+    a str, so the dump would raise and take the read with it. A mapping whose
+    keys are all strings is kept as it is, so the hash of an ordinary entry does
+    not change. Any other becomes its pairs, each key with its type, so ``1``
+    and ``"1"`` stay apart and no tagged key can equal one someone wrote.
+    """
+    if isinstance(value, Mapping):
+        if all(isinstance(key, str) for key in value):
+            return {key: _string_keyed(item) for key, item in value.items()}
+        pairs = sorted(
+            (([type(key).__name__, repr(key)], _string_keyed(item)) for key, item in value.items()),
+            key=lambda pair: pair[0],
+        )
+        return {f"{_CANONICAL_MARK}mapping": [[*key, item] for key, item in pairs]}
+    if isinstance(value, list | tuple):
+        return [_string_keyed(item) for item in value]
+    return value
+
+
+def _typed(value: Any) -> dict[str, str]:
+    """A value JSON has no type for (a YAML date, a set), with its type, so a
+    date and the same date written as a quoted string do not hash alike."""
+    return {f"{_CANONICAL_MARK}{type(value).__name__}": str(value)}
+
+
+def canonical_json(config: Any) -> str:
+    """One stored entry as text that is the same whenever its content is."""
+    return json.dumps(_string_keyed(config), sort_keys=True, ensure_ascii=False, default=_typed)
+
+
+def config_fingerprint(config: Any) -> str:
+    """Content hash of one stored entry, so a replace lands only on what was read.
+
+    A read hands it out; a replace that passes it back is refused when the entry
+    changed in between (another app, the HA editor, a second agent), instead of
+    overwriting that change with the rest of a stale copy.
+    """
+    import hashlib  # noqa: PLC0415
+
+    return hashlib.sha256(canonical_json(config).encode("utf-8")).hexdigest()[:16]
+
+
 def attach_previous(
     result: dict[str, Any], previous: Any, *, key: str = "previous", what: str = "old version"
 ) -> dict[str, Any]:

@@ -211,7 +211,9 @@ _TOOL_DEFINITIONS: list[MCPTool] = [
             "Return full detail for any HA automation. Pass automation_id (the id from "
             "state.attributes.id) or entity_id (e.g. 'automation.morning_routine'). "
             "YAML, version history, and risk assessment are populated for yaml-managed "
-            "Selora automations; for others those fields are empty/null."
+            "Selora automations; for others those fields are empty/null. One in "
+            "automations.yaml also has a fingerprint: pass it to "
+            "selora_create_automation when replacing it."
         ),
         inputSchema={
             "type": "object",
@@ -252,7 +254,9 @@ _TOOL_DEFINITIONS: list[MCPTool] = [
             "existing one by passing automation_id — any automation saved in "
             "automations.yaml, whoever created it. A replacement is the WHOLE "
             "automation: read it with selora_get_automation first and send it back "
-            "with your changes. One Selora did not create is validated by Home "
+            "with your changes and its fingerprint as expected_fingerprint, so a "
+            "change made meanwhile (in the editor, by another app) is refused "
+            "rather than overwritten. One Selora did not create is validated by Home "
             "Assistant and written exactly as given. "
             "Server-side validation and risk assessment run unconditionally. "
             "New automations are created DISABLED by default — set enabled=true to "
@@ -281,6 +285,13 @@ _TOOL_DEFINITIONS: list[MCPTool] = [
                     "description": (
                         "Replace this automation (any one in automations.yaml) instead "
                         "of creating a new one. Omit to create."
+                    ),
+                },
+                "expected_fingerprint": {
+                    "type": "string",
+                    "description": (
+                        "With automation_id: the fingerprint selora_get_automation "
+                        "returned. If the automation changed since, nothing is written."
                     ),
                 },
                 "enabled": {
@@ -706,7 +717,8 @@ _TOOL_DEFINITIONS: list[MCPTool] = [
         description=(
             "Return full detail for any HA scene. Pass scene_id (Selora SceneStore ID) "
             "or entity_id (e.g. 'scene.movie_night'). Selora-managed scenes carry full "
-            "lifecycle metadata; others expose entity_id, name, and YAML when yaml-managed."
+            "lifecycle metadata; others expose entity_id, name, and YAML when yaml-managed. "
+            "One in scenes.yaml also has a fingerprint: pass it to selora_update_scene."
         ),
         inputSchema={
             "type": "object",
@@ -791,7 +803,9 @@ _TOOL_DEFINITIONS: list[MCPTool] = [
             "Assistant's editor: its name, the states it sets, or its icon. Only what "
             "is passed changes; the scene keeps its entity_id and everything else "
             "the editor stored. `entities` REPLACES the scene's states (read it with "
-            "selora_get_scene first) and is validated as a new scene's are. "
+            "selora_get_scene first) and is validated as a new scene's are. Pass "
+            "the fingerprint selora_get_scene gave as expected_fingerprint, so a "
+            "change made meanwhile is refused rather than overwritten. "
             "Requires admin access."
         ),
         inputSchema={
@@ -814,6 +828,13 @@ _TOOL_DEFINITIONS: list[MCPTool] = [
                     "type": "array",
                     "items": {"type": "string", "enum": ["icon"]},
                     "description": "Settings to remove: 'icon'.",
+                },
+                "expected_fingerprint": {
+                    "type": "string",
+                    "description": (
+                        "The fingerprint selora_get_scene returned. If the scene "
+                        "changed since, nothing is written."
+                    ),
                 },
             },
         },
@@ -1229,6 +1250,22 @@ _MCP_DESCRIPTIONS: dict[str, str] = {
 # wait for the continuation it was promised.
 _PANEL_ONLY_PARAMS = frozenset({"remaining_intent"})
 
+# MCP parameters a chat tool has no use for. In chat, a replace is a preview
+# card that captures the fingerprint itself and passes it on confirm; over MCP
+# the write runs at once, so the caller has to bring the fingerprint from its
+# own read. Advertising it in chat would only cost every turn the tokens.
+_MCP_ONLY_PARAMS: dict[str, dict[str, Any]] = {
+    "set_script": {
+        "expected_fingerprint": {
+            "type": "string",
+            "description": (
+                "When replacing: the fingerprint selora_get_script returned. If the "
+                "script changed since, nothing is written."
+            ),
+        },
+    },
+}
+
 
 def _mcp_tool_from_chat_tool(mcp_name: str, chat_name: str) -> MCPTool:
     """Render a chat ToolDef as an MCP tool definition.
@@ -1274,6 +1311,8 @@ def _mcp_tool_from_chat_tool(mcp_name: str, chat_name: str) -> MCPTool:
         }
         if required := schema.get("required"):
             schema["required"] = [n for n in required if n not in _PANEL_ONLY_PARAMS]
+    if extra := _MCP_ONLY_PARAMS.get(chat_name):
+        schema = {**schema, "properties": {**(schema.get("properties") or {}), **extra}}
     return MCPTool(
         name=mcp_name,
         description=description,

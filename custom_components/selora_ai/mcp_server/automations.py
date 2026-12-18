@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import HomeAssistant
 
-from ..helpers import attach_previous
+from ..helpers import attach_previous, config_fingerprint
 from .common import (
     _get_automation_store,
     _is_pending_automation,
@@ -223,6 +223,7 @@ async def _tool_get_automation(hass: HomeAssistant, arguments: dict[str, Any]) -
         "entity_id": entity_id or "",
         "alias": _sanitize(alias_raw),
         "yaml": yaml_text,
+        **({"fingerprint": config_fingerprint(auto)} if auto else {}),
         "status": status,
         "selora_managed": is_selora,
         "source": "yaml" if auto else "storage",
@@ -351,6 +352,14 @@ async def _tool_create_automation(hass: HomeAssistant, arguments: dict[str, Any]
     yaml_text: str = str(arguments.get("yaml", ""))
     enabled: bool = bool(arguments.get("enabled", False))
     target_id: str = str(arguments.get("automation_id", "")).strip()
+    expected: str = str(arguments.get("expected_fingerprint") or "").strip()
+    if expected and not target_id:
+        return {
+            "error": (
+                "expected_fingerprint guards a replacement: pass the automation_id it "
+                "came with, or leave it out to create a new automation."
+            )
+        }
     version_message: str = _sanitize(
         arguments.get("version_message", "Updated via MCP" if target_id else "Created via MCP")
     )
@@ -384,8 +393,12 @@ async def _tool_create_automation(hass: HomeAssistant, arguments: dict[str, Any]
                     "be edited there."
                 )
             }
+        if expected and config_fingerprint(existing) != expected:
+            return _changed_since_read(target_id)
         if not _is_selora(existing):
-            return await _replace_user_automation(hass, target_id, parsed)
+            return await _replace_user_automation(
+                hass, target_id, parsed, expected_entry=existing if expected else None
+            )
 
     is_valid: bool
     reason: str
@@ -414,7 +427,12 @@ async def _tool_create_automation(hass: HomeAssistant, arguments: dict[str, Any]
             dict(normalized),
             version_message=version_message,
             report=update_report,
+            # Re-checked under the file lock: the read above is only a fast
+            # refusal, and an edit can still land before the write.
+            expected_entry=existing if expected else None,
         ):
+            if update_report.get("conflict"):
+                return _changed_since_read(target_id)
             return {"error": f"Failed to update automation {_sanitize(target_id)}"}
         response: dict[str, Any] = {
             "automation_id": target_id,
@@ -463,8 +481,24 @@ async def _tool_create_automation(hass: HomeAssistant, arguments: dict[str, Any]
     return response
 
 
+def _changed_since_read(target_id: str) -> dict[str, Any]:
+    """The refusal when a replacement's fingerprint no longer matches the file."""
+    return {
+        "error": (
+            f"Automation {_sanitize(target_id)} changed since it was read, so nothing "
+            "was written. Read it again with selora_get_automation, make the change "
+            "on that, and pass its new fingerprint."
+        ),
+        "conflict": True,
+    }
+
+
 async def _replace_user_automation(
-    hass: HomeAssistant, target_id: str, config: dict[str, Any]
+    hass: HomeAssistant,
+    target_id: str,
+    config: dict[str, Any],
+    *,
+    expected_entry: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Replace an automation Selora did not create, exactly as given.
 
@@ -484,7 +518,10 @@ async def _replace_user_automation(
         config,
         report=report,
         validate_with="home_assistant",
+        expected_entry=expected_entry,
     ):
+        if report.get("conflict"):
+            return _changed_since_read(target_id)
         return {
             "error": _sanitize(
                 report.get("error") or f"Failed to update automation {target_id}", limit=500
