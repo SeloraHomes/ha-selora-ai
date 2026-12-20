@@ -235,6 +235,8 @@ because the obvious implementation shipped and broke something quietly.
 - `mcp-service-calls.md` — any service over MCP, gated by risk and `confirmed`.
 - `mcp-admission.md` — MCP rate limits per credential and concurrency per app,
   read vs change tools.
+- `mcp-confirmations.md` — the person confirming a risky MCP call through a form
+  (MCP 2026-07-28), signed retry state, what runs is what was shown.
 - `config-yaml.md` — editing configuration/package/theme YAML over MCP.
 - `config-files.md` — reading and writing www/, themes/, templates and dashboard files over MCP.
 - `file-access.md` — temporary browser-code access a person grants one MCP client,

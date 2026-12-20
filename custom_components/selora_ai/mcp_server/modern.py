@@ -155,6 +155,7 @@ async def dispatch(
 ) -> dict[str, Any]:
     """Answer one modern request; every result says it is complete."""
     from . import dispatch as legacy  # noqa: PLC0415
+    from .confirmations import call_tool, declares_forms  # noqa: PLC0415
 
     meta = request_meta(params) or {}
     client_info = meta.get(META_CLIENT_INFO)
@@ -168,6 +169,8 @@ async def dispatch(
             "ttlMs": _LIST_TTL_MS,
             "cacheScope": _CACHE_SCOPE,
         }
+    elif method == "tools/call" and declares_forms(client_capabilities(params)):
+        result = await call_tool(hass, params, auth_ctx, user_agent=user_agent, deadline=deadline)
     elif method in ("tools/list", "tools/call"):
         result = await legacy._jsonrpc_dispatch(  # noqa: SLF001
             hass, method, params, auth_ctx, user_agent=user_agent, deadline=deadline
@@ -179,7 +182,7 @@ async def dispatch(
             METHOD_NOT_FOUND, f"Method not found: {method}", status=HTTPStatus.NOT_FOUND
         )
     return {
-        **result,
         "resultType": "complete",
+        **result,
         "_meta": {META_SERVER_INFO: await legacy.server_info(hass)},
     }
