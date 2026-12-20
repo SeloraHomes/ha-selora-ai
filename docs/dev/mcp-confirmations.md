@@ -43,6 +43,12 @@ person answers that preview, not the model (`mcp_server/confirmations.py`).
   out, and a message over Claude's 4,000 characters says how many details it
   dropped. A new preview that puts what matters only in its model instructions
   hides it from the person — keep consequences in their own sentence.
+- **A preview's `diff` is shown whole or not at all**, line by line after the
+  other fields, without the `content` it was made from: it is what the person
+  agrees to. A diff the tool cut (`diff_truncated`) or the form can't fit is not
+  offered, since the person would be agreeing to lines they cannot see; the
+  model is told to make the change in smaller edits. A cut list of details is
+  still offered, saying how many it leaves out: the action stays the same.
 
 Owners who don't trust the app itself to relay an accept honestly need approval
 outside it (a phone notification, as file access does); that is a separate,

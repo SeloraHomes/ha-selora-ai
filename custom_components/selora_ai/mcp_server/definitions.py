@@ -1398,7 +1398,7 @@ _TOOL_DEFINITIONS.extend(
                 "'!include_dir_merge_named themes' to make the themes folder load. "
                 "TWO STEPS: a call without confirm_token writes NOTHING and returns the "
                 "diff and a confirm_token — show the user the diff, and once they agree "
-                "repeat the exact call with the token. The file is backed up first, and "
+                "repeat the exact call with the token and confirmed=true. The file is backed up first, and "
                 "an edit that makes Home Assistant's configuration check fail is rolled "
                 "back. The result says whether a reload made it live or a restart is "
                 "needed. action restore puts one of the file's backups back whole "
@@ -1439,6 +1439,12 @@ _TOOL_DEFINITIONS.extend(
                     "confirm_token": {
                         "type": "string",
                         "description": "The token from the preview, once the user agreed.",
+                    },
+                    "confirmed": {
+                        "type": "boolean",
+                        "description": (
+                            "Set ONLY after the user has agreed to the diff, with confirm_token."
+                        ),
                     },
                 },
             },
@@ -1745,14 +1751,31 @@ _TOOL_DEFINITIONS.extend(
             name=TOOL_DELETE_FILE,
             description=(
                 "Delete a text file under www/, themes/, custom_templates/ or dashboards/. "
-                "Runs IMMEDIATELY (a backup is kept: selora_write_file from_backup puts it "
-                "back) — confirm with the user first. "
+                "Comes back first with requires_confirmation and the file's size: once "
+                "the user agrees, call again with confirmed=true and the preview's "
+                "fingerprint. A backup is kept "
+                "(selora_write_file from_backup puts it back). "
                 "Requires admin access."
             ),
             inputSchema={
                 "type": "object",
                 "required": ["file"],
-                "properties": {"file": _FILE_PARAM},
+                "properties": {
+                    "file": _FILE_PARAM,
+                    "fingerprint": {
+                        "type": "string",
+                        "description": (
+                            "The preview's fingerprint: a file edited since it was shown is kept."
+                        ),
+                    },
+                    "confirmed": {
+                        "type": "boolean",
+                        "description": (
+                            "Set ONLY after the user agreed to a call that came back "
+                            "with requires_confirmation."
+                        ),
+                    },
+                },
             },
         ),
     ]
@@ -1833,14 +1856,18 @@ _TOOL_DEFINITIONS.extend(
         MCPTool(
             name=TOOL_HACS_REMOVE,
             description=(
-                "Uninstall a HACS repository. Runs IMMEDIATELY — confirm with the user "
-                "first; dashboards using a removed card stop rendering it. Requires HACS "
-                "and admin access."
+                "Uninstall a HACS repository. Comes back first with "
+                "requires_confirmation: once the user agrees, call again with "
+                "confirmed=true. Dashboards using a removed card stop rendering it. "
+                "Requires HACS and admin access."
             ),
             inputSchema={
                 "type": "object",
                 "required": ["repository"],
-                "properties": {"repository": _HACS_REPOSITORY_PARAM},
+                "properties": {
+                    "repository": _HACS_REPOSITORY_PARAM,
+                    "confirmed": _CONFIRMED_PARAM,
+                },
             },
         ),
         MCPTool(

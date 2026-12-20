@@ -347,6 +347,16 @@ def _risk_note(category: str) -> str:
     )
 
 
+def _removal_note(category: str) -> str:
+    """What uninstalling a repository of *category* takes away."""
+    if category in FRONTEND_CATEGORIES:
+        return (
+            "This deletes its files; a dashboard card or theme that uses it stops "
+            "showing until it is installed again."
+        )
+    return "This deletes its files; whatever it adds to Home Assistant goes after the next restart."
+
+
 def _needs_confirmation(hass: HomeAssistant, confirmed: bool) -> bool:
     from .command_policy_options import resolve_command_policy_options  # noqa: PLC0415
 
@@ -401,16 +411,23 @@ async def async_download(
     return result
 
 
-async def async_remove(hass: HomeAssistant, ref: str) -> dict[str, Any]:
+async def async_remove(hass: HomeAssistant, ref: str, *, confirmed: bool) -> dict[str, Any]:
     """Uninstall a repository's files (the backend keeps knowing the repository)."""
     try:
         repo = await _resolve(hass, ref)
         if not repo.get("installed"):
             return {"error": f"{_clean(repo.get('full_name'), 120)} is not installed."}
+        category = str(repo.get("category") or "")
+        if _needs_confirmation(hass, confirmed):
+            return {
+                **_summary(repo),
+                "requires_confirmation": True,
+                "note": _removal_note(category),
+                "reason": "Ask the user; once they agree, call again with confirmed=true.",
+            }
         await _call(hass, "remove", repository=str(repo["id"]))
     except HacsError as exc:
         return _error(exc)
-    category = str(repo.get("category") or "")
     result: dict[str, Any] = {"removed": True, **_summary({**repo, "installed": False})}
     if category not in FRONTEND_CATEGORIES:
         result["note"] = "Restart Home Assistant to unload it."

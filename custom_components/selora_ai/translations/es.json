@@ -1410,7 +1410,7 @@
     "mcp_approval_kind_security_desc": "Cerraduras, alarmas, puertas de garaje y portones",
     "mcp_approval_verb_security": "desbloquear, desarmar o abrir",
     "mcp_approval_kind_removal": "Eliminar cosas",
-    "mcp_approval_kind_removal_desc": "Dispositivos, entidades, integraciones, blueprints, cámaras",
+    "mcp_approval_kind_removal_desc": "Dispositivos, entidades, integraciones, blueprints, cámaras, descargas de HACS, archivos",
     "mcp_approval_verb_removal": "eliminar algo",
     "mcp_approval_kind_restart": "Reiniciar Home Assistant",
     "mcp_approval_kind_restart_desc": "Todas las automatizaciones se detienen durante un minuto aproximadamente",

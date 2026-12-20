@@ -35,8 +35,9 @@ every HACS command is `require_admin`.
   the same bar as an external dashboard resource; an integration, AppDaemon app
   or python_script is third-party Python running inside Home Assistant after a
   restart; a custom repository trusts whoever controls it on GitHub. The
-  confirmation's `reason` says which. Removing runs at once, like other removals
-  over MCP.
+  confirmation's `reason` says which. Removing previews first too, saying what
+  stops working; a recipe's uninstall passes `confirmed`, as the person asked
+  for it in the panel.
 - **Repositories are named by id or `owner/repo`**, resolved through
   `hacs/repositories/list` — the id is what HACS's commands take.
 - **GitHub text is untrusted** (names, descriptions, topics, authors, releases)

@@ -59,6 +59,8 @@ _TOOL_CATEGORY: Final[dict[str, str]] = {
     "selora_remove_integration": "removal",
     "selora_delete_blueprint": "removal",
     "selora_remove_frigate_camera": "removal",
+    "selora_hacs_remove": "removal",
+    "selora_delete_file": "removal",
     "selora_restart_home_assistant": "restart",
 }
 _SECURITY_DOMAINS: Final = frozenset({"lock", "alarm_control_panel"})

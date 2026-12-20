@@ -35,7 +35,7 @@ export const KINDS = {
     label: ["mcp_approval_kind_removal", "Removing things"],
     desc: [
       "mcp_approval_kind_removal_desc",
-      "Devices, entities, integrations, blueprints, cameras",
+      "Devices, entities, integrations, blueprints, cameras, HACS downloads, files",
     ],
     verb: ["mcp_approval_verb_removal", "remove something"],
   },

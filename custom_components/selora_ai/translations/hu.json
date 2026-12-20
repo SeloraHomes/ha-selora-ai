@@ -1430,7 +1430,7 @@
     "mcp_approval_kind_security_desc": "Zárak, riasztók, garázskapuk és kapuk",
     "mcp_approval_verb_security": "zárat nyitni, riasztót kikapcsolni vagy nyitni",
     "mcp_approval_kind_removal": "Elemek eltávolítása",
-    "mcp_approval_kind_removal_desc": "Eszközök, entitások, integrációk, tervrajzok, kamerák",
+    "mcp_approval_kind_removal_desc": "Eszközök, entitások, integrációk, tervrajzok, kamerák, HACS letöltések, fájlok",
     "mcp_approval_verb_removal": "valamit eltávolítani",
     "mcp_approval_kind_restart": "Home Assistant újraindítása",
     "mcp_approval_kind_restart_desc": "Minden automatizálás nagyjából egy percre leáll",

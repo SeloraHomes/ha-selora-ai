@@ -1410,7 +1410,7 @@
     "mcp_approval_kind_security_desc": "잠금장치, 경보, 차고 문, 게이트",
     "mcp_approval_verb_security": "잠금 해제, 경보 해제 또는 열기",
     "mcp_approval_kind_removal": "항목 제거",
-    "mcp_approval_kind_removal_desc": "기기, 엔터티, 통합, 블루프린트, 카메라",
+    "mcp_approval_kind_removal_desc": "기기, 엔터티, 통합, 블루프린트, 카메라, HACS 다운로드, 파일",
     "mcp_approval_verb_removal": "항목 제거",
     "mcp_approval_kind_restart": "Home Assistant 재시작",
     "mcp_approval_kind_restart_desc": "모든 자동화가 약 1분 동안 멈춥니다",

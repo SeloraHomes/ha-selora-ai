@@ -34,6 +34,16 @@ async def _call(hass: HomeAssistant, tool: str, **arguments: Any) -> dict[str, A
     return await mcp_dispatch._get_tool_handlers()[f"selora_{tool}"](hass, arguments)
 
 
+async def _delete(hass: HomeAssistant, file: str) -> dict[str, Any]:
+    """Delete as an app does: preview, then confirm with the preview's fingerprint."""
+    asked = await _call(hass, "delete_file", file=file)
+    if "error" in asked:
+        return asked
+    return await _call(
+        hass, "delete_file", file=file, confirmed=True, fingerprint=asked["fingerprint"]
+    )
+
+
 async def test_a_file_is_written_listed_and_read_back(
     hass: HomeAssistant, config_dir: Path
 ) -> None:
@@ -186,9 +196,9 @@ async def test_a_binary_file_is_refused(hass: HomeAssistant, config_dir: Path) -
 async def test_a_delete_keeps_a_backup(hass: HomeAssistant, config_dir: Path) -> None:
     await _call(hass, "write_file", file="themes/old.yaml", content="Old: {}\n")
 
-    result = await _call(hass, "delete_file", file="themes/old.yaml")
-    folder = await _call(hass, "delete_file", file="themes")
-    missing = await _call(hass, "delete_file", file="themes/old.yaml")
+    result = await _delete(hass, "themes/old.yaml")
+    folder = await _delete(hass, "themes")
+    missing = await _delete(hass, "themes/old.yaml")
 
     assert result["deleted"] is True
     assert (config_dir / result["backup"]).read_text() == "Old: {}\n"
@@ -250,7 +260,7 @@ async def test_a_root_folder_is_never_written_as_a_file(
     (config_dir / file).rmdir()
 
     write = await _call(hass, "write_file", file=file, content="x", overwrite=True)
-    delete = await _call(hass, "delete_file", file=file)
+    delete = await _delete(hass, file)
 
     assert "Name a file inside" in write["error"]
     assert "Name a file inside" in delete["error"]
@@ -353,7 +363,7 @@ async def test_a_deleted_file_is_put_back_from_its_backup(
     hass: HomeAssistant, config_dir: Path
 ) -> None:
     await _call(hass, "write_file", file="themes/old.yaml", content="Old: {}\n")
-    deleted = await _call(hass, "delete_file", file="themes/old.yaml")
+    deleted = await _delete(hass, "themes/old.yaml")
 
     restored = await _call(
         hass, "write_file", file="themes/old.yaml", from_backup=deleted["backup"]
@@ -384,7 +394,7 @@ async def test_restored_browser_code_is_refused(hass: HomeAssistant, config_dir:
     """A backup of the user's own card is still code this tool would write."""
     (config_dir / "www").mkdir(exist_ok=True)
     (config_dir / "www" / "card.js").write_text("1", encoding="utf-8")
-    deleted = await _call(hass, "delete_file", file="www/card.js")
+    deleted = await _delete(hass, "www/card.js")
 
     result = await _call(hass, "write_file", file="www/card.js", from_backup=deleted["backup"])
 
@@ -396,7 +406,7 @@ async def test_only_the_files_own_backups_are_reachable(
     hass: HomeAssistant, config_dir: Path
 ) -> None:
     await _call(hass, "write_file", file="www/a.txt", content="a\n")
-    other = await _call(hass, "delete_file", file="www/a.txt")
+    other = await _delete(hass, "www/a.txt")
     await _call(hass, "write_file", file="www/b.txt", content="b\n")
 
     for ref in (other["backup"], "../../secrets.yaml", "secrets.yaml", ".selora_ai/x.bak"):

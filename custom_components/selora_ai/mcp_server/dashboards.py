@@ -277,7 +277,7 @@ async def _tool_get_config_yaml(hass: HomeAssistant, arguments: dict[str, Any]) 
 async def _tool_set_config_yaml(hass: HomeAssistant, arguments: dict[str, Any]) -> dict[str, Any]:
     """Preview, or with the preview's token apply, a configuration YAML edit."""
     from ..config_yaml import async_edit  # noqa: PLC0415
-    from ..tool_executor import _opt_str  # noqa: PLC0415
+    from ..tool_executor import _opt_bool, _opt_str  # noqa: PLC0415
 
     content = arguments.get("content")
     return await async_edit(
@@ -287,6 +287,7 @@ async def _tool_set_config_yaml(hass: HomeAssistant, arguments: dict[str, Any]) 
         action=str(arguments.get("action", "")),
         content=content if isinstance(content, str) else None,
         confirm_token=_opt_str(arguments.get("confirm_token")),
+        confirmed=_opt_bool(arguments.get("confirmed")) is True,
         restore_from=_opt_str(arguments.get("backup")),
     )
 

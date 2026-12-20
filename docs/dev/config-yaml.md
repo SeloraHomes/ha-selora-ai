@@ -41,9 +41,13 @@ Admin-only, always on, MCP only.
   the user's to edit.
 - **Two steps.** Without `confirm_token` nothing is written; the result carries
   the diff and a token = hash(path, current file bytes, action, key, content). The
-  same request with that token writes; a changed file or request gets a fresh
-  preview. The returned diff is capped (`diff_truncated`); the token still binds
-  the whole edit. MCP has no card — this is the confirmation.
+  same request with that token AND `confirmed=true` writes; a changed file or
+  request gets a fresh preview. The token binds the bytes, not anyone's yes —
+  the agent that asked holds it — so the preview also says
+  `requires_confirmation`, and an app with forms shows the person the diff
+  (`mcp-confirmations.md`). With confirmations turned off (`approval_required`)
+  the token alone writes. The returned diff is capped (`diff_truncated`); the
+  token still binds the whole edit.
 - **Round-trip without reformatting.** ruamel keeps comments, key order and HA's
   tags, but NOT indentation: a file is re-dumped in the first style in `_STYLES`
   that reproduces it byte for byte, or every list in `configuration.yaml` would
