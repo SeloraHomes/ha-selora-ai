@@ -1630,6 +1630,9 @@ class RosterEntity(TypedDict):
     disabled: bool
     hidden: bool
     device_id: str | None  # device this entity belongs to, or None
+    # ``update`` entities only: HA's installed_version / latest_version.
+    installed_version: NotRequired[str | None]
+    latest_version: NotRequired[str | None]
 
 
 class RosterAutomation(TypedDict):

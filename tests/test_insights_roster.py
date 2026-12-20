@@ -955,3 +955,76 @@ async def test_roster_lists_open_repairs(hass: HomeAssistant) -> None:
 async def test_roster_omits_repairs_it_was_not_given(hass: HomeAssistant) -> None:
     assert "repairs" not in build_home_roster(hass)
     assert build_home_roster(hass, repairs=[])["repairs"] == []
+
+
+@pytest.mark.asyncio
+async def test_roster_update_entities_carry_versions(hass: HomeAssistant) -> None:
+    """An update entity's row says what is installed and what is available,
+    whether it comes from the registry or only from the state machine."""
+    entry = MockConfigEntry(domain="hue", entry_id="hue_entry", title="Philips Hue")
+    entry.add_to_hass(hass)
+    er.async_get(hass).async_get_or_create(
+        "update", "hue", "fw1", config_entry=entry, suggested_object_id="bridge_firmware"
+    )
+    hass.states.async_set(
+        "update.bridge_firmware",
+        "on",
+        {"installed_version": "1.60.0", "latest_version": "1.62.0"},
+    )
+    # No registry entry: the state-only pass. A numeric version, 0 included,
+    # becomes a string.
+    hass.states.async_set(
+        "update.legacy_addon", "on", {"installed_version": 0, "latest_version": "4.0"}
+    )
+
+    by_id = {e["entity_id"]: e for e in build_home_roster(hass)["entities"]}
+
+    registered = by_id["update.bridge_firmware"]
+    assert registered["installed_version"] == "1.60.0"
+    assert registered["latest_version"] == "1.62.0"
+    state_only = by_id["update.legacy_addon"]
+    assert state_only["installed_version"] == "0"
+    assert state_only["latest_version"] == "4.0"
+
+
+@pytest.mark.asyncio
+async def test_roster_update_without_versions_sends_none(hass: HomeAssistant) -> None:
+    """HA having no version gives None, never an empty string."""
+    entry = MockConfigEntry(domain="hue", entry_id="hue_entry", title="Philips Hue")
+    entry.add_to_hass(hass)
+    er.async_get(hass).async_get_or_create(
+        "update", "hue", "fw1", config_entry=entry, suggested_object_id="bridge_firmware"
+    )
+    hass.states.async_set("update.bridge_firmware", "on")
+    hass.states.async_set(
+        "update.legacy_addon", "off", {"installed_version": "", "latest_version": "  "}
+    )
+
+    by_id = {e["entity_id"]: e for e in build_home_roster(hass)["entities"]}
+
+    for entity_id in ("update.bridge_firmware", "update.legacy_addon"):
+        assert by_id[entity_id].get("installed_version") is None
+        assert by_id[entity_id].get("latest_version") is None
+
+
+@pytest.mark.asyncio
+async def test_roster_non_update_entities_have_no_version_keys(hass: HomeAssistant) -> None:
+    """Version keys go on update rows only: the roster can be tens of MiB."""
+    entry = MockConfigEntry(domain="hue", entry_id="hue_entry", title="Philips Hue")
+    entry.add_to_hass(hass)
+    er.async_get(hass).async_get_or_create(
+        "light", "hue", "lamp1", config_entry=entry, suggested_object_id="living_room"
+    )
+    attrs = {"installed_version": "1.0", "latest_version": "2.0"}
+    hass.states.async_set("light.living_room", "on", attrs)
+    hass.states.async_set("sensor.legacy_yaml", "42", attrs)
+    # A registered update entity with no state yet gets no keys either.
+    er.async_get(hass).async_get_or_create(
+        "update", "hue", "fw1", config_entry=entry, suggested_object_id="no_state"
+    )
+
+    by_id = {e["entity_id"]: e for e in build_home_roster(hass)["entities"]}
+
+    for entity_id in ("light.living_room", "sensor.legacy_yaml", "update.no_state"):
+        assert "installed_version" not in by_id[entity_id]
+        assert "latest_version" not in by_id[entity_id]
