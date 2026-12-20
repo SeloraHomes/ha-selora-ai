@@ -72,6 +72,8 @@ import {
 import * as sessionActions from "./panel/session-actions.js";
 import * as versionActions from "./panel/version-actions.js";
 import * as fileAccessActions from "./panel/file-access-actions.js";
+import * as mcpApprovalsActions from "./panel/mcp-approvals-actions.js";
+import { renderMcpApprovalDialog } from "./panel/render-mcp-approvals.js";
 import * as recipeDeepLink from "./panel/recipe-deep-link.js";
 import * as recipeUpdateActions from "./panel/recipe-update-actions.js";
 import { _discardRecipe } from "./panel/recipe-discard.js";
@@ -440,6 +442,9 @@ class SeloraAIPanel extends LitElement {
       _fileAccessDialog: { type: Object },
       _fileAccessBusy: { type: Boolean },
       _fileAccessMinutes: { type: Number },
+      _mcpApprovals: { type: Object },
+      _mcpApprovalDialog: { type: Object },
+      _mcpApprovalsBusy: { type: Boolean },
       _savingLlmConfig: { type: Boolean },
       _savingAdvancedConfig: { type: Boolean },
       _savingHouseholdProfile: { type: Boolean },
@@ -868,6 +873,11 @@ class SeloraAIPanel extends LitElement {
     this._fileAccessMinutes = null;
     this._fileAccessUnsub = null;
     this._fileAccessSubPending = false;
+    this._mcpApprovals = null;
+    this._mcpApprovalDialog = null;
+    this._mcpApprovalsBusy = false;
+    this._mcpApprovalsUnsub = null;
+    this._mcpApprovalsSubPending = false;
   }
 
   // Close both row-level (burger) menus — automations and scenes — and drop
@@ -1028,6 +1038,7 @@ class SeloraAIPanel extends LitElement {
     // flight, so it's safe to call from both lifecycle hooks.
     this._ensureQuotaSubscription();
     this._ensureFileAccessSubscription();
+    this._ensureMcpApprovalsSubscription();
     // If a quota alert was active when the panel detached, recompute
     // the remaining cool-down and re-arm the auto-dismiss timer (or
     // dismiss now if the window has already elapsed).
@@ -1065,6 +1076,9 @@ class SeloraAIPanel extends LitElement {
     this._dropFileAccessSubscription();
     this._ensureFileAccessSubscription();
     this._loadFileAccess();
+    this._dropMcpApprovalsSubscription();
+    this._ensureMcpApprovalsSubscription();
+    this._loadMcpApprovals();
     this._loadSessions();
     this._loadAutomations();
     this._loadScenes();
@@ -1207,6 +1221,7 @@ class SeloraAIPanel extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     this._dropFileAccessSubscription();
+    this._dropMcpApprovalsSubscription();
     releaseTabsThumb(this);
     releasePanelContainer(this._panelContainer);
     this._panelContainer = null;
@@ -2296,6 +2311,20 @@ class SeloraAIPanel extends LitElement {
       this._loadFileAccess();
     }
     if (this.hass) this._ensureFileAccessSubscription();
+    if (this.hass && this._pendingMcpApproval) {
+      const requestId = this._pendingMcpApproval;
+      this._pendingMcpApproval = null;
+      this._openMcpApproval(requestId);
+    }
+    if (
+      this.hass &&
+      this._mcpApprovals === null &&
+      !this._mcpApprovalsRequested
+    ) {
+      this._mcpApprovalsRequested = true;
+      this._loadMcpApprovals();
+    }
+    if (this.hass) this._ensureMcpApprovalsSubscription();
     if (this.hass && this._pendingSetupFlow) {
       const flowId = this._pendingSetupFlow;
       this._pendingSetupFlow = null;
@@ -5558,6 +5587,7 @@ class SeloraAIPanel extends LitElement {
       </div>
 
       ${this._renderFeedbackModal()} ${renderFileAccessDialog(this)}
+      ${renderMcpApprovalDialog(this)}
       ${
         this._deleteConfirmSessionId === "__bulk__"
           ? html`
@@ -5629,6 +5659,7 @@ class SeloraAIPanel extends LitElement {
 Object.assign(SeloraAIPanel.prototype, sessionActions);
 Object.assign(SeloraAIPanel.prototype, versionActions);
 Object.assign(SeloraAIPanel.prototype, fileAccessActions);
+Object.assign(SeloraAIPanel.prototype, mcpApprovalsActions);
 Object.assign(SeloraAIPanel.prototype, recipeUpdateActions);
 Object.assign(SeloraAIPanel.prototype, { _discardRecipe });
 Object.assign(SeloraAIPanel.prototype, recipeDeepLink);

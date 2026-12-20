@@ -271,6 +271,16 @@ export function _checkTabParam() {
     url.searchParams.delete("file_access");
     window.history.replaceState({}, "", url);
   }
+
+  // An AI app waiting for the owner's approval: the push links here.
+  const mcpApproval = params.get("mcp_approval");
+  if (mcpApproval) {
+    if (this.hass) this._openMcpApproval(mcpApproval);
+    else this._pendingMcpApproval = mcpApproval;
+    const url = new URL(window.location);
+    url.searchParams.delete("mcp_approval");
+    window.history.replaceState({}, "", url);
+  }
 }
 
 export async function _openSetupFlow(flowId) {

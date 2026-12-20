@@ -2,6 +2,7 @@ import { html } from "lit";
 
 import { renderFrigateSettings } from "./frigate-settings.js";
 import { renderIgnoreList } from "./render-ignore-list.js";
+import { renderMcpApprovalSettings } from "./render-mcp-approvals.js";
 import { textInput as _textInput } from "./settings-inputs.js";
 
 // Find the LLM cost sensor and return today's spend, or null if either
@@ -915,6 +916,8 @@ export function renderSettings(host) {
                 : ""
             }
           </div>
+
+          ${renderMcpApprovalSettings(host)}
 
           <div class="settings-section-title">
             ${host._t("settings_mcp_tokens_section_title", "MCP TOKENS")}
