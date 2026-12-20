@@ -777,6 +777,7 @@ def _offline_findings(
         if _failed_integration_of(ctx, g, failing):
             continue
         area = f" ({g['area']})" if g["area"] else ""
+        node_dead = _node_dead(sigs, g)
         # Same rule as the delete endpoint — the card must not claim a longer
         # outage than the one that would authorize the deletion it offers.
         if g["device_id"]:
@@ -789,22 +790,33 @@ def _offline_findings(
                 f"{g['name']}{area} is off or asleep. If it should stay on, "
                 "check its power and network connection."
             )
+        elif node_dead:
+            # Its readings still look live, so "unavailable" would read as wrong.
+            detail = (
+                f"{g['name']}{area} has stopped answering its radio network — Home "
+                "Assistant still shows the last values it sent. Check that it has power."
+            )
         else:
             detail = (
                 f"{g['name']}{area} is unavailable — check its power, battery, "
                 "or network/hub connection."
             )
         # Long-gone device: say how long, and offer deletion. The duration is
-        # what justifies the delete button, so the card has to state it.
+        # what justifies the delete button, so the card has to state it. Never
+        # for a dead node: Z-Wave refuses to delete a device whose node is still
+        # in the controller, so the button could only fail.
         removable = (
             offline_secs >= HEALTH_OFFLINE_REMOVABLE_SECS
             and bool(g["device_id"])
+            and not node_dead
             and device_is_removable(ctx.hass, g["device_id"])
         )
         if standby:
             detail += f" It's been off for {_format_offline_duration(offline_secs)}."
         elif offline_secs >= HEALTH_OFFLINE_REMOVABLE_SECS:
             detail += f" It's been offline for {_format_offline_duration(offline_secs)}."
+            if node_dead:
+                detail += " If it's gone for good, remove it from Z-Wave with Remove failed node."
         finding: Finding = {
             "check_id": "standby_media" if standby else "offline_devices",
             "severity": "info" if standby else (g["severity"] or "warning"),
@@ -824,6 +836,15 @@ def _offline_findings(
             finding["device_name"] = g["name"]
         findings.append(finding)
     return findings
+
+
+def _node_dead(sigs: list[dict[str, Any]], group: dict[str, Any]) -> bool:
+    """True when the group's outage comes from its radio network reporting the
+    node dead (``radio_liveness``) rather than from unavailable entities."""
+    targets = set(group["entities"])
+    return any(
+        (s.get("evidence") or {}).get("node_dead") for s in sigs if s.get("target") in targets
+    )
 
 
 def _check_batteries(ctx: _CheckContext) -> list[Finding]:
