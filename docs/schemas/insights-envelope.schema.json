@@ -480,7 +480,9 @@
               "last_changed": { "type": ["string", "null"], "format": "date-time" },
               "disabled": { "type": "boolean" },
               "hidden": { "type": "boolean" },
-              "device_id": { "type": ["string", "null"], "description": "Device this entity belongs to; null if it has no device." }
+              "device_id": { "type": ["string", "null"], "description": "Device this entity belongs to; null if it has no device." },
+              "installed_version": { "type": ["string", "null"], "description": "update entities only: HA's installed_version attribute; null when HA has none." },
+              "latest_version": { "type": ["string", "null"], "description": "update entities only: HA's latest_version attribute; null when HA has none." }
             }
           }
         },

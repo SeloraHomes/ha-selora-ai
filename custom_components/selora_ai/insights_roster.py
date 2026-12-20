@@ -18,6 +18,7 @@ before the device joined HA; those only go to the export file, never to a log.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping
 from contextlib import suppress
 from datetime import datetime
 import logging
@@ -48,6 +49,7 @@ from .helpers import device_config_entry_ids, device_entries, device_primary_con
 from .matter_node import entry_matter_client
 from .repairs_manager import repair_entity_ids, repair_target_domain
 from .system_log_export import redact
+from .update_manager import _version as _update_version
 
 if TYPE_CHECKING:
     from .types import (
@@ -235,6 +237,22 @@ def _device_matter_ids(
     return None
 
 
+def _add_update_versions(row: RosterEntity, attrs: Mapping[str, Any]) -> None:
+    """Give an ``update`` entity's row its installed and available versions.
+
+    Only update rows carry them: the roster is capped by entity count but can
+    still run to tens of MiB, so no field goes on every entity. A version HA
+    doesn't report, blank included, is None, never "". Each value is made a
+    string first because the sanitizer reads a falsy one as "", which would
+    lose a numeric version 0.
+    """
+    installed, latest = attrs.get("installed_version"), attrs.get("latest_version")
+    row["installed_version"] = (
+        _update_version(None if installed is None else str(installed)) or None
+    )
+    row["latest_version"] = _update_version(None if latest is None else str(latest)) or None
+
+
 def _roster_repair(
     hass: HomeAssistant, issue: ir.IssueEntry, row: dict[str, Any], failing_domains: set[str]
 ) -> RosterRepair:
@@ -391,21 +409,22 @@ def build_home_roster(
             or ent.entity_id
         )
         if len(entities) < INSIGHTS_ROSTER_MAX_ENTITIES:
-            entities.append(
-                {
-                    "entity_id": ent.entity_id,
-                    "name": friendly,
-                    "domain": ent.domain,
-                    "device_class": ent.device_class or ent.original_device_class or "",
-                    "area": area_name(area),
-                    "state": state_str,
-                    "available": available,
-                    "last_changed": (state_obj.last_changed.isoformat() if state_obj else None),
-                    "disabled": disabled,
-                    "hidden": hidden,
-                    "device_id": ent.device_id,
-                }
-            )
+            row: RosterEntity = {
+                "entity_id": ent.entity_id,
+                "name": friendly,
+                "domain": ent.domain,
+                "device_class": ent.device_class or ent.original_device_class or "",
+                "area": area_name(area),
+                "state": state_str,
+                "available": available,
+                "last_changed": (state_obj.last_changed.isoformat() if state_obj else None),
+                "disabled": disabled,
+                "hidden": hidden,
+                "device_id": ent.device_id,
+            }
+            if ent.domain == "update" and state_obj is not None:
+                _add_update_versions(row, state_obj.attributes)
+            entities.append(row)
         else:
             truncated = True
 
@@ -423,21 +442,22 @@ def build_home_roster(
         if not available:
             unavailable_total += 1
         if len(entities) < INSIGHTS_ROSTER_MAX_ENTITIES:
-            entities.append(
-                {
-                    "entity_id": state_obj.entity_id,
-                    "name": attrs.get("friendly_name") or state_obj.entity_id,
-                    "domain": state_obj.domain,
-                    "device_class": attrs.get("device_class") or "",
-                    "area": "",
-                    "state": state_obj.state,
-                    "available": available,
-                    "last_changed": state_obj.last_changed.isoformat(),
-                    "disabled": False,
-                    "hidden": False,
-                    "device_id": None,
-                }
-            )
+            row = {
+                "entity_id": state_obj.entity_id,
+                "name": attrs.get("friendly_name") or state_obj.entity_id,
+                "domain": state_obj.domain,
+                "device_class": attrs.get("device_class") or "",
+                "area": "",
+                "state": state_obj.state,
+                "available": available,
+                "last_changed": state_obj.last_changed.isoformat(),
+                "disabled": False,
+                "hidden": False,
+                "device_id": None,
+            }
+            if state_obj.domain == "update":
+                _add_update_versions(row, attrs)
+            entities.append(row)
         else:
             truncated = True
 
