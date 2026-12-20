@@ -1444,6 +1444,7 @@
     "mcp_approval_gone": "Dit verzoek is al beantwoord of verlopen.",
     "mcp_approval_login_required": "Doe dit vanuit de Home Assistant-app of een browser waarin je bent ingelogd, niet met een toegangstoken.",
     "mcp_approval_allowed_toast": "Toegestaan",
-    "mcp_approval_denied_toast": "Niet toegestaan"
+    "mcp_approval_denied_toast": "Niet toegestaan",
+    "settings_mcp_compact_url_hint": "Voor een klein model, of een app die het aantal tools beperkt: dit adres toont een paar tools en vindt de rest via zoeken."
   }
 }

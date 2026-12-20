@@ -152,6 +152,7 @@ async def dispatch(
     *,
     user_agent: str,
     deadline: asyncio.Timeout | None,
+    compact: bool = False,
 ) -> dict[str, Any]:
     """Answer one modern request; every result says it is complete."""
     from . import dispatch as legacy  # noqa: PLC0415
@@ -173,7 +174,13 @@ async def dispatch(
         result = await call_tool(hass, params, auth_ctx, user_agent=user_agent, deadline=deadline)
     elif method in ("tools/list", "tools/call"):
         result = await legacy._jsonrpc_dispatch(  # noqa: SLF001
-            hass, method, params, auth_ctx, user_agent=user_agent, deadline=deadline
+            hass,
+            method,
+            params,
+            auth_ctx,
+            user_agent=user_agent,
+            deadline=deadline,
+            compact=compact,
         )
         if method == "tools/list":
             result = {**result, "ttlMs": _LIST_TTL_MS, "cacheScope": _CACHE_SCOPE}

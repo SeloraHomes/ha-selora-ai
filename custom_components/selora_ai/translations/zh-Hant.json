@@ -1424,7 +1424,8 @@
     "mcp_approval_gone": "此要求已被回覆或已過期。",
     "mcp_approval_login_required": "請在 Home Assistant App 或已登入的瀏覽器中操作，而不是使用存取權杖。",
     "mcp_approval_allowed_toast": "已允許",
-    "mcp_approval_denied_toast": "未允許"
+    "mcp_approval_denied_toast": "未允許",
+    "settings_mcp_compact_url_hint": "適用於小型模型或限制工具數量的應用程式：此位址只列出少量工具，其餘透過搜尋尋找。"
   },
   "options": {
     "step": {

@@ -1424,7 +1424,8 @@
     "mcp_approval_gone": "Este pedido já foi respondido ou expirou.",
     "mcp_approval_login_required": "Faça isto na app Home Assistant ou num navegador com sessão iniciada, não com um token de acesso.",
     "mcp_approval_allowed_toast": "Permitido",
-    "mcp_approval_denied_toast": "Não permitido"
+    "mcp_approval_denied_toast": "Não permitido",
+    "settings_mcp_compact_url_hint": "Para um modelo pequeno, ou uma app que limita quantas ferramentas aceita: este endereço lista algumas ferramentas e encontra as restantes por pesquisa."
   },
   "options": {
     "step": {

@@ -233,6 +233,8 @@ because the obvious implementation shipped and broke something quietly.
 - `registry-tools.md` — areas, floors, entities, scripts, labels, categories,
   diagnostics.
 - `mcp-service-calls.md` — any service over MCP, gated by risk and `confirmed`.
+- `mcp-catalog.md` — the compact tool list (`?tools=compact`): pinned tools, tool
+  search and the read/write/delete call proxies.
 - `mcp-admission.md` — MCP rate limits per credential and concurrency per app,
   read vs change tools.
 - `mcp-confirmations.md` — the person confirming a risky MCP call through a form

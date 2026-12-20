@@ -1424,7 +1424,8 @@
     "mcp_approval_gone": "このリクエストはすでに回答済みか、期限切れです。",
     "mcp_approval_login_required": "アクセストークンではなく、Home Assistantアプリまたはサインイン済みのブラウザから操作してください。",
     "mcp_approval_allowed_toast": "許可しました",
-    "mcp_approval_denied_toast": "許可しませんでした"
+    "mcp_approval_denied_toast": "許可しませんでした",
+    "settings_mcp_compact_url_hint": "小さなモデルや、ツール数に上限があるアプリ向け：このアドレスは少数のツールだけを表示し、ほかは検索で見つけます。"
   },
   "options": {
     "step": {

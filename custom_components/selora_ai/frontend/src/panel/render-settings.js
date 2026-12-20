@@ -881,37 +881,16 @@ export function renderSettings(host) {
             ${
               host._config.selora_connect_enabled
                 ? html`
+                    ${mcpUrlRow(host, mcpUrl(host))}
                     <div
-                      style="display:flex;align-items:center;gap:8px;padding:8px 0 0;"
+                      style="font-size:12px;color:var(--secondary-text-color);padding:12px 0 0;"
                     >
-                      <code
-                        style="font-size:12px;word-break:break-all;flex:1;padding:8px 10px;background:var(--card-background-color);border-radius:6px;border:1px solid var(--divider-color);overflow:hidden;text-overflow:ellipsis;"
-                        >${
-                          host._config.selora_mcp_url ||
-                          `${location.origin}${location.pathname.split("/selora-ai")[0]}/api/selora_ai/mcp`
-                        }</code
-                      >
-                      <ha-icon-button
-                        @click=${() => {
-                          const mcpUrl =
-                            host._config.selora_mcp_url ||
-                            `${location.origin}${location.pathname.split("/selora-ai")[0]}/api/selora_ai/mcp`;
-                          navigator.clipboard.writeText(mcpUrl);
-                          host._showToast(
-                            host._t(
-                              "settings_mcp_url_copied_toast",
-                              "MCP URL copied to clipboard",
-                            ),
-                            "success",
-                          );
-                        }}
-                      >
-                        <ha-icon
-                          icon="mdi:content-copy"
-                          style="--mdc-icon-size:20px;"
-                        ></ha-icon>
-                      </ha-icon-button>
+                      ${host._t(
+                        "settings_mcp_compact_url_hint",
+                        "For a small model, or an app that limits how many tools it takes: this address lists a few tools and finds the others by search.",
+                      )}
                     </div>
+                    ${mcpUrlRow(host, compactMcpUrl(mcpUrl(host)))}
                   `
                 : ""
             }
@@ -1947,6 +1926,47 @@ function renderCreateTokenDialog(host) {
           </button>
         </div>
       </div>
+    </div>
+  `;
+}
+
+// The address an AI app connects to.
+function mcpUrl(host) {
+  return (
+    host._config.selora_mcp_url ||
+    `${location.origin}${location.pathname.split("/selora-ai")[0]}/api/selora_ai/mcp`
+  );
+}
+
+// The same address with the compact tool list (mcp_server/catalog.py).
+export function compactMcpUrl(url) {
+  return `${url}${url.includes("?") ? "&" : "?"}tools=compact`;
+}
+
+function mcpUrlRow(host, url) {
+  return html`
+    <div style="display:flex;align-items:center;gap:8px;padding:8px 0 0;">
+      <code
+        style="font-size:12px;word-break:break-all;flex:1;padding:8px 10px;background:var(--card-background-color);border-radius:6px;border:1px solid var(--divider-color);overflow:hidden;text-overflow:ellipsis;"
+        >${url}</code
+      >
+      <ha-icon-button
+        @click=${() => {
+          navigator.clipboard.writeText(url);
+          host._showToast(
+            host._t(
+              "settings_mcp_url_copied_toast",
+              "MCP URL copied to clipboard",
+            ),
+            "success",
+          );
+        }}
+      >
+        <ha-icon
+          icon="mdi:content-copy"
+          style="--mdc-icon-size:20px;"
+        ></ha-icon>
+      </ha-icon-button>
     </div>
   `;
 }

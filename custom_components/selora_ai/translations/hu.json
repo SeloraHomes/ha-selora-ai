@@ -1444,6 +1444,7 @@
     "mcp_approval_gone": "Erre a kérésre már válaszoltak, vagy lejárt.",
     "mcp_approval_login_required": "Ezt a Home Assistant alkalmazásból vagy egy bejelentkezett böngészőből tedd, ne hozzáférési tokennel.",
     "mcp_approval_allowed_toast": "Engedélyezve",
-    "mcp_approval_denied_toast": "Elutasítva"
+    "mcp_approval_denied_toast": "Elutasítva",
+    "settings_mcp_compact_url_hint": "Kis modellhez, vagy olyan alkalmazáshoz, amely korlátozza az eszközök számát: ez a cím néhány eszközt listáz, a többit kereséssel találja meg."
   }
 }
