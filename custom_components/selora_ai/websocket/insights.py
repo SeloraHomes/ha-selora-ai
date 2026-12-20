@@ -27,6 +27,7 @@ from ..health_monitor import _device_unreachable
 from ..helpers import integration_error_detail, integration_error_title
 from ..insights_checks import device_offline_seconds
 from ..mcp_server.clients import recent_apps
+from ..radio_liveness import is_dead_node_status
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -44,12 +45,15 @@ def _device_fully_down(hass: HomeAssistant, ent_reg: er.EntityRegistry, device_i
     single-entity device counts as fully down when its one entity is
     unavailable (``total >= 1``), matching the monitor's ``_device_unreachable``
     gate — otherwise common single-entity devices never get an offline fix card.
+    A device its radio network reports dead is down whatever its entities show.
     """
     entries = er.async_entries_for_device(ent_reg, device_id, include_disabled_entities=False)
     total = 0
     unavailable = 0
     for entry in entries:
         state = hass.states.get(entry.entity_id)
+        if is_dead_node_status(entry, state):
+            return True
         if state is None:
             continue
         total += 1

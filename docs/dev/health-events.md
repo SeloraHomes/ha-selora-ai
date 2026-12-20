@@ -37,6 +37,14 @@ never "no problem".
   offline card that sends the owner to check its power. A rejected login reads
   as one ("needs you to sign in again"), recognised from a reauth flow or, for
   integrations that never start one, from the failure text (`is_auth_failure`).
+- **A device its radio network reports dead is offline, whatever its entities
+  show.** Z-Wave JS leaves a dead node's entities available, frozen at their
+  last readings; only its `node_status` sensor says `dead`. Any "is this device
+  down" rule that reads entity states must also read `radio_liveness` (the
+  monitor, the panel's collapse, and the export roster's `unavailable_entities`),
+  or a dead node reads as healthy. Its card never offers Delete: Z-Wave refuses
+  to delete a node still in the controller; past the removal window it points to
+  Remove failed node instead.
 - **So is a repair about a failing integration.** Every open repair whose
   `issue_domain` has an integration error (HA's own reauth repair included)
   is named on that integration's card and linked from it (`repairs`), and gets

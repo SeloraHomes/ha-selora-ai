@@ -66,6 +66,7 @@ from .const import (
     TRANSIENT_INTEGRATIONS,
 )
 from .helpers import is_auth_failure
+from .radio_liveness import dead_radio_devices, is_dead_node_status
 
 if TYPE_CHECKING:
     from .health_store import HealthStore
@@ -425,6 +426,7 @@ class HealthMonitor:
                 prior_first_seen[sig["target"]] = seen
 
         ent_reg = er.async_get(self._hass)
+        dead_devices = dead_radio_devices(self._hass, ent_reg)
         offenders: dict[str, dict[str, Any]] = {}
         for state in self._hass.states.async_all():
             if not _in_scope(state.entity_id):
@@ -434,6 +436,16 @@ class HealthMonitor:
             if _is_transient(state.entity_id, ent_reg):
                 continue
             if _is_available(state.state):
+                if not dead_devices:
+                    continue
+                entry = ent_reg.async_get(state.entity_id)
+                dead_since = (
+                    dead_devices.get(entry.device_id) if entry and entry.device_id else None
+                )
+                if dead_since is not None:
+                    self._add_dead_node_offender(
+                        offenders, state, dead_since, prior_first_seen, now_ts
+                    )
                 continue
             # Usually-absent device (low availability ratio) — but ONLY skip it
             # when it's actively coming and going (a transient/roaming device
@@ -494,6 +506,29 @@ class HealthMonitor:
             area_of,
             severities,
         )
+
+    @staticmethod
+    def _add_dead_node_offender(
+        offenders: dict[str, dict[str, Any]],
+        state: State,
+        dead_since: float,
+        prior_first_seen: dict[str, float],
+        now_ts: float,
+    ) -> None:
+        """Flag an entity that still shows a value its dead node last sent.
+
+        The outage starts when the radio network marked the node dead, not at
+        the entity's ``last_changed`` (its last real reading, or boot), and
+        the persisted ``first_seen`` keeps that start across restarts.
+        """
+        anchor_ts = min(dead_since, prior_first_seen.get(state.entity_id, dead_since))
+        age = now_ts - anchor_ts
+        if age >= HEALTH_UNAVAILABLE_GRACE_SECS:
+            offenders[state.entity_id] = {
+                "state": state.state,
+                "unavailable_seconds": int(age),
+                "node_dead": True,
+            }
 
     def _keep_vanished_offline(
         self,
@@ -628,6 +663,8 @@ class HealthMonitor:
         # a plug's power at a steady 0 W stays quiet while its energy counter
         # or link quality keeps moving.
         ent_reg = er.async_get(self._hass)
+        # A dead node's readings are frozen; the offline signal already says so.
+        dead_devices = dead_radio_devices(self._hass, ent_reg)
         device_of: dict[str, str] = {}
         device_heard: dict[str, float] = {}
         for entity_id, track in self._tracks.items():
@@ -662,6 +699,8 @@ class HealthMonitor:
             if age < threshold:
                 continue
             device_id = device_of.get(entity_id)
+            if device_id in dead_devices:
+                continue
             if device_id is not None and now_ts - device_heard[device_id] < threshold:
                 continue
             offenders[entity_id] = {
@@ -1099,7 +1138,8 @@ def _device_unreachable(hass: HomeAssistant, ent_reg: er.EntityRegistry, device_
     A device with no primary entity falls back to "every entity unreachable".
     Disabled entities are ignored. "Unreachable" is ``unavailable`` OR
     ``unknown`` — neither proves the device responds, unlike a real reading
-    (idle/paused/42%).
+    (idle/paused/42%). A device whose radio network reports it dead is
+    unreachable whatever its entities show (:mod:`.radio_liveness`).
     """
     primary_total = 0
     primary_unreachable = 0
@@ -1107,6 +1147,8 @@ def _device_unreachable(hass: HomeAssistant, ent_reg: er.EntityRegistry, device_
     any_reachable = 0
     for entry in er.async_entries_for_device(ent_reg, device_id, include_disabled_entities=False):
         state = hass.states.get(entry.entity_id)
+        if is_dead_node_status(entry, state):
+            return True
         if state is None:
             # No state object: the integration isn't currently providing the
             # entity (removed / "no longer provided"). That doesn't prove

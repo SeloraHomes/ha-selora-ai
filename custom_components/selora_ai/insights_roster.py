@@ -46,6 +46,7 @@ from .const import (
 )
 from .helpers import device_config_entry_ids, device_entries, device_primary_config_entry
 from .matter_node import entry_matter_client
+from .radio_liveness import dead_radio_devices
 from .repairs_manager import repair_entity_ids, repair_target_domain
 from .system_log_export import redact
 
@@ -344,6 +345,10 @@ def build_home_roster(
     unavailable_total = 0  # enabled, visible entities with no usable state
     disabled_total = 0
     truncated = False
+    # A dead node's entities hold the last values it sent, so they would read
+    # as available and the device would count no unavailable entity
+    # (``radio_liveness``).
+    dead_devices = dead_radio_devices(hass, ent_reg)
 
     for ent in ent_reg.entities.values():
         if ent.config_entry_id:
@@ -362,7 +367,7 @@ def build_home_roster(
             available = False
         else:
             state_str = state_obj.state
-            available = _available(state_str)
+            available = _available(state_str) and ent.device_id not in dead_devices
 
         # Device-health rollups. "unavailable" means genuinely broken — an
         # ENABLED, visible entity with no usable state. Disabled entities are
