@@ -433,6 +433,27 @@ def _tool_set_hash() -> str:
     return hashlib.sha256(payload.encode()).hexdigest()[:8]
 
 
+async def server_info(hass: HomeAssistant) -> dict[str, Any]:
+    """Who this server is: ``initialize``'s ``serverInfo``, a modern result's ``_meta``."""
+    return {
+        "name": _MCP_SERVER_NAME,
+        "version": await _async_server_version(hass),
+        "icons": _MCP_SERVER_ICONS,
+    }
+
+
+def note_client(
+    hass: HomeAssistant, auth_ctx: SeloraAuthContext, user_agent: str, client_name: object
+) -> None:
+    """Remember the app a credential is used from, as its request names it."""
+    from .clients import note_seen, remember  # noqa: PLC0415
+
+    remember(hass, _credential_key(auth_ctx), user_agent, client_name)
+    # An installer's support session is their AI, not the household's.
+    if auth_ctx.session_id is None:
+        note_seen(hass, client_name)
+
+
 async def _jsonrpc_dispatch(
     hass: HomeAssistant,
     method: str,
@@ -448,22 +469,13 @@ async def _jsonrpc_dispatch(
     gets its whole budget again once admitted.
     """
     if method == "initialize":
-        from .clients import note_seen, remember  # noqa: PLC0415
-
         client_info = (params or {}).get("clientInfo")
         if isinstance(client_info, dict):
-            remember(hass, _credential_key(auth_ctx), user_agent, client_info.get("name"))
-            # An installer's support session is their AI, not the household's.
-            if auth_ctx.session_id is None:
-                note_seen(hass, client_info.get("name"))
+            note_client(hass, auth_ctx, user_agent, client_info.get("name"))
         return {
             "protocolVersion": _MCP_PROTOCOL_VERSION,
             "capabilities": {"tools": {}},
-            "serverInfo": {
-                "name": _MCP_SERVER_NAME,
-                "version": await _async_server_version(hass),
-                "icons": _MCP_SERVER_ICONS,
-            },
+            "serverInfo": await server_info(hass),
         }
     if method == "ping":
         return {}

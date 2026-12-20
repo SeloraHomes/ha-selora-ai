@@ -19,6 +19,7 @@ from ..const import (
     SELORA_JWT_ISSUER,
 )
 from ..selora_auth import AuthenticationError, SeloraAuthContext, authenticate_request
+from . import modern
 from .admission import refusal_result
 from .dispatch import _credential_key, _jsonrpc_dispatch
 from .protocol import (
@@ -39,7 +40,9 @@ _LOGGER = logging.getLogger(__name__)
 # so each view has an options() handler and on_response_prepare adds CORS
 # headers to all responses.
 
-_MCP_CORS_HEADERS = "Origin, Accept, Content-Type, Authorization, Mcp-Protocol-Version"
+_MCP_CORS_HEADERS = (
+    "Origin, Accept, Content-Type, Authorization, Mcp-Protocol-Version, Mcp-Method, Mcp-Name"
+)
 _MCP_CORS_METHODS = "GET, POST, OPTIONS"
 _MCP_CORS_MAX_AGE = "86400"
 
@@ -622,6 +625,17 @@ class SeloraAIMCPView(HomeAssistantView):
                 status=HTTPStatus.BAD_REQUEST,
             )
 
+        # A request naming its own protocol version is the 2026-07-28 era; its
+        # headers must agree with its body before anything runs.
+        meta = modern.request_meta(params)
+        if meta is not None:
+            try:
+                modern.check_request(meta, method, params or {}, request.headers)
+            except modern.ProtocolError as err:
+                return web.json_response(
+                    {"jsonrpc": "2.0", "id": req_id, "error": err.error()}, status=err.status
+                )
+
         # A tool call over the credential's budget is refused as a tool result
         # the model reads and waits on; a 429 looks like a broken server.
         if method == "tools/call":
@@ -635,22 +649,29 @@ class SeloraAIMCPView(HomeAssistantView):
                     f"Too many tool calls: this connection may make {_RATE_LIMIT_TOOL_CALLS} "
                     f"a minute. Wait {wait}s before the next one."
                 )
-                return web.json_response(
-                    {"jsonrpc": "2.0", "id": req_id, "result": refusal_result(message, wait)}
-                )
+                refusal = refusal_result(message, wait)
+                if meta is not None:
+                    refusal = {**refusal, "resultType": "complete"}
+                return web.json_response({"jsonrpc": "2.0", "id": req_id, "result": refusal})
 
         # Dispatch
         timeout = request_timeout(method, params)
         try:
             async with asyncio.timeout(timeout) as deadline:
-                result = await _jsonrpc_dispatch(
-                    hass,
-                    method,
-                    params,
-                    auth_ctx,
-                    user_agent=request.headers.get("User-Agent", ""),
-                    deadline=deadline,
-                )
+                user_agent = request.headers.get("User-Agent", "")
+                if meta is not None:
+                    result = await modern.dispatch(
+                        hass,
+                        method,
+                        params or {},
+                        auth_ctx,
+                        user_agent=user_agent,
+                        deadline=deadline,
+                    )
+                else:
+                    result = await _jsonrpc_dispatch(
+                        hass, method, params, auth_ctx, user_agent=user_agent, deadline=deadline
+                    )
         except TimeoutError:
             _LOGGER.warning("MCP request timed out after %ss", timeout)
             return web.json_response(
@@ -660,6 +681,10 @@ class SeloraAIMCPView(HomeAssistantView):
                     "error": {"code": -32000, "message": "Request timed out"},
                 },
                 status=HTTPStatus.GATEWAY_TIMEOUT,
+            )
+        except modern.ProtocolError as err:
+            return web.json_response(
+                {"jsonrpc": "2.0", "id": req_id, "error": err.error()}, status=err.status
             )
         except ValueError as exc:
             return web.json_response(
