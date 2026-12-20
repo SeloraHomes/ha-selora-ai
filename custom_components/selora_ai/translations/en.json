@@ -1410,7 +1410,7 @@
     "mcp_approval_kind_security_desc": "Locks, alarms, garage doors and gates",
     "mcp_approval_verb_security": "unlock, disarm or open",
     "mcp_approval_kind_removal": "Removing things",
-    "mcp_approval_kind_removal_desc": "Devices, entities, integrations, blueprints, cameras",
+    "mcp_approval_kind_removal_desc": "Devices, entities, integrations, blueprints, cameras, HACS downloads, files",
     "mcp_approval_verb_removal": "remove something",
     "mcp_approval_kind_restart": "Restarting Home Assistant",
     "mcp_approval_kind_restart_desc": "Every automation stops for about a minute",

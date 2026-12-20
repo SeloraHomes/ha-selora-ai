@@ -444,32 +444,74 @@ async def async_write(
     return result
 
 
-async def async_delete(hass: HomeAssistant, file: str) -> dict[str, Any]:
-    """Delete a text file, backing it up first."""
+def _content_fingerprint(text: str) -> str:
+    """What a delete was shown: the file's exact contents, hashed."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+async def async_delete(
+    hass: HomeAssistant, file: str, *, confirmed: bool, fingerprint: str | None = None
+) -> dict[str, Any]:
+    """Delete a text file, backing it up first; unconfirmed, say what would go.
+
+    A confirmed delete needs *fingerprint*, the preview's: a file edited since it
+    was shown is kept. With confirmations off, neither is needed.
+    """
+    from .command_policy_options import resolve_command_policy_options  # noqa: PLC0415
+
     try:
         path, rel = await _async_resolve(hass, file, write=True)
     except FileToolError as exc:
         return {"error": str(exc)}
     config_dir = Path(hass.config.config_dir)
 
-    def _delete() -> str:
+    def _current() -> str:
         _check_no_symlinks(config_dir, rel)
         if path.is_dir():
             raise FileToolError(f"{rel} is a folder; only files are deleted here.")
         old = fs_safety.read_exact(path)
         if old is None:
             raise FileToolError(f"{rel} does not exist.")
+        return old
+
+    def _delete() -> str:
+        old = _current()
+        if fingerprint and _content_fingerprint(old) != fingerprint:
+            raise FileToolError(
+                f"{rel} has changed since it was shown; nothing was deleted. Preview again."
+            )
         saved = fs_safety.backup(config_dir, _BACKUP_DIR, rel, old, _BACKUPS_KEPT)
         if not fs_safety.replace_if_unchanged(path, old, None):
             raise FileToolError(f"{rel} changed while it was being deleted; it was kept.")
         return saved
 
+    # A yes is to the contents that were shown: without their fingerprint a
+    # confirmed delete is previewed again, as an unconfirmed one is.
+    preview = resolve_command_policy_options(hass).approval_required and not (
+        confirmed and fingerprint
+    )
     try:
-        saved = await hass.async_add_executor_job(_delete)
+        if preview:
+            old = await hass.async_add_executor_job(_current)
+        else:
+            saved = await hass.async_add_executor_job(_delete)
     except (FileToolError, fs_safety.UnsafePathError) as exc:
         return {"error": str(exc)}
     except UnicodeDecodeError:
         return {"error": f"{rel} is not a text file; it cannot be deleted here."}
+    if preview:
+        return {
+            "requires_confirmation": True,
+            "file": sanitize_untrusted_text(rel, 200),
+            "size_bytes": len(old.encode("utf-8")),
+            "lines": old.count("\n") + (0 if old.endswith("\n") or not old else 1),
+            "fingerprint": _content_fingerprint(old),
+            "note": f"A copy is kept in {_BACKUP_DIR}/, so it can be written back.",
+            "reason": (
+                "Ask the user; once they agree, call again with confirmed=true and "
+                "this fingerprint."
+            ),
+        }
     manager = _access_manager(hass)
     if (
         _is_served_browser_code(rel)

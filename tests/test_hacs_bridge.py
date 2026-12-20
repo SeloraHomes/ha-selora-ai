@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from homeassistant.auth.models import User
 from homeassistant.components import websocket_api
@@ -302,18 +302,43 @@ async def test_a_command_hacs_never_answers_times_out(hass: HomeAssistant, hacs:
     hacs.silent_remove = True
 
     with patch.dict(hacs_bridge._TIMEOUTS, {"remove": 0.05}):
-        result = await _call(hass, "remove", repository="thomasloven/lovelace-card-mod")
+        result = await _call(
+            hass, "remove", repository="thomasloven/lovelace-card-mod", confirmed=True
+        )
 
     assert "did not answer" in result["error"]
 
 
 async def test_remove_needs_it_installed(hass: HomeAssistant, hacs: FakeHacs) -> None:
-    missing = await _call(hass, "remove", repository="custom-cards/button-card")
-    removed = await _call(hass, "remove", repository="thomasloven/lovelace-card-mod")
+    missing = await _call(hass, "remove", repository="custom-cards/button-card", confirmed=True)
+    removed = await _call(
+        hass, "remove", repository="thomasloven/lovelace-card-mod", confirmed=True
+    )
 
     assert "is not installed" in missing["error"]
     assert removed["removed"] is True
     assert hacs.sent("hacs/repository/remove")[-1]["repository"] == "200"
+
+
+async def test_remove_asks_first_and_says_what_goes(hass: HomeAssistant, hacs: FakeHacs) -> None:
+    asked = await _call(hass, "remove", repository="thomasloven/lovelace-card-mod")
+
+    assert asked["requires_confirmation"] is True
+    assert "stops showing" in asked["note"]
+    assert not hacs.sent("hacs/repository/remove")
+
+
+async def test_remove_runs_at_once_when_confirmations_are_off(
+    hass: HomeAssistant, hacs: FakeHacs
+) -> None:
+    relaxed = MagicMock(approval_required=False)
+    with patch(
+        "custom_components.selora_ai.command_policy_options.resolve_command_policy_options",
+        return_value=relaxed,
+    ):
+        removed = await _call(hass, "remove", repository="thomasloven/lovelace-card-mod")
+
+    assert removed["removed"] is True
 
 
 async def test_a_custom_repository_needs_confirmation(hass: HomeAssistant, hacs: FakeHacs) -> None:

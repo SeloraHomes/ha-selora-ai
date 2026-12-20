@@ -34,6 +34,12 @@ ha-mcp's file tools. All four are admin-only.
   always on a character boundary.
 - **Only a listing names a root folder.** A write to `www` while the folder is
   missing would create a FILE there and block every `/local/` file after it.
+- **A delete previews first** (`requires_confirmation`, with the file's size,
+  line count and `fingerprint`, a hash of its contents) and runs on
+  `confirmed=true`, like every removal over MCP, so a form or phone approval
+  covers it. The confirmed call must bring the preview's fingerprint (without
+  it, it is previewed again), and a file edited since it was shown is kept:
+  size and lines alone let a same-length edit through.
 - **Replacing needs `overwrite: true`; replace and delete back up first**
   (`.selora_ai/file_backups/`, last 5 per file). New files are 0644 — the web
   server and HA read them.

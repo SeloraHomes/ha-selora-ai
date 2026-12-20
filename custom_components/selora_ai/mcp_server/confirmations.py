@@ -58,7 +58,28 @@ CARRIED: dict[str, tuple[str, ...]] = {
 }
 CARRIED_TOKENS = frozenset(path[0] for path in CARRIED.values() if len(path) == 1)
 # Preview fields that are flags or repeat another field for the model.
-_NOT_SHOWN = frozenset({"requires_confirmation", "errors", "valid", "changed"})
+_NOT_SHOWN = frozenset(
+    {
+        "requires_confirmation",
+        "errors",
+        "valid",
+        "changed",
+        "preview",
+        "written",
+        "confirm_token_mismatch",
+        "diff_truncated",
+    }
+)
+# A preview's field shown whole, line by line, after the others: a file edit's
+# diff is what the person agrees to. The arguments it was made from are not
+# repeated beside it.
+_BLOCK = "diff"
+_SHOWN_BY_BLOCK = frozenset({"content"})
+_TOO_LONG = (
+    "This change is too long to show the person whole, and they would be agreeing "
+    "to what they cannot see, so it was not offered. Nothing was changed. Make it in "
+    "smaller edits: one key, or part of a long list, at a time."
+)
 # Prose a preview writes for the model: what the action does, then how to
 # confirm it. The person reads the first part.
 _PROSE = ("hint", "reason", "note")
@@ -207,6 +228,28 @@ def _message(
     Nothing is dropped unsaid: a list too long to show says how many it leaves
     out, and a message over Claude's limit says how many details it cut.
     """
+    return _render(title, arguments, preview, phone=phone)[0]
+
+
+def _too_long_to_agree(
+    title: str, arguments: Mapping[str, Any], preview: Mapping[str, Any]
+) -> bool:
+    """True when the preview's diff can't be shown whole, by the tool or the form.
+
+    A cut list of details still says what the action is; a cut diff leaves out
+    part of the very change the person would be agreeing to.
+    """
+    if not isinstance(preview.get(_BLOCK), str):
+        return False
+    return (
+        preview.get("diff_truncated") is True or _render(title, arguments, preview, phone=True)[1]
+    )
+
+
+def _render(
+    title: str, arguments: Mapping[str, Any], preview: Mapping[str, Any], *, phone: bool
+) -> tuple[str, bool]:
+    """The form's text, and whether the diff had to be cut to fit it."""
     lines = (
         [
             f"{title} — approve it on your phone first.",
@@ -222,7 +265,9 @@ def _message(
         if isinstance(text := preview.get(key), str) and (said := _for_the_person(text)):
             lines.append(said)
     lines.append("")
-    shown: set[str] = set()
+    block = preview.get(_BLOCK)
+    block = block if isinstance(block, str) and block.strip() else None
+    shown: set[str] = {_BLOCK, *(_SHOWN_BY_BLOCK if block else ())}
     for source in (arguments, preview):
         for key, value in source.items():
             if (
@@ -236,13 +281,23 @@ def _message(
                 continue
             shown.add(key)
             lines.append(f"- {key.replace('_', ' ')}: {_value(value)}")
+    block_start = len(lines) + 1
+    if block:
+        lines.extend(["", *block.rstrip("\n").split("\n")])
     kept: list[str] = []
+    cut_block = False
     for index, line in enumerate(lines):
         if sum(len(k) + 1 for k in kept) + len(line) > _MESSAGE_LIMIT - 60:
-            kept.append(f"({len(lines) - index} more details not shown here.)")
+            left = len(lines) - index
+            cut_block = bool(block)
+            kept.append(
+                f"({left} more lines of the change not shown here.)"
+                if block and index >= block_start
+                else f"({left} more details not shown here.)"
+            )
             break
         kept.append(line)
-    return "\n".join(kept).strip()
+    return "\n".join(kept).strip(), cut_block
 
 
 def _preview(result: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -317,6 +372,11 @@ async def call_tool(
 
     async def ask(preview: dict[str, Any]) -> dict[str, Any]:
         """A form about *preview*: tick to allow, or approve on the phone first."""
+        from .annotations import tool_annotations  # noqa: PLC0415
+
+        title = str(tool_annotations(name).get("title") or name)
+        if _too_long_to_agree(title, arguments, preview):
+            return _text_result({"error": _TOO_LONG})
         held = await _phone_gate(hass, dispatch, auth_ctx, user_agent, name, arguments)
         if held is None:
             return _ask(hass, dispatch, credential, name, arguments, preview)

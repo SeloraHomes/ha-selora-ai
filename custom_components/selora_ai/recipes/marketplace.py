@@ -145,7 +145,8 @@ async def async_remove_repositories(hass: HomeAssistant, repositories: list[str]
     """Remove each repository's files. Returns one message per failure."""
     failures: list[str] = []
     for repository in repositories:
-        result = await hacs_bridge.async_remove(hass, repository)
+        # The recipe's own downloads, on an uninstall the person asked for.
+        result = await hacs_bridge.async_remove(hass, repository, confirmed=True)
         if result.get("error"):
             failures.append(f"Couldn't remove {repository} from the Marketplace: {result['error']}")
     return failures

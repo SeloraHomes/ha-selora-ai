@@ -47,10 +47,16 @@ async def _tool_write_file(hass: HomeAssistant, arguments: dict[str, Any]) -> di
 
 
 async def _tool_delete_file(hass: HomeAssistant, arguments: dict[str, Any]) -> dict[str, Any]:
-    """Delete a text file outright (MCP clients run their own confirmation)."""
+    """Delete a text file, once the user confirmed it."""
     from ..config_files import async_delete  # noqa: PLC0415
+    from ..tool_executor import _opt_bool, _opt_str  # noqa: PLC0415
 
-    return await async_delete(hass, str(arguments.get("file", "")))
+    return await async_delete(
+        hass,
+        str(arguments.get("file", "")),
+        confirmed=_opt_bool(arguments.get("confirmed")) is True,
+        fingerprint=_opt_str(arguments.get("fingerprint")),
+    )
 
 
 async def _tool_request_file_access(

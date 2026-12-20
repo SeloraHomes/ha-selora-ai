@@ -41,10 +41,15 @@ async def _tool_hacs_install(hass: HomeAssistant, arguments: dict[str, Any]) -> 
 
 
 async def _tool_hacs_remove(hass: HomeAssistant, arguments: dict[str, Any]) -> dict[str, Any]:
-    """Uninstall a repository outright (MCP clients run their own confirmation)."""
+    """Uninstall a repository, once the user confirmed it."""
     from ..hacs_bridge import async_remove  # noqa: PLC0415
+    from ..tool_executor import _opt_bool  # noqa: PLC0415
 
-    return await async_remove(hass, str(arguments.get("repository", "")))
+    return await async_remove(
+        hass,
+        str(arguments.get("repository", "")),
+        confirmed=_opt_bool(arguments.get("confirmed")) is True,
+    )
 
 
 async def _tool_hacs_add_repository(

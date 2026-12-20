@@ -169,6 +169,14 @@ async def _approve(manager: FileAccessManager, request_id: str, minutes: int = 6
 # ── Flow ─────────────────────────────────────────────────────────────────
 
 
+async def _delete(hass: HomeAssistant, file: str) -> dict[str, Any]:
+    """Delete as an app does: preview, then confirm with the preview's fingerprint."""
+    asked = await config_files.async_delete(hass, file, confirmed=False)
+    return await config_files.async_delete(
+        hass, file, confirmed=True, fingerprint=asked["fingerprint"]
+    )
+
+
 async def test_browser_code_is_refused_and_points_to_the_request(
     hass: HomeAssistant, manager: FileAccessManager
 ) -> None:
@@ -295,7 +303,7 @@ async def test_a_clean_rewrite_or_a_delete_keeps_what_the_file_did(
     assert earlier == {"network", "external_url"}
 
     with caller_scope(True, credential=AGENT):
-        assert (await config_files.async_delete(hass, "www/selora/x.js"))["deleted"]
+        assert (await _delete(hass, "www/selora/x.js"))["deleted"]
     [write] = manager.snapshot()["grants"][0]["writes"]
     assert write["action"] == "deleted"
     assert {f["kind"] for f in write["findings"]} >= {"network", "external_url"}
@@ -703,7 +711,7 @@ async def test_an_installers_session_is_reported_to_connect(
     await manager.async_decide(request["request_id"], True, 30, installer.id, "Tech")
     await _write(hass, INSTALLER, "www/selora/selora-home.js")
     with caller_scope(True, credential=INSTALLER):
-        await config_files.async_delete(hass, "www/selora/selora-home.js")
+        await _delete(hass, "www/selora/selora-home.js")
     await manager.async_revoke(request["request_id"])
     await hass.async_block_till_done(wait_background_tasks=True)
 

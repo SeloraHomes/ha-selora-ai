@@ -1430,7 +1430,7 @@
     "mcp_approval_kind_security_desc": "Sloten, alarmen, garagedeuren en poorten",
     "mcp_approval_verb_security": "ontgrendelen, uitschakelen of openen",
     "mcp_approval_kind_removal": "Dingen verwijderen",
-    "mcp_approval_kind_removal_desc": "Apparaten, entiteiten, integraties, blueprints, camera's",
+    "mcp_approval_kind_removal_desc": "Apparaten, entiteiten, integraties, blueprints, camera's, HACS-downloads, bestanden",
     "mcp_approval_verb_removal": "iets verwijderen",
     "mcp_approval_kind_restart": "Home Assistant herstarten",
     "mcp_approval_kind_restart_desc": "Alle automatiseringen stoppen ongeveer een minuut",

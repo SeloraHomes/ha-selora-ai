@@ -20,8 +20,11 @@ Every write is guarded, in this order:
   other file.
 * **Preview first.** A call without ``confirm_token`` writes nothing and
   returns the unified diff plus a token bound to the file's current bytes and
-  the exact request; only the same request with that token writes. MCP has no
-  confirmation card, so this is the confirmation.
+  the exact request; only the same request with that token and
+  ``confirmed=true`` writes. The token binds the bytes; ``confirmed`` is the
+  person's yes, which an app with forms collects itself
+  (``mcp_server/confirmations.py``). Turning confirmations off
+  (``approval_required``) leaves the token alone enough.
 * **Backup, then check.** The file is backed up before it is written, and Home
   Assistant's own configuration check runs before and after: an edit that
   introduces a NEW error is rolled back from the backup. A file's backups are
@@ -886,6 +889,12 @@ async def _activate_restore(hass: HomeAssistant, kind: str, paths: list[str]) ->
     }
 
 
+def _approval_required(hass: HomeAssistant) -> bool:
+    from .command_policy_options import resolve_command_policy_options  # noqa: PLC0415
+
+    return resolve_command_policy_options(hass).approval_required
+
+
 async def async_edit(
     hass: HomeAssistant,
     *,
@@ -894,9 +903,10 @@ async def async_edit(
     action: str,
     content: str | None,
     confirm_token: str | None,
+    confirmed: bool = False,
     restore_from: str | None = None,
 ) -> dict[str, Any]:
-    """Preview an edit, or apply it when the preview's token comes back.
+    """Preview an edit, or apply it when the preview's token comes back confirmed.
 
     ``restore`` puts ``restore_from``, one of the file's own backups, back whole.
     """
@@ -952,30 +962,33 @@ async def async_edit(
         new_lf = new_text.replace("\r\n", "\n")
         diff, diff_truncated = _bounded(_diff(rel, old_lf, new_lf, style))
         expected = _token(rel, old_text, action, yaml_path, content)
-        if confirm_token != expected:
+        if confirm_token != expected or not (confirmed or not _approval_required(hass)):
             preview: dict[str, Any] = {
                 "preview": True,
+                "requires_confirmation": True,
                 "written": False,
                 "file": rel,
                 "diff": diff,
                 **({"diff_truncated": True} if diff_truncated else {}),
                 "confirm_token": expected,
-                "message": (
-                    "Nothing was written. Show the user this diff; once they agree, "
-                    "repeat the same call with confirm_token."
+                # A form shows the hint to the person, less the sentences telling
+                # the model how to confirm (mcp_server/confirmations.py).
+                "hint": (
+                    "Show the user this diff; once they agree, repeat the same call "
+                    "with confirm_token and confirmed=true."
                 ),
             }
             if diff_truncated:
                 # The token still covers the WHOLE edit; only the display is cut.
-                preview["message"] = (
-                    "Nothing was written. The diff is too long to show whole and was "
-                    "cut; show the user the part above and the key's full new content "
-                    "you are sending, and once they agree repeat the same call with "
-                    "confirm_token."
+                preview["hint"] = (
+                    "The diff is too long to show whole and was cut. Show the user the "
+                    "part above and the key's full new content you are sending; once "
+                    "they agree, repeat the same call with confirm_token and "
+                    "confirmed=true."
                 )
-            if confirm_token:
+            if confirm_token and confirm_token != expected:
                 preview["confirm_token_mismatch"] = True
-                preview["message"] = (
+                preview["hint"] = (
                     "The file changed since the preview, or the token was wrong. "
                     "Nothing was written; this is the fresh diff and token."
                 )

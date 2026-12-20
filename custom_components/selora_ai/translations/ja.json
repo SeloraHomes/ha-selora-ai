@@ -1410,7 +1410,7 @@
     "mcp_approval_kind_security_desc": "ロック、アラーム、ガレージドア、ゲート",
     "mcp_approval_verb_security": "解錠・警報解除・開放",
     "mcp_approval_kind_removal": "削除",
-    "mcp_approval_kind_removal_desc": "デバイス、エンティティ、統合、ブループリント、カメラ",
+    "mcp_approval_kind_removal_desc": "デバイス、エンティティ、統合、ブループリント、カメラ、HACSのダウンロード、ファイル",
     "mcp_approval_verb_removal": "何かを削除",
     "mcp_approval_kind_restart": "Home Assistantの再起動",
     "mcp_approval_kind_restart_desc": "すべての自動化が約1分間停止します",

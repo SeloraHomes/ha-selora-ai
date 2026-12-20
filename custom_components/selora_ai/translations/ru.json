@@ -1410,7 +1410,7 @@
     "mcp_approval_kind_security_desc": "Замки, сигнализации, гаражные двери и ворота",
     "mcp_approval_verb_security": "отпереть, снять с охраны или открыть",
     "mcp_approval_kind_removal": "Удаление",
-    "mcp_approval_kind_removal_desc": "Устройства, объекты, интеграции, чертежи, камеры",
+    "mcp_approval_kind_removal_desc": "Устройства, объекты, интеграции, чертежи, камеры, загрузки HACS, файлы",
     "mcp_approval_verb_removal": "что-то удалить",
     "mcp_approval_kind_restart": "Перезапуск Home Assistant",
     "mcp_approval_kind_restart_desc": "Все автоматизации останавливаются примерно на минуту",

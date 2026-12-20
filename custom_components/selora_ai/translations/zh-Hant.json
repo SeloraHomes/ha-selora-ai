@@ -1410,7 +1410,7 @@
     "mcp_approval_kind_security_desc": "門鎖、警報、車庫門和大門",
     "mcp_approval_verb_security": "解鎖、解除警戒或開啟",
     "mcp_approval_kind_removal": "移除項目",
-    "mcp_approval_kind_removal_desc": "裝置、實體、整合、藍圖、攝影機",
+    "mcp_approval_kind_removal_desc": "裝置、實體、整合、藍圖、攝影機、HACS 下載、檔案",
     "mcp_approval_verb_removal": "移除項目",
     "mcp_approval_kind_restart": "重新啟動 Home Assistant",
     "mcp_approval_kind_restart_desc": "所有自動化將停止約一分鐘",

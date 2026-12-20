@@ -76,7 +76,7 @@ async def _get(hass: HomeAssistant, **arguments: Any) -> dict[str, Any]:
 async def _apply(hass: HomeAssistant, **arguments: Any) -> dict[str, Any]:
     preview = await _set(hass, **arguments)
     assert preview.get("preview") is True, preview
-    return await _set(hass, **arguments, confirm_token=preview["confirm_token"])
+    return await _set(hass, **arguments, confirm_token=preview["confirm_token"], confirmed=True)
 
 
 # ── Read ────────────────────────────────────────────────────────────────────
@@ -120,7 +120,7 @@ async def test_a_preview_writes_nothing_and_the_token_applies_it(
     assert "+utility_meter:" in preview["diff"]
     assert (config_dir / "configuration.yaml").read_text() == CONFIG
 
-    applied = await _set(hass, **arguments, confirm_token=preview["confirm_token"])
+    applied = await _set(hass, **arguments, confirm_token=preview["confirm_token"], confirmed=True)
 
     assert applied["written"] is True
     written = (config_dir / "configuration.yaml").read_text()
@@ -143,7 +143,7 @@ async def test_a_token_from_before_a_change_writes_nothing(
     path = config_dir / "configuration.yaml"
     path.write_text(CONFIG + "\nrecorder:\n  purge_keep_days: 5\n", encoding="utf-8")
 
-    stale = await _set(hass, **arguments, confirm_token=preview["confirm_token"])
+    stale = await _set(hass, **arguments, confirm_token=preview["confirm_token"], confirmed=True)
 
     assert stale["confirm_token_mismatch"] is True
     assert stale["written"] is False
@@ -161,6 +161,7 @@ async def test_the_token_is_bound_to_the_exact_request(
         action="add",
         content="x: rm -rf /\n",
         confirm_token=preview["confirm_token"],
+        confirmed=True,
     )
 
     assert other["written"] is False
@@ -447,6 +448,7 @@ async def test_a_file_changed_during_the_check_is_not_overwritten(
             action="add",
             content="x: echo\n",
             confirm_token=preview["confirm_token"],
+            confirmed=True,
         )
 
     assert "changed while this edit was being checked" in result["error"]
@@ -531,6 +533,7 @@ async def test_a_rollback_never_erases_someone_elses_save(
             action="add",
             content="- method: GET\n",
             confirm_token=preview["confirm_token"],
+            confirmed=True,
         )
 
     assert "NOT rolled back" in result["error"]
@@ -657,6 +660,7 @@ async def test_a_huge_diff_is_cut_but_the_token_still_applies_the_whole_edit(
         action="add",
         content=commands,
         confirm_token=preview["confirm_token"],
+        confirmed=True,
     )
     assert applied["written"] is True
     assert "cmd_399:" in (config_dir / "configuration.yaml").read_text()
@@ -711,6 +715,7 @@ async def test_a_save_during_the_backup_is_not_overwritten(
             action="add",
             content="x: echo\n",
             confirm_token=preview["confirm_token"],
+            confirmed=True,
         )
 
     assert "changed while this edit was being checked" in result["error"]
@@ -915,6 +920,7 @@ async def test_a_crlf_file_keeps_its_line_endings(hass: HomeAssistant, config_di
         action="add",
         content="x: echo\n",
         confirm_token=preview["confirm_token"],
+        confirmed=True,
     )
 
     written = path.read_bytes().decode()
@@ -935,6 +941,7 @@ async def test_a_line_ending_only_change_invalidates_the_token(
         action="add",
         content="x: echo\n",
         confirm_token=preview["confirm_token"],
+        confirmed=True,
     )
 
     assert result["written"] is False
@@ -977,7 +984,11 @@ async def test_a_restore_puts_the_file_back_byte_for_byte(
     assert "hunter2" not in preview["diff"]
     assert "*** (changed)" in preview["diff"]
     restored = await _set(
-        hass, action="restore", backup=edited["backup"], confirm_token=preview["confirm_token"]
+        hass,
+        action="restore",
+        backup=edited["backup"],
+        confirm_token=preview["confirm_token"],
+        confirmed=True,
     )
 
     assert restored["written"] is True
@@ -1008,7 +1019,11 @@ async def test_a_restore_that_fails_the_check_is_rolled_back(
         config_yaml, "_config_errors", side_effect=[Counter(), Counter({"broken": 1})]
     ):
         result = await _set(
-            hass, action="restore", backup=edited["backup"], confirm_token=preview["confirm_token"]
+            hass,
+            action="restore",
+            backup=edited["backup"],
+            confirm_token=preview["confirm_token"],
+            confirmed=True,
         )
 
     assert result["written"] is False

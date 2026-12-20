@@ -1410,7 +1410,7 @@
     "mcp_approval_kind_security_desc": "Schlösser, Alarmanlagen, Garagentore und Tore",
     "mcp_approval_verb_security": "entriegeln, entschärfen oder öffnen",
     "mcp_approval_kind_removal": "Dinge entfernen",
-    "mcp_approval_kind_removal_desc": "Geräte, Entitäten, Integrationen, Blueprints, Kameras",
+    "mcp_approval_kind_removal_desc": "Geräte, Entitäten, Integrationen, Blueprints, Kameras, HACS-Downloads, Dateien",
     "mcp_approval_verb_removal": "etwas entfernen",
     "mcp_approval_kind_restart": "Home Assistant neu starten",
     "mcp_approval_kind_restart_desc": "Alle Automatisierungen stoppen für etwa eine Minute",

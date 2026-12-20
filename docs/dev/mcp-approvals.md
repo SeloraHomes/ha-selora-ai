@@ -9,7 +9,8 @@ don't want to rely on that.
 
 - **Four kinds** (`category_of`): installing code (HACS, apps, blueprints,
   dashboard resources), unlocking and opening (lock and alarm services, a cover
-  whose device class is garage or gate), removing things, restarting. Only a
+  whose device class is garage or gate), removing things (files and HACS
+  downloads included), restarting. Only a
   call that would RUN is gated: a confirmed one, or any one once the owner turned
   confirmations off (`approval_required`), since those run unconfirmed. Previews
   and everyday changes never ping a phone. The phone replaces the confirmation
