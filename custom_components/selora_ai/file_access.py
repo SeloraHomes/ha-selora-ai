@@ -33,11 +33,10 @@ import uuid
 
 from homeassistant.components import persistent_notification
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
-from homeassistant.util import slugify
 
+from .admin_push import async_admin_phone_services, async_push, async_push_all, push_data
 from .code_findings import Finding, summarize
 from .const import DOMAIN, PANEL_PATH
 from .helpers import CallerCredential, sanitize_untrusted_text
@@ -814,20 +813,7 @@ class FileAccessManager:
 
     async def _admin_phone_services(self) -> list[str]:
         """``notify`` services of the companion apps of active admin users."""
-        services = self._hass.services.async_services().get("notify", {})
-        phones = []
-        for entry in self._hass.config_entries.async_entries("mobile_app"):
-            name = entry.data.get("device_name")
-            user_id = entry.data.get("user_id")
-            if not name or not user_id:
-                continue
-            user = await self._hass.auth.async_get_user(user_id)
-            if user is None or not user.is_admin or not user.is_active:
-                continue
-            service = f"mobile_app_{slugify(str(name))}"
-            if service in services:
-                phones.append(service)
-        return phones
+        return await async_admin_phone_services(self._hass)
 
     async def _notify_request(self, request: dict[str, Any]) -> None:
         lang = _lang(self._hass)
@@ -842,18 +828,9 @@ class FileAccessManager:
             title=title,
             notification_id=f"selora_file_access_{request['id']}",
         )
-        data = {
-            "title": title,
-            "message": body,
-            "data": {
-                # iOS opens `url`, Android `clickAction`.
-                "url": link,
-                "clickAction": link,
-                "tag": f"selora_file_access_{request['id']}",
-                "group": "selora_file_access",
-                "push": {"interruption-level": "time-sensitive"},
-            },
-        }
+        data = push_data(
+            title, body, link, f"selora_file_access_{request['id']}", "selora_file_access"
+        )
         services = await self._admin_phone_services()
         if services:
             self._pushes[request["id"]] = self._hass.async_create_background_task(
@@ -862,13 +839,10 @@ class FileAccessManager:
             )
 
     async def _push_all(self, services: list[str], data: dict[str, Any]) -> None:
-        await asyncio.gather(*(self._push(service, data) for service in services))
+        await async_push_all(self._hass, services, data)
 
     async def _push(self, service: str, data: dict[str, Any]) -> None:
-        try:
-            await self._hass.services.async_call("notify", service, data, blocking=True)
-        except HomeAssistantError as exc:  # one phone failing must not stop the rest
-            _LOGGER.warning("Selora AI: could not notify %s: %s", service, exc)
+        await async_push(self._hass, service, data)
 
     def _clear_request_notifications(self, request: dict[str, Any]) -> None:
         persistent_notification.async_dismiss(self._hass, f"selora_file_access_{request['id']}")

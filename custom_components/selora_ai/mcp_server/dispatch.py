@@ -493,6 +493,10 @@ async def _jsonrpc_dispatch(
     if method == "tools/call":
         tool_name = (params or {}).get("name", "")
         arguments = (params or {}).get("arguments", {})
+        if (
+            held := await _phone_approval(hass, tool_name, arguments, auth_ctx, user_agent)
+        ) is not None:
+            return {"content": [dataclasses.asdict(MCPTextContent(text=json.dumps(held)))]}
         content = await _dispatch(
             hass,
             tool_name,
@@ -503,6 +507,45 @@ async def _jsonrpc_dispatch(
         )
         return {"content": [dataclasses.asdict(c) for c in content]}
     raise ValueError(f"Unknown method: {method}")
+
+
+async def _phone_approval(
+    hass: HomeAssistant,
+    tool_name: Any,
+    arguments: Any,
+    auth_ctx: SeloraAuthContext,
+    user_agent: str,
+) -> dict[str, Any] | None:
+    """Why a confirmed call waits for the owner's phone, or None to run it.
+
+    Checked here, on every confirmed call in either protocol era, so no path to
+    a tool skips it: a form's accept reaches the tool through this too.
+    """
+    from ..command_policy_options import resolve_command_policy_options  # noqa: PLC0415
+    from ..mcp_approvals import describe, manager  # noqa: PLC0415
+    from ..tool_executor import _opt_bool  # noqa: PLC0415
+
+    approvals = manager(hass)
+    if (
+        approvals is None
+        or not approvals.enabled
+        or not isinstance(tool_name, str)
+        or not isinstance(arguments, dict)
+        or not _can_access_tool(auth_ctx, tool_name)
+    ):
+        return None
+    # An unconfirmed call is a preview, unless the owner turned confirmations
+    # off: then it runs as it is, and must wait for the phone like a confirmed one.
+    if (
+        _opt_bool(arguments.get("confirmed")) is not True
+        and resolve_command_policy_options(hass).approval_required
+    ):
+        return None
+    credential = await _caller_credential(hass, auth_ctx, user_agent)
+    if (category := approvals.needs_approval(credential, tool_name, arguments)) is None:
+        return None
+    title = str(tool_annotations(tool_name).get("title") or tool_name)
+    return await approvals.async_ask(credential, category, describe(title, arguments))
 
 
 # ── Tool dispatch ──────────────────────────────────────────────────────────────

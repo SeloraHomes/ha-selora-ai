@@ -237,6 +237,8 @@ because the obvious implementation shipped and broke something quietly.
   read vs change tools.
 - `mcp-confirmations.md` — the person confirming a risky MCP call through a form
   (MCP 2026-07-28), signed retry state, what runs is what was shown.
+- `mcp-approvals.md` — owner opt-in: kinds of risky MCP call approved from a
+  phone, login session only, grants per app and kind.
 - `config-yaml.md` — editing configuration/package/theme YAML over MCP.
 - `config-files.md` — reading and writing www/, themes/, templates and dashboard files over MCP.
 - `file-access.md` — temporary browser-code access a person grants one MCP client,

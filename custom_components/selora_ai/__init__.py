@@ -6744,6 +6744,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await file_access.async_load()
     hass.data[DOMAIN]["file_access"] = file_access
 
+    # Which kinds of risky MCP call the owner approves from their phone
+    # (`mcp_approvals.py`); loaded before MCP serves so the choice holds at once.
+    from .mcp_approvals import ApprovalManager
+
+    mcp_approvals = ApprovalManager(hass)
+    await mcp_approvals.async_load()
+    hass.data[DOMAIN]["mcp_approvals"] = mcp_approvals
+
     # Schedule periodic discovery if enabled
     options = entry.options
     discovery_enabled = options.get(CONF_DISCOVERY_ENABLED, DEFAULT_DISCOVERY_ENABLED)
@@ -7435,6 +7443,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     file_access = hass.data[DOMAIN].pop("file_access", None)
     if file_access is not None:
         await file_access.async_unload()
+    mcp_approvals = hass.data[DOMAIN].pop("mcp_approvals", None)
+    if mcp_approvals is not None:
+        await mcp_approvals.async_unload()
 
     # Flush pending writes and cancel MCP token store deferred-save timer
     mcp_token_store = hass.data[DOMAIN].get("mcp_token_store")
