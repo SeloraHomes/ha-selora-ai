@@ -1424,7 +1424,8 @@
     "mcp_approval_gone": "Diese Anfrage wurde bereits beantwortet oder ist abgelaufen.",
     "mcp_approval_login_required": "Tun Sie dies in der Home-Assistant-App oder einem Browser, in dem Sie angemeldet sind – nicht mit einem Zugriffstoken.",
     "mcp_approval_allowed_toast": "Erlaubt",
-    "mcp_approval_denied_toast": "Nicht erlaubt"
+    "mcp_approval_denied_toast": "Nicht erlaubt",
+    "settings_mcp_compact_url_hint": "Für ein kleines Modell oder eine App, die die Anzahl der Tools begrenzt: Diese Adresse listet einige Tools auf und findet die übrigen per Suche."
   },
   "options": {
     "step": {

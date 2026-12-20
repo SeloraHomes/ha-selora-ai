@@ -1424,7 +1424,8 @@
     "mcp_approval_gone": "이 요청은 이미 응답되었거나 만료되었습니다.",
     "mcp_approval_login_required": "액세스 토큰이 아니라 Home Assistant 앱이나 로그인한 브라우저에서 하세요.",
     "mcp_approval_allowed_toast": "허용됨",
-    "mcp_approval_denied_toast": "허용 안 됨"
+    "mcp_approval_denied_toast": "허용 안 됨",
+    "settings_mcp_compact_url_hint": "작은 모델이나 도구 수를 제한하는 앱용: 이 주소는 몇 가지 도구만 표시하고 나머지는 검색으로 찾습니다."
   },
   "options": {
     "step": {

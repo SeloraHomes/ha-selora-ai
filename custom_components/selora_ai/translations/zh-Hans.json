@@ -1424,7 +1424,8 @@
     "mcp_approval_gone": "此请求已被回复或已过期。",
     "mcp_approval_login_required": "请在 Home Assistant 应用或已登录的浏览器中操作，而不是使用访问令牌。",
     "mcp_approval_allowed_toast": "已允许",
-    "mcp_approval_denied_toast": "未允许"
+    "mcp_approval_denied_toast": "未允许",
+    "settings_mcp_compact_url_hint": "适用于小型模型或限制工具数量的应用：此地址只列出少量工具，其余通过搜索查找。"
   },
   "options": {
     "step": {

@@ -1424,7 +1424,8 @@
     "mcp_approval_gone": "Questa richiesta ha già ricevuto risposta o è scaduta.",
     "mcp_approval_login_required": "Fallo dall'app Home Assistant o da un browser in cui hai effettuato l'accesso, non con un token di accesso.",
     "mcp_approval_allowed_toast": "Consentito",
-    "mcp_approval_denied_toast": "Non consentito"
+    "mcp_approval_denied_toast": "Non consentito",
+    "settings_mcp_compact_url_hint": "Per un modello piccolo, o un'app che limita il numero di strumenti: questo indirizzo elenca pochi strumenti e trova gli altri con la ricerca."
   },
   "options": {
     "step": {

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 from http import HTTPStatus
+import json
 import logging
 import math
 import time
+from typing import Any
 import weakref
 
 import aiohttp
@@ -19,7 +21,7 @@ from ..const import (
     SELORA_JWT_ISSUER,
 )
 from ..selora_auth import AuthenticationError, SeloraAuthContext, authenticate_request
-from . import modern
+from . import catalog, modern
 from .admission import refusal_result
 from .dispatch import _credential_key, _jsonrpc_dispatch
 from .protocol import (
@@ -636,6 +638,21 @@ class SeloraAIMCPView(HomeAssistantView):
                     {"jsonrpc": "2.0", "id": req_id, "error": err.error()}, status=err.status
                 )
 
+        # A call through a compact-catalog proxy is the call it carries, for
+        # everything from here: the timeout, admission, approvals and the form.
+        if method == "tools/call" and params:
+            try:
+                params = catalog.unwrap_call(params, auth_ctx)
+            except catalog.ProxyError as err:
+                refused: dict[str, Any] = {
+                    "content": [{"type": "text", "text": json.dumps({"error": str(err)})}],
+                    "isError": True,
+                }
+                if meta is not None:
+                    refused = {"resultType": "complete", **refused}
+                return web.json_response({"jsonrpc": "2.0", "id": req_id, "result": refused})
+        compact = request.query.get(catalog.QUERY_PARAM) == catalog.COMPACT
+
         # A tool call over the credential's budget is refused as a tool result
         # the model reads and waits on; a 429 looks like a broken server.
         if method == "tools/call":
@@ -667,10 +684,17 @@ class SeloraAIMCPView(HomeAssistantView):
                         auth_ctx,
                         user_agent=user_agent,
                         deadline=deadline,
+                        compact=compact,
                     )
                 else:
                     result = await _jsonrpc_dispatch(
-                        hass, method, params, auth_ctx, user_agent=user_agent, deadline=deadline
+                        hass,
+                        method,
+                        params,
+                        auth_ctx,
+                        user_agent=user_agent,
+                        deadline=deadline,
+                        compact=compact,
                     )
         except TimeoutError:
             _LOGGER.warning("MCP request timed out after %ss", timeout)

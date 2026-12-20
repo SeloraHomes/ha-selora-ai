@@ -21,6 +21,7 @@ from ..const import (
 )
 from ..helpers import CallerCredential
 from ..selora_auth import SeloraAuthContext
+from . import catalog
 from .access import FRIGATE_TOOLS, _can_access_tool, _check_tool_access, is_read_tool
 from .admission import Busy, admission, refusal
 from .annotations import tool_annotations
@@ -423,6 +424,18 @@ def _listed(tool: MCPTool) -> dict[str, Any]:
     }
 
 
+def _visible_tools(hass: HomeAssistant, auth_ctx: SeloraAuthContext) -> list[MCPTool]:
+    """The tools this credential may call, Frigate's only when Frigate is there."""
+    from ..frigate.client import frigate_available  # noqa: PLC0415
+
+    frigate = frigate_available(hass)
+    return [
+        t
+        for t in _TOOL_DEFINITIONS
+        if _can_access_tool(auth_ctx, t.name) and (frigate or t.name not in FRIGATE_TOOLS)
+    ]
+
+
 @functools.cache
 def _tool_set_hash() -> str:
     """Content hash of every tool definition; they are fixed once imported."""
@@ -462,37 +475,39 @@ async def _jsonrpc_dispatch(
     *,
     user_agent: str = "",
     deadline: asyncio.Timeout | None = None,
+    compact: bool = False,
 ) -> dict[str, Any]:
     """Dispatch a JSON-RPC method and return the result payload.
 
     *deadline* is the request's timeout; a tool call that waited for a slot
-    gets its whole budget again once admitted.
+    gets its whole budget again once admitted. *compact* lists the compact
+    catalog (:mod:`.catalog`) instead of every tool.
     """
     if method == "initialize":
         client_info = (params or {}).get("clientInfo")
         if isinstance(client_info, dict):
             note_client(hass, auth_ctx, user_agent, client_info.get("name"))
-        return {
+        result: dict[str, Any] = {
             "protocolVersion": _MCP_PROTOCOL_VERSION,
             "capabilities": {"tools": {}},
             "serverInfo": await server_info(hass),
         }
+        if compact:
+            result["instructions"] = catalog.INSTRUCTIONS
+        return result
     if method == "ping":
         return {}
     if method == "tools/list":
-        from ..frigate.client import frigate_available  # noqa: PLC0415
-
-        frigate = frigate_available(hass)
-        return {
-            "tools": [
-                _listed(t)
-                for t in _TOOL_DEFINITIONS
-                if _can_access_tool(auth_ctx, t.name) and (frigate or t.name not in FRIGATE_TOOLS)
-            ]
-        }
+        visible = _visible_tools(hass, auth_ctx)
+        if compact:
+            return {"tools": catalog.compact_listing(visible, _listed)}
+        return {"tools": [_listed(t) for t in visible]}
     if method == "tools/call":
         tool_name = (params or {}).get("name", "")
         arguments = (params or {}).get("arguments", {})
+        if tool_name == catalog.TOOL_SEARCH_TOOLS:
+            found = catalog.run_search(arguments, _visible_tools(hass, auth_ctx), _listed)
+            return {"content": [dataclasses.asdict(MCPTextContent(text=json.dumps(found)))]}
         if (
             held := await _phone_approval(hass, tool_name, arguments, auth_ctx, user_agent)
         ) is not None:
