@@ -145,7 +145,32 @@ async def test_kinds_of_action(hass: HomeAssistant) -> None:
     assert category_of(hass, "selora_restart_home_assistant", {}) == "restart"
     command = "selora_execute_command"
     assert category_of(hass, command, {"service": "lock.unlock"}) == "security"
-    assert category_of(hass, command, {"service": "Alarm_Control_Panel.disarm"}) == "security"
+    assert category_of(hass, command, {"service": "lock.open"}) == "security"
+    assert category_of(hass, command, {"service": "Alarm_Control_Panel.alarm_disarm"}) == "security"
+    # Locking and arming make the home safer: nothing to approve.
+    assert category_of(hass, command, {"service": "lock.lock"}) is None
+    assert category_of(hass, command, {"service": "alarm_control_panel.alarm_arm_away"}) is None
+    # Home Assistant's generic turn_on opens a cover.
+    assert (
+        category_of(
+            hass, command, {"service": "homeassistant.turn_on", "entity_id": "cover.garage"}
+        )
+        == "security"
+    )
+    assert (
+        category_of(hass, command, {"service": "cover.close_cover", "entity_id": "cover.garage"})
+        is None
+    )
+    # Tilt can open a gate too; only closing and stopping never ask.
+    for service in ("cover.open_cover_tilt", "cover.toggle_tilt", "cover.set_cover_tilt_position"):
+        assert (
+            category_of(hass, command, {"service": service, "entity_id": "cover.garage"})
+            == "security"
+        )
+    assert (
+        category_of(hass, command, {"service": "cover.stop_cover", "entity_id": "cover.garage"})
+        is None
+    )
     assert (
         category_of(hass, command, {"service": "cover.open_cover", "entity_id": "cover.garage"})
         == "security"

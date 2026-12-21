@@ -110,9 +110,10 @@ function targetIcon(host, target) {
 function renderAsked(host, req) {
   const summary = req.summary;
   if (!summary) {
-    return html`<blockquote class="file-access-reason">
-      ${req.action}
-    </blockquote>`;
+    // On one line: the quote keeps whitespace (pre-wrap), so a line break
+    // around the value showed as a blank line and an indent.
+    const action = req.action;
+    return html`<blockquote class="file-access-reason">${action}</blockquote>`;
   }
   const targets = Array.isArray(summary.targets) ? summary.targets : [];
   return html`
