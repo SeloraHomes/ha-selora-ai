@@ -1417,6 +1417,8 @@
     "mcp_approval_verb_restart": "重新啟動 Home Assistant",
     "mcp_approval_headline": "{agent} 想要{verb}",
     "mcp_approval_asked": "應用程式要求的操作",
+    "mcp_approval_details": "技術詳細資訊",
+    "mcp_approval_more": "以及另外 {count} 項",
     "mcp_approval_scope": "允許後，{agent} 可在接下來的 {minutes} 分鐘內{verb}，從這次開始。",
     "mcp_approval_allow": "允許",
     "mcp_approval_deny": "不允許",

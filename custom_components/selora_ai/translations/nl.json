@@ -1437,6 +1437,8 @@
     "mcp_approval_verb_restart": "Home Assistant herstarten",
     "mcp_approval_headline": "{agent} wil {verb}",
     "mcp_approval_asked": "Wat de app wil doen",
+    "mcp_approval_details": "Technische details",
+    "mcp_approval_more": "en nog {count}",
     "mcp_approval_scope": "Toestaan laat {agent} de komende {minutes} minuten {verb}, te beginnen hiermee.",
     "mcp_approval_allow": "Toestaan",
     "mcp_approval_deny": "Niet toestaan",

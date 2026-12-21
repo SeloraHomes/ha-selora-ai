@@ -10,6 +10,7 @@ import { usageStyles } from "./usage.css.js";
 import { insightsStyles } from "./insights.css.js";
 import { quickActionStyles } from "./quick-actions.css.js";
 import { fileAccessStyles } from "./file-access.css.js";
+import { mcpApprovalStyles } from "./mcp-approvals.css.js";
 import { recipeGridStyles } from "./recipes.css.js";
 import { dashboardsStyles } from "./dashboards.css.js";
 import { glassLayoutStyles } from "./glass-layout.css.js";
@@ -27,6 +28,7 @@ export {
   insightsStyles,
   quickActionStyles,
   fileAccessStyles,
+  mcpApprovalStyles,
   recipeGridStyles,
   dashboardsStyles,
   glassLayoutStyles,
@@ -45,6 +47,7 @@ export const allPanelStyles = [
   insightsStyles,
   quickActionStyles,
   fileAccessStyles,
+  mcpApprovalStyles,
   recipeGridStyles,
   dashboardsStyles,
   glassLayoutStyles,

@@ -1437,6 +1437,8 @@
     "mcp_approval_verb_restart": "újraindítani a Home Assistantot",
     "mcp_approval_headline": "{agent} szeretne {verb}",
     "mcp_approval_asked": "Amit az alkalmazás kért",
+    "mcp_approval_details": "Technikai részletek",
+    "mcp_approval_more": "és még {count}",
     "mcp_approval_scope": "Ha engedélyezed, {agent} a következő {minutes} percben {verb} tud, ezzel kezdve.",
     "mcp_approval_allow": "Engedélyezés",
     "mcp_approval_deny": "Elutasítás",
