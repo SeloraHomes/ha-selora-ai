@@ -13,6 +13,15 @@ timeline and lives in ``logbook_reader``):
   daily, monthly…) mean/min/max or change, kept long after the recorder purges
   the states. Only entities with a ``state_class`` have them, and an entity
   without them is told so rather than handed an empty list.
+* **summary** — the whole range reduced to totals: how long each state lasted,
+  how many changes, and for a sensor its min/max/time-weighted mean. "How long
+  was the heating on today?" is one number; paging a month of changes to add
+  it up costs the reader every row. It walks the range forward in capped
+  chunks without keeping them, and says where it stopped if even that runs out.
+
+A page is counted back from ``end``, so the answer's ``next_page`` pins both
+ends of the range: re-derived from ``hours`` the window would slide with the
+clock and the next page would skip or repeat rows.
 
 An entity that no longer exists still has its history, so it is not refused
 for having no current state; an id the recorder has never seen is.
@@ -22,6 +31,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 import logging
+import math
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.core import valid_entity_id
@@ -42,6 +52,7 @@ MAX_LIMIT = 200
 HISTORY_MAX_DAYS = 31
 STATISTICS_MAX_DAYS = 400
 DEFAULT_HOURS = 6.0
+SOURCES = ("history", "summary", "statistics", "logbook")
 
 PERIODS: dict[str, timedelta] = {
     "5minute": timedelta(minutes=5),
@@ -149,13 +160,14 @@ def _iso(when: datetime | float | None) -> str | None:
     return dt_util.as_local(when).isoformat()
 
 
+def _password(attributes: Any) -> bool:
+    return str((attributes or {}).get("mode", "")).lower() == "password"
+
+
 def _is_secret(hass: HomeAssistant, entity_id: str, rows: list[Any]) -> bool:
     """Password mode now, or in any recorded row: an entity since removed or
     switched out of password mode still recorded its secret while it was one.
     A text entity with neither to go by is treated as one."""
-
-    def _password(attributes: Any) -> bool:
-        return str((attributes or {}).get("mode", "")).lower() == "password"
 
     state = hass.states.get(entity_id)
     if state is not None and _password(state.attributes):
@@ -192,6 +204,27 @@ def _empty_note(hass: HomeAssistant, entity_id: str) -> str:
 # ── history ─────────────────────────────────────────────────────────────────
 
 
+def _read_rows(
+    hass: HomeAssistant, entity_id: str, since: datetime, end: datetime, opening_state: bool
+) -> list[Any]:
+    """At most ``_ROW_CAP + 1`` of an entity's state changes in [since, end],
+    oldest first. Attributes are read only for a text entity, whose password
+    mode decides what is shown."""
+    from homeassistant.components.recorder.history import (  # noqa: PLC0415
+        state_changes_during_period,
+    )
+
+    return state_changes_during_period(
+        hass,
+        since,
+        end,
+        entity_id,
+        no_attributes=entity_id.split(".", 1)[0] not in _TEXT_DOMAINS,
+        limit=_ROW_CAP + 1,
+        include_start_time_state=opening_state,
+    ).get(entity_id.lower(), [])
+
+
 def _fetch_changes(
     hass: HomeAssistant, entity_id: str, start: datetime, end: datetime
 ) -> tuple[list[Any], datetime | None]:
@@ -202,25 +235,11 @@ def _fetch_changes(
     than the cap is first narrowed — its start halved toward the end while the
     newer half still has changes — then walked forward in chunks of the cap,
     each starting after the last row read, keeping the newest. The second value
-    says where the range had to start, when it was narrowed. Attributes are
-    read only for a text entity, whose password mode decides what is shown.
+    says where the range had to start, when it was narrowed.
     """
-    from homeassistant.components.recorder.history import (  # noqa: PLC0415
-        state_changes_during_period,
-    )
-
-    keep_attributes = entity_id.split(".", 1)[0] in _TEXT_DOMAINS
 
     def _rows(since: datetime, opening_state: bool) -> list[Any]:
-        return state_changes_during_period(
-            hass,
-            since,
-            end,
-            entity_id,
-            no_attributes=not keep_attributes,
-            limit=_ROW_CAP + 1,
-            include_start_time_state=opening_state,
-        ).get(entity_id.lower(), [])
+        return _read_rows(hass, entity_id, since, end, opening_state)
 
     rows = _rows(start, True)
     if len(rows) <= _ROW_CAP:
@@ -312,10 +331,7 @@ def _rows_secret(entity_id: str, rows: list[Any], present: bool) -> bool:
     """Password mode recorded in any row — an entity since removed or switched
     out of password mode still recorded its secret while it was one. A text
     entity with no current state and no attributes to go by counts as one."""
-    if any(
-        str((getattr(row, "attributes", None) or {}).get("mode", "")).lower() == "password"
-        for row in rows
-    ):
+    if any(_password(getattr(row, "attributes", None)) for row in rows):
         return True
     return (
         not present
@@ -338,6 +354,244 @@ def _as_datetime(value: Any) -> datetime | None:
     if isinstance(value, int | float):
         return datetime.fromtimestamp(value, tz=UTC)
     return None
+
+
+# ── summary ─────────────────────────────────────────────────────────────────
+
+# States with no reading in them: time spent in them is listed, never averaged.
+_NO_READING: Final = frozenset({"unavailable", "unknown", ""})
+# Distinct states tallied per entity; past it, a new value's time and periods
+# are only added up (`states_untallied`). A sensor's every reading is a state,
+# and a month of them must not be kept in memory, not even as a set of names.
+_MAX_STATES: Final = 1000
+# A numeric entity with this many distinct values or a unit is a measurement,
+# read as min/max/mean; with fewer and no unit (a fan speed, a scene number)
+# the time in each value is the answer.
+_MEASUREMENT_VALUES: Final = 20
+
+
+class _Tally:
+    """One entity's range, reduced as its rows stream past."""
+
+    def __init__(self, start: datetime) -> None:
+        self.start = start
+        self.states: dict[str, list[float]] = {}  # value → [periods, seconds]
+        self.left_out_seconds = 0.0
+        self.left_out_periods = 0
+        self.changes = 0
+        self.first_change: datetime | None = None
+        self.last_change: datetime | None = None
+        self.opening: str | None = None
+        self.current: str | None = None
+        self.since: datetime | None = None
+        self.numbers: set[float] = set()
+        self.numeric_ok = True
+        self.low = math.inf
+        self.high = -math.inf
+        self.weighted = 0.0
+        self.measured_seconds = 0.0
+        self.secret = False
+        self.attributes_seen = False
+
+    def add(self, raw: Any, when: datetime) -> None:
+        value = str(raw if raw is not None else "")
+        if self.current is None and when <= self.start:
+            # The state the range opens on, recorded before it began.
+            self.opening = value
+        when = max(when, self.start)
+        if value == self.current:
+            return
+        if self.current is not None:
+            self._close(when)
+            if when > self.start:
+                self.changes += 1
+                self.first_change = self.first_change or when
+                self.last_change = when
+        if (
+            value not in self.states
+            and len(self.states) >= _MAX_STATES
+            # A sensor's few no-reading states are always listed: they are
+            # the time its mean leaves out.
+            and value.strip().casefold() not in _NO_READING
+        ):
+            self.left_out_periods += 1
+        else:
+            self.states.setdefault(value, [0, 0.0])[0] += 1
+        self.current, self.since = value, when
+
+    def finish(self, end: datetime) -> None:
+        if self.current is not None:
+            self._close(end)
+
+    def _close(self, until: datetime) -> None:
+        assert self.current is not None and self.since is not None
+        seconds = max((until - self.since).total_seconds(), 0.0)
+        if self.current in self.states:
+            self.states[self.current][1] += seconds
+        else:
+            self.left_out_seconds += seconds
+        if self.current.strip().casefold() in _NO_READING:
+            return
+        try:
+            number = float(self.current)
+        except ValueError:
+            self.numeric_ok = False
+            return
+        if not math.isfinite(number):
+            self.numeric_ok = False
+            return
+        if len(self.numbers) <= _MEASUREMENT_VALUES:
+            self.numbers.add(number)
+        self.low, self.high = min(self.low, number), max(self.high, number)
+        self.weighted += number * seconds
+        self.measured_seconds += seconds
+
+
+def _walk(
+    hass: HomeAssistant, entity_id: str, start: datetime, end: datetime, tally: _Tally
+) -> datetime | None:
+    """Feed every change in [start, end] to ``tally``, oldest first, in chunks
+    of ``_ROW_CAP`` never held together. Returns where it had to stop, if the
+    range holds more than ``_MAX_CHUNKS`` chunks.
+
+    The recorder reads strictly after ``since``, and several changes can share
+    a timestamp, so a chunk starting at the last row read would drop the rest
+    of its tie. Each chunk starts a microsecond before it instead and skips as
+    many rows at that timestamp as were already counted.
+    """
+    since, opening = start, True
+    last: datetime | None = None
+    at_last = 0
+    for _ in range(_MAX_CHUNKS):
+        chunk = _read_rows(hass, entity_id, since, end, opening)
+        repeated, progressed = at_last, False
+        for row in chunk:
+            attributes = getattr(row, "attributes", None)
+            tally.attributes_seen = tally.attributes_seen or bool(attributes)
+            tally.secret = tally.secret or _password(attributes)
+            when = _as_datetime(row.last_updated) or since
+            if last is not None and when < last:
+                continue
+            if when == last and repeated:
+                repeated -= 1
+                continue
+            tally.add(row.state, when)
+            progressed = True
+            at_last = at_last + 1 if when == last else 1
+            last = when
+        if len(chunk) <= _ROW_CAP:
+            return None
+        if not progressed or last is None:
+            # One timestamp holding more than a chunk: nothing to step past.
+            return last
+        since, opening = last - timedelta(microseconds=1), False
+    return last
+
+
+def _summary_entry(
+    tally: _Tally, start: datetime, end: datetime, limit: int, unit: str | None
+) -> dict[str, Any]:
+    span = (end - start).total_seconds()
+    recorded = sum(s for _, s in tally.states.values()) + tally.left_out_seconds
+    summary: dict[str, Any] = {}
+    if tally.secret:
+        summary["states"] = [{"state": _REDACTED, "seconds": round(recorded)}]
+        summary["note"] = "A password field: its values are withheld."
+        return summary
+    summary["changes"] = tally.changes
+    if tally.first_change is not None:
+        summary["first_change"] = _iso(tally.first_change)
+        summary["last_change"] = _iso(tally.last_change)
+    if tally.opening is not None:
+        # Unset when nothing was recorded at the start: the first later
+        # reading says nothing about the time before it.
+        summary["state_at_start"] = _state_value(tally.opening)
+    summary["state_at_end"] = _state_value(tally.current)
+    measured = (
+        tally.numeric_ok
+        and tally.measured_seconds > 0
+        and (unit is not None or len(tally.numbers) > _MEASUREMENT_VALUES)
+    )
+    if measured:
+        reading: dict[str, Any] = {
+            "min": round(tally.low, 3),
+            "max": round(tally.high, 3),
+            "mean": round(tally.weighted / tally.measured_seconds, 3),
+        }
+        if unit:
+            reading["unit"] = sanitize_untrusted_text(unit, 16)
+        summary["reading"] = reading
+    rows = [
+        (value, periods, seconds)
+        for value, (periods, seconds) in tally.states.items()
+        if not measured or value.strip().casefold() in _NO_READING
+    ]
+    rows.sort(key=lambda row: row[2], reverse=True)
+    summary["states"] = [
+        {
+            "state": _state_value(value),
+            "periods": int(periods),
+            "seconds": round(seconds),
+            "percent": round(100 * seconds / span, 1) if span else 0.0,
+        }
+        for value, periods, seconds in rows[:limit]
+    ]
+    if left_out := len(rows[limit:]):
+        summary["states_left_out"] = left_out
+    if tally.left_out_periods and not measured:
+        summary["states_untallied"] = {
+            "periods": tally.left_out_periods,
+            "seconds": round(tally.left_out_seconds),
+        }
+    if (unrecorded := span - recorded) >= 1:
+        summary["unrecorded_seconds"] = round(unrecorded)
+    return summary
+
+
+async def _summaries(
+    hass: HomeAssistant, ids: list[str], start: datetime, end: datetime, limit: int
+) -> list[dict[str, Any]]:
+    """Each entity's whole range reduced to totals, read off the event loop."""
+    from homeassistant.components.recorder import get_instance  # noqa: PLC0415
+
+    live = {entity_id: hass.states.get(entity_id) for entity_id in ids}
+
+    def _job() -> list[dict[str, Any]]:
+        results = []
+        for entity_id in ids:
+            state = live[entity_id]
+            tally = _Tally(start)
+            tally.secret = state is not None and _password(state.attributes)
+            stopped = _walk(hass, entity_id, start, end, tally)
+            until = stopped or end
+            tally.finish(until)
+            entry: dict[str, Any] = {"entity_id": entity_id}
+            if tally.current is None:
+                entry["summary"] = None
+                results.append(entry)
+                continue
+            if state is None and entity_id.split(".", 1)[0] in _TEXT_DOMAINS:
+                # Removed, with no recorded attributes to tell its mode: as
+                # in a history read, a text entity counts as a secret.
+                tally.secret = tally.secret or not tally.attributes_seen
+            unit = state.attributes.get("unit_of_measurement") if state else None
+            entry["summary"] = _summary_entry(tally, start, until, limit, unit)
+            if stopped is not None:
+                entry["range_end"] = _iso(stopped)
+                entry["range_note"] = (
+                    f"This entity changed more than {_ROW_CAP * _MAX_CHUNKS} times in "
+                    "the range, so the summary stops at range_end. Ask again from "
+                    "there, or use source='statistics' for a sensor."
+                )
+            results.append(entry)
+        return results
+
+    entries = await get_instance(hass).async_add_executor_job(_job)
+    for entry in entries:
+        if entry["summary"] is None:
+            entry["summary"] = {}
+            entry["note"] = _empty_note(hass, entry["entity_id"])
+    return entries
 
 
 # ── statistics ──────────────────────────────────────────────────────────────
@@ -445,10 +699,10 @@ async def _statistics(
 
 
 async def async_read_history(hass: HomeAssistant, arguments: dict[str, Any]) -> dict[str, Any]:
-    """Answer a history or statistics read; one entity reads flat, several as a list."""
+    """Answer a recorder read; one entity reads flat, several as a list."""
     source = str(arguments.get("source") or "history").strip().lower()
-    if source not in ("history", "statistics", "logbook"):
-        return {"error": "source must be 'history', 'statistics' or 'logbook'"}
+    if source not in SOURCES:
+        return {"error": f"source must be one of {', '.join(SOURCES)}"}
     if "recorder" not in hass.config.components:
         return {"error": "The recorder is not running, so there is no history."}
     if source == "logbook" and "logbook" not in hass.config.components:
@@ -480,6 +734,13 @@ async def async_read_history(hass: HomeAssistant, arguments: dict[str, Any]) -> 
         elif source == "history":
             start, end = _window(arguments, HISTORY_MAX_DAYS)
             entries = await _history(hass, ids, start, end, offset, limit)
+        elif source == "summary":
+            if offset:
+                raise _BadRequest(
+                    "A summary covers the whole range in one answer; it has no pages."
+                )
+            start, end = _window(arguments, HISTORY_MAX_DAYS)
+            entries = await _summaries(hass, ids, start, end, limit)
         else:
             period = str(arguments.get("period") or "hour").strip().lower()
             if period not in PERIODS:
@@ -513,8 +774,27 @@ async def async_read_history(hass: HomeAssistant, arguments: dict[str, Any]) -> 
             # The start too: re-derived from `hours`, it would drift with each
             # page instead of holding the range the caller asked for.
             result["next_page"] = {"start": result["start"], "end": next_end}
-    elif len(entries) == 1:
-        result.update(entries[0])
     else:
-        result["entities"] = entries
+        if offsets := [e["next_offset"] for e in entries if "next_offset" in e]:
+            # Rows are counted back from `end`: both ends pinned, the next page
+            # starts where this one stopped however long the caller waits.
+            # It is the whole next call: everything that shapes a page rides
+            # along, so following it alone reads the same kind of rows.
+            next_page: dict[str, Any] = {
+                "entity_ids": ids,
+                "source": source,
+                "start": result["start"],
+                "end": result["end"],
+                "offset": min(offsets),
+                "limit": limit,
+            }
+            if source == "statistics":
+                next_page["period"] = period
+                if asked_types := _types(arguments):
+                    next_page["statistic_types"] = sorted(asked_types)
+            result["next_page"] = next_page
+        if len(entries) == 1:
+            result.update(entries[0])
+        else:
+            result["entities"] = entries
     return result

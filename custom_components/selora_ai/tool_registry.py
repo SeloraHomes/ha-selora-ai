@@ -587,7 +587,10 @@ TOOL_GET_ENTITY_HISTORY = ToolDef(
     description=(
         "Read the recorder for up to 10 entities. source='history' (default): "
         "state changes in a range ('when did the door last open?'), newest "
-        "`limit` returned, `older` counts the rest. source='statistics': "
+        "`limit` returned, `older` counts the rest, next_page leads on. "
+        "source='summary': the range as totals — time and share in each state, "
+        "change count, a sensor's min/max/mean ('how long was the heating on "
+        "today?'). source='statistics': "
         "long-term per-period mean/min/max or change (energy used per day, "
         "monthly averages), for entities with a state_class. source='logbook': "
         "one timeline of what happened and what caused it (an automation, a "
@@ -623,8 +626,8 @@ TOOL_GET_ENTITY_HISTORY = ToolDef(
         ToolParam(
             name="source",
             type="string",
-            description="history (default), statistics or logbook.",
-            enum=("history", "statistics", "logbook"),
+            description="history (default), summary, statistics or logbook.",
+            enum=("history", "summary", "statistics", "logbook"),
         ),
         ToolParam(
             name="period",
@@ -642,7 +645,9 @@ TOOL_GET_ENTITY_HISTORY = ToolDef(
             ),
         ),
         ToolParam(
-            name="limit", type="integer", description="Rows per entity (default 50, max 200)."
+            name="limit",
+            type="integer",
+            description="Rows per entity, or states per summary (default 50, max 200).",
         ),
         ToolParam(
             name="offset", type="integer", description="Skip this many newest rows (paging)."

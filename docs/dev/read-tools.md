@@ -162,6 +162,23 @@ schema is derived from the chat one) read the recorder for up to 10 entities.
   chunks, keeping the newest; the answer carries
   `range_start` / `range_note`. Fetching every row of a month before paging put
   hundreds of thousands of `State` objects in memory on a busy sensor.
+- **A page is counted back from `end`, so `next_page` pins both ends** and
+  is the whole next call (entities, source, limit, period, statistic_types). With
+  the default `end` (now) a second call by `offset` counted from a later now:
+  rows recorded in between shifted the page and one was skipped or repeated.
+- **`source='summary'` is the range as totals, not rows**: time and share per
+  state, change count, a sensor's min/max/time-weighted mean. Adding up a
+  month of changes from pages cost the model every row for one number. It
+  walks the whole range forward in `_ROW_CAP` chunks it never keeps
+  (`_walk` / `_Tally`), up to `_MAX_CHUNKS`, and says where it stopped
+  (`range_end`) past that — a total over the newest part only would be wrong
+  without saying so.
+- **A summary is a reading only for a measurement**: every value numeric AND a
+  unit, or more than `_MEASUREMENT_VALUES` distinct values. A fan speed of
+  1/2/3 wants time per speed, not a mean. Unavailable/unknown time is listed,
+  never averaged; time before the first record is `unrecorded_seconds`, never
+  attributed. The tally keeps at most `_MAX_STATES` distinct values — a
+  sensor's every reading is a state.
 - **Statistics are the long answer.** States are purged after `purge_keep_days`;
   statistics are not. Defaults follow the dashboards: `change` for a meter
   (`has_sum`), mean/min/max for a measurement. An entity without a
