@@ -422,3 +422,106 @@ async def test_unloading_takes_down_pending_notifications(
     assert f"selora_mcp_approval_{request['request_id']}" not in notes
     clear.assert_awaited_once()
     assert approvals.snapshot()["requests"] == []
+
+
+# ── How a request reads ──────────────────────────────────────────────────────
+
+
+async def test_a_command_reads_as_home_assistant_names_it(hass: HomeAssistant) -> None:
+    """ "Execute command (entity id: lock.front_door; service: lock.unlock)" is
+    the exact call, kept for details; the person reads the service's own name
+    and each target's name and area."""
+    from homeassistant.helpers import area_registry as ar
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.selora_ai.mcp_approvals import async_summarize
+
+    area = ar.async_get(hass).async_create("Entrance")
+    entry = er.async_get(hass).async_get_or_create("lock", "demo", "front")
+    er.async_get(hass).async_update_entity(entry.entity_id, area_id=area.id)
+    hass.states.async_set(entry.entity_id, "locked", {"friendly_name": "Front Door"})
+
+    summary = await async_summarize(
+        hass,
+        "selora_execute_command",
+        "Execute command",
+        {"service": "alarm_control_panel.alarm_disarm", "entity_id": entry.entity_id},
+    )
+
+    # Home Assistant's own name for the service, whatever this core calls it
+    # ("Disarm", later "Disarm alarm"), never the fallback made from its id.
+    from homeassistant.helpers.translation import async_get_translations
+
+    names = await async_get_translations(hass, "en", "services", ["alarm_control_panel"])
+    assert summary["what"] == names["component.alarm_control_panel.services.alarm_disarm.name"]
+    assert summary["what"] != "Alarm disarm"
+    assert summary["targets"] == [
+        {"name": "Front Door", "id": entry.entity_id, "detail": "Entrance"}
+    ]
+    assert summary["more"] == 0
+
+
+async def test_many_targets_are_counted_not_listed(hass: HomeAssistant) -> None:
+    from custom_components.selora_ai.mcp_approvals import async_summarize
+
+    ids = [f"lock.door_{n}" for n in range(8)]
+    summary = await async_summarize(
+        hass,
+        "selora_execute_command",
+        "Execute command",
+        {"service": "lock.unlock", "entity_id": ids},
+    )
+
+    assert [t["name"] for t in summary["targets"]] == ids[:5]
+    assert summary["more"] == 3
+
+
+async def test_other_tools_name_what_they_act_on(hass: HomeAssistant) -> None:
+    from homeassistant.helpers import device_registry as dr
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.selora_ai.mcp_approvals import async_summarize
+
+    config = MockConfigEntry(domain="hue", title="Living room bridge")
+    config.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=config.entry_id, identifiers={("hue", "p1")}, name="Kitchen plug"
+    )
+
+    removal = await async_summarize(
+        hass, "selora_remove_device", "Remove device", {"device_id": device.id}
+    )
+    integration = await async_summarize(
+        hass, "selora_remove_integration", "Remove integration", {"entry_id": config.entry_id}
+    )
+    file = await async_summarize(
+        hass, "selora_delete_file", "Delete file", {"file": "www/old.js", "fingerprint": "x"}
+    )
+
+    assert removal == {"what": "Remove device", "targets": [{"name": "Kitchen plug"}], "more": 0}
+    assert integration["targets"] == [{"name": "Living room bridge", "detail": "hue"}]
+    assert file["targets"] == [{"name": "www/old.js"}]
+
+
+async def test_the_phone_reads_the_summary(hass: HomeAssistant, approvals: ApprovalManager) -> None:
+    await approvals.async_set_enabled(["security"])
+    with (
+        patch(
+            "custom_components.selora_ai.mcp_approvals.async_admin_phone_services",
+            AsyncMock(return_value=["mobile_app_phone"]),
+        ),
+        patch("custom_components.selora_ai.mcp_approvals.push_data") as push_data,
+        patch("custom_components.selora_ai.mcp_approvals.async_push_all", AsyncMock()),
+    ):
+        await approvals.async_ask(
+            CallerCredential(key="t1", kind="mcp_token", name=None, client="Claude Code"),
+            "security",
+            "Execute command (entity id: lock.front_door; service: lock.unlock)",
+            {"what": "Unlock", "targets": [{"name": "Front Door"}], "more": 0},
+        )
+        await hass.async_block_till_done()
+
+    body = push_data.call_args.args[1]
+    assert body == "Claude Code wants to unlock, disarm or open: Unlock Front Door"
+    [request] = approvals.snapshot()["requests"]
+    assert request["action"].startswith("Execute command (")

@@ -1417,6 +1417,8 @@
     "mcp_approval_verb_restart": "перезапустить Home Assistant",
     "mcp_approval_headline": "{agent} хочет {verb}",
     "mcp_approval_asked": "Что запросило приложение",
+    "mcp_approval_details": "Технические подробности",
+    "mcp_approval_more": "и ещё {count}",
     "mcp_approval_scope": "Если разрешить, {agent} сможет {verb} в течение следующих {minutes} мин., начиная с этого.",
     "mcp_approval_allow": "Разрешить",
     "mcp_approval_deny": "Не разрешать",

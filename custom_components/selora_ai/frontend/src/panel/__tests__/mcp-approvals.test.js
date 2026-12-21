@@ -96,6 +96,54 @@ describe("dialog", () => {
     expect(literals(tpl)).not.toContain("onerror");
   });
 
+  it("reads as what it does and on what, the exact call folded away", () => {
+    const h = host({
+      _mcpApprovalDialog: { id: "r1", gone: false },
+      _mcpApprovals: {
+        categories: ["security"],
+        enabled: ["security"],
+        minutes: 10,
+        requests: [
+          {
+            ...REQUEST,
+            category: "security",
+            action:
+              "Execute command (entity id: lock.front_door; service: lock.unlock)",
+            summary: {
+              what: "Unlock",
+              targets: [
+                {
+                  name: "Front Door",
+                  id: "lock.front_door",
+                  detail: "Entrance",
+                },
+                { name: "<b>Back</b> door" },
+              ],
+              more: 2,
+            },
+          },
+        ],
+      },
+    });
+    const tpl = renderMcpApprovalDialog(h);
+    const text = flatten(tpl);
+    expect(text).toContain("Unlock");
+    expect(text).toContain("Front Door");
+    expect(text).toContain("Entrance");
+    expect(text).toContain("and 2 more");
+    expect(text).toMatch(
+      /<details[\s\S]*Technical details[\s\S]*service: lock\.unlock/,
+    );
+    expect(literals(tpl)).not.toContain("<b>Back</b>");
+  });
+
+  it("falls back to the exact call for a request without a summary", () => {
+    const h = host({ _mcpApprovalDialog: { id: "r1", gone: false } });
+    const text = flatten(renderMcpApprovalDialog(h));
+    expect(text).toContain("Remove device (device id: d1)");
+    expect(text).not.toContain("Technical details");
+  });
+
   it("says when the request is gone", () => {
     const h = host({ _mcpApprovalDialog: { id: "other", gone: false } });
     expect(flatten(renderMcpApprovalDialog(h))).toContain(

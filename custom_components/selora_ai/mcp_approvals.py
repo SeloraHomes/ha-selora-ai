@@ -19,11 +19,13 @@ import asyncio
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 import logging
+import re
 from typing import TYPE_CHECKING, Any, Final
 import uuid
 
 from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 
@@ -188,6 +190,111 @@ def describe(title: str, arguments: Mapping[str, Any]) -> str:
     return sanitize_untrusted_text(text, _SUMMARY_LIMIT)
 
 
+# Targets named before "and N more": a room's locks are still one glance.
+_MAX_TARGETS: Final = 5
+# Arguments naming what a non-entity call acts on. Read as the app sent them.
+_SUBJECT_ARGS: Final = ("file", "repository", "slug", "camera", "url", "path", "resource")
+_SLUG: Final = re.compile(r"[a-z0-9_]+")
+
+
+async def async_summarize(
+    hass: HomeAssistant, tool: str, title: str, arguments: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The call as a person reads it: what it does — a service by Home
+    Assistant's own translated name — and on what, each target by its name
+    and area. ``describe`` keeps the exact call for anyone who wants it."""
+    what = title
+    if tool == _EXECUTE_COMMAND:
+        what = await _service_name(hass, str(arguments.get("service") or ""))
+    targets = [_entity_target(hass, entity_id) for entity_id in _targets(arguments)]
+    if isinstance(device_id := arguments.get("device_id"), str) and device_id:
+        targets.append(_device_target(hass, device_id))
+    if isinstance(entry_id := arguments.get("entry_id"), str) and entry_id:
+        targets.append(_entry_target(hass, entry_id))
+    for key in _SUBJECT_ARGS:
+        if isinstance(value := arguments.get(key), str) and value.strip():
+            targets.append({"name": sanitize_untrusted_text(value, 160)})
+    return {
+        "what": sanitize_untrusted_text(what, 80),
+        "targets": targets[:_MAX_TARGETS],
+        "more": max(len(targets) - _MAX_TARGETS, 0),
+    }
+
+
+async def _service_name(hass: HomeAssistant, service: str) -> str:
+    domain, _, name = service.strip().lower().partition(".")
+    if not (_SLUG.fullmatch(domain) and _SLUG.fullmatch(name)):
+        return service
+    from homeassistant.helpers.translation import async_get_translations  # noqa: PLC0415
+
+    try:
+        strings = await async_get_translations(hass, hass.config.language, "services", [domain])
+    except HomeAssistantError:
+        strings = {}
+    return strings.get(f"component.{domain}.services.{name}.name") or (
+        name.replace("_", " ").capitalize()
+    )
+
+
+def _area_name(hass: HomeAssistant, area_id: str | None) -> str | None:
+    from homeassistant.helpers import area_registry as ar  # noqa: PLC0415
+
+    area = ar.async_get(hass).async_get_area(area_id) if area_id else None
+    return area.name if area is not None else None
+
+
+def _with_detail(target: dict[str, Any], detail: str | None) -> dict[str, Any]:
+    if detail:
+        target["detail"] = sanitize_untrusted_text(detail, 80)
+    return target
+
+
+def _entity_target(hass: HomeAssistant, entity_id: str) -> dict[str, Any]:
+    """Its name and area as the person knows them; an entity already gone
+    (a removal) is named from its registry entry."""
+    from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
+    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+
+    entity_id = sanitize_untrusted_text(entity_id, 255)
+    entry = er.async_get(hass).async_get(entity_id)
+    state = hass.states.get(entity_id)
+    name = (state.attributes.get("friendly_name") if state else None) or (
+        (entry.name or entry.original_name) if entry else None
+    )
+    area_id = entry.area_id if entry else None
+    if entry is not None and area_id is None and entry.device_id:
+        device = dr.async_get(hass).async_get(entry.device_id)
+        area_id = device.area_id if device else None
+    target = {"name": sanitize_untrusted_text(name or entity_id, 120), "id": entity_id}
+    return _with_detail(target, _area_name(hass, area_id))
+
+
+def _device_target(hass: HomeAssistant, device_id: str) -> dict[str, Any]:
+    from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
+
+    device = dr.async_get(hass).async_get(device_id)
+    if device is None:
+        return {"name": sanitize_untrusted_text(device_id, 80)}
+    name = device.name_by_user or device.name or device_id
+    target = {"name": sanitize_untrusted_text(name, 120)}
+    return _with_detail(target, _area_name(hass, device.area_id))
+
+
+def _entry_target(hass: HomeAssistant, entry_id: str) -> dict[str, Any]:
+    entry = hass.config_entries.async_get_entry(entry_id)
+    if entry is None:
+        return {"name": sanitize_untrusted_text(entry_id, 80)}
+    return _with_detail({"name": sanitize_untrusted_text(entry.title, 120)}, entry.domain)
+
+
+def readable(summary: Mapping[str, Any]) -> str:
+    """One line of a summary, for the notification: "Unlock Front Door"."""
+    names = ", ".join(str(t["name"]) for t in summary.get("targets", []))
+    if more := summary.get("more"):
+        names = f"{names} +{more}"
+    return f"{summary['what']} {names}".strip()
+
+
 class ApprovalManager:
     """The owner's choice of gated kinds, pending requests and live grants."""
 
@@ -267,9 +374,16 @@ class ApprovalManager:
         return category
 
     async def async_ask(
-        self, credential: CallerCredential, category: str, action: str
+        self,
+        credential: CallerCredential,
+        category: str,
+        action: str,
+        summary: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Ask the admins, or report the request already asked or answered."""
+        """Ask the admins, or report the request already asked or answered.
+
+        *action* is the exact call; *summary* (``async_summarize``) is what
+        the person reads first."""
         now = _now()
         for request in self._requests.values():
             if request["credential"] != credential.key or request["category"] != category:
@@ -308,6 +422,7 @@ class ApprovalManager:
             "agent_client": client,
             "category": category,
             "action": sanitize_untrusted_text(action, _SUMMARY_LIMIT),
+            "summary": summary,
             "minutes": GRANT_MINUTES,
             "created_at": _iso(now),
             "expires_at": _iso(now + REQUEST_TTL),
@@ -418,7 +533,7 @@ class ApprovalManager:
         body = _BODY_BY_LANG[lang].format(
             agent=request["agent"],
             category=_CATEGORY_BY_LANG[lang][request["category"]],
-            action=request["action"],
+            action=readable(request["summary"]) if request["summary"] else request["action"],
         )
         persistent_notification.async_create(
             self._hass,

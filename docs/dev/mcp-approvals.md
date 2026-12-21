@@ -41,5 +41,15 @@ don't want to rely on that.
   need to survive one, unlike file access, whose agent may restart on purpose.
 - **An installer's support session is exempt**: the homeowner lent the hub to
   them as an admin, and the pushes would land on the homeowner's phone mid-install.
-- **The dialog shows the app's request as its words** (the tool's title and
-  arguments, escaped, in a quote), never as Selora's explanation.
+- **The request reads as Home Assistant names things** (`async_summarize`): the
+  service by its own translated name ("Disarm alarm", not `alarm_disarm`), each
+  target by its name and area from the registries, at most `_MAX_TARGETS` then
+  "and N more"; devices and integrations by their names; a file, repository or
+  URL as the app sent it. The exact call (`describe`) is folded under
+  "Technical details". "Execute command (entity id: lock.front_door; service:
+  lock.unlock)" was the whole dialog, and people approve what they can read.
+  The phone notification reads the summary too (`readable`), so a service's
+  `data` (an alarm code) never reaches a lock screen.
+- **What the app sent stays a value, set apart as its request**: every
+  string is escaped, and the summary names only what the call already
+  targets, never why — that would be Selora vouching for it.

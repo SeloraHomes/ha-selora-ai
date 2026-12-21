@@ -2,13 +2,16 @@
 // Server and the approval dialog a push opens. Calls live in
 // mcp-approvals-actions.js.
 //
-// The app name and the action text are what the agent sent. They are only
-// ever interpolated as Lit text values — escaped — and the action is set
+// The request reads as Home Assistant names things: the service ("Unlock")
+// and each target by its name and area, resolved by the backend. The exact
+// call the app sent stays one tap away under "Technical details". Everything
+// shown is only ever interpolated as Lit text values — escaped — and set
 // apart as what the app asked for, so it cannot pass for Selora's own words.
 import { html } from "lit";
 
 import { renderCardHeading } from "../shared/card-heading.js";
 import { interpolate } from "../shared/i18n.js";
+import { DOMAIN_ICONS } from "./entity-link.js";
 import { agentLabel, connectedWith } from "./render-file-access.js";
 
 export const KINDS = {
@@ -95,6 +98,64 @@ export function renderMcpApprovalSettings(host) {
   `;
 }
 
+function targetIcon(host, target) {
+  const icon =
+    (target.id && host.hass?.states?.[target.id]?.attributes?.icon) ||
+    (target.id && DOMAIN_ICONS[target.id.split(".", 1)[0]]) ||
+    "mdi:circle-small";
+  return html`<ha-icon .icon=${icon}></ha-icon>`;
+}
+
+/** What the app asked for, plainly, with the exact call folded away. */
+function renderAsked(host, req) {
+  const summary = req.summary;
+  if (!summary) {
+    return html`<blockquote class="file-access-reason">
+      ${req.action}
+    </blockquote>`;
+  }
+  const targets = Array.isArray(summary.targets) ? summary.targets : [];
+  return html`
+    <div class="mcp-approval-asked">
+      <div class="mcp-approval-what">${summary.what}</div>
+      ${
+        targets.length
+          ? html`<ul class="mcp-approval-targets">
+              ${targets.map(
+                (target) => html`
+                  <li>
+                    ${targetIcon(host, target)}
+                    <span class="mcp-approval-target-name">${target.name}</span>
+                    ${
+                      target.detail
+                        ? html`<span class="mcp-approval-target-detail"
+                            >${target.detail}</span
+                          >`
+                        : ""
+                    }
+                  </li>
+                `,
+              )}
+            </ul>`
+          : ""
+      }
+      ${
+        summary.more
+          ? html`<div class="mcp-approval-more">
+              ${t(host, ["mcp_approval_more", "and {count} more"], {
+                count: summary.more,
+              })}
+            </div>`
+          : ""
+      }
+    </div>
+    <details class="mcp-approval-details">
+      <summary>${host._t("mcp_approval_details", "Technical details")}</summary>
+      <code>${req.action}</code>
+    </details>
+  `;
+}
+
 function renderRequest(host, req, minutes) {
   const kind = KINDS[req.category] || KINDS.removal;
   const who = req.agent_client || agentLabel(host, req);
@@ -115,7 +176,7 @@ function renderRequest(host, req, minutes) {
     <div class="file-access-section-label">
       ${host._t("mcp_approval_asked", "What the app asked to do")}
     </div>
-    <blockquote class="file-access-reason">${req.action}</blockquote>
+    ${renderAsked(host, req)}
     <div class="file-access-risk">
       <ha-icon icon="mdi:timer-outline"></ha-icon>
       <span>

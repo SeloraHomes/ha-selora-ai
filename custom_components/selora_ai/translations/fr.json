@@ -1417,6 +1417,8 @@
     "mcp_approval_verb_restart": "redémarrer Home Assistant",
     "mcp_approval_headline": "{agent} veut {verb}",
     "mcp_approval_asked": "Ce que l'app a demandé",
+    "mcp_approval_details": "Détails techniques",
+    "mcp_approval_more": "et {count} de plus",
     "mcp_approval_scope": "Autoriser permet à {agent} de {verb} pendant les {minutes} prochaines minutes, à commencer par ceci.",
     "mcp_approval_allow": "Autoriser",
     "mcp_approval_deny": "Ne pas autoriser",
