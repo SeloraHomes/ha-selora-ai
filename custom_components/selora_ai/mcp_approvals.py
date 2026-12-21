@@ -65,7 +65,18 @@ _TOOL_CATEGORY: Final[dict[str, str]] = {
     "selora_delete_file": "removal",
     "selora_restart_home_assistant": "restart",
 }
-_SECURITY_DOMAINS: Final = frozenset({"lock", "alarm_control_panel"})
+# Services that leave the home less secure. Locking and arming make it more
+# so: asking for them as "unlock, disarm or open" misdescribed the request.
+_UNSECURING_SERVICES: Final = frozenset(
+    {"lock.unlock", "lock.open", "alarm_control_panel.alarm_disarm"}
+)
+# For a garage door or gate, every cover service asks except these, which
+# can only shut or hold it: tilt, position and any service core adds later
+# may open it. Home Assistant maps its generic turn_on and toggle to opening.
+_SAFE_COVER_SERVICES: Final = frozenset(
+    {"cover.close_cover", "cover.close_cover_tilt", "cover.stop_cover", "cover.stop_cover_tilt"}
+)
+_GENERIC_OPENING: Final = frozenset({"homeassistant.turn_on", "homeassistant.toggle"})
 _OPENING_CLASSES: Final = frozenset({"garage", "gate"})
 _EXECUTE_COMMAND: Final = "selora_execute_command"
 
@@ -162,10 +173,12 @@ def category_of(hass: HomeAssistant, tool: str, arguments: Mapping[str, Any]) ->
     if tool != _EXECUTE_COMMAND:
         return _TOOL_CATEGORY.get(tool)
     service = str(arguments.get("service") or "").strip().lower()
-    domain = service.partition(".")[0]
-    if domain in _SECURITY_DOMAINS:
+    if service in _UNSECURING_SERVICES:
         return "security"
-    if domain == "cover":
+    opens_cover = (
+        service.startswith("cover.") and service not in _SAFE_COVER_SERVICES
+    ) or service in _GENERIC_OPENING
+    if opens_cover:
         for entity_id in _targets(arguments):
             state = hass.states.get(entity_id)
             if state is not None and state.attributes.get("device_class") in _OPENING_CLASSES:

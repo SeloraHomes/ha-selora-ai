@@ -8,8 +8,10 @@ default, as in ha-mcp: nobody is pinged until they opt in. The form in the app
 don't want to rely on that.
 
 - **Four kinds** (`category_of`): installing code (HACS, apps, blueprints,
-  dashboard resources), unlocking and opening (lock and alarm services, a cover
-  whose device class is garage or gate), removing things (files and HACS
+  dashboard resources), unlocking and opening (unlocking or opening a lock,
+  disarming an alarm, any cover service but closing and stopping on a garage
+  door or gate — tilt and position can open one, and so can
+  `homeassistant.turn_on`/`toggle`, which core maps to opening a cover; locking and arming make the home safer and are never asked), removing things (files and HACS
   downloads included), restarting. Only a
   call that would RUN is gated: a confirmed one, or any one once the owner turned
   confirmations off (`approval_required`), since those run unconfirmed. Previews

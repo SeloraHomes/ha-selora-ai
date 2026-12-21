@@ -142,6 +142,9 @@ describe("dialog", () => {
     const text = flatten(renderMcpApprovalDialog(h));
     expect(text).toContain("Remove device (device id: d1)");
     expect(text).not.toContain("Technical details");
+    // The quote keeps whitespace: nothing may sit around the app's words.
+    expect(text).toMatch(/file-access-reason">[^\s]/);
+    expect(text).toMatch(/[^\s]<\/blockquote>/);
   });
 
   it("says when the request is gone", () => {
