@@ -78,7 +78,19 @@ _SAFE_COVER_SERVICES: Final = frozenset(
 )
 _GENERIC_OPENING: Final = frozenset({"homeassistant.turn_on", "homeassistant.toggle"})
 _OPENING_CLASSES: Final = frozenset({"garage", "gate"})
+# What a scene member may be stored as and still leave the home as secure.
+_LOCKED_STATES: Final = frozenset({"locked", "locking"})
+_DISARMED_STATES: Final = frozenset({"disarmed", "disarming"})
+_CLOSED_STATES: Final = frozenset({"closed", "closing"})
+_COVER_POSITIONS: Final = ("current_position", "current_tilt_position")
+# An update entity's install downloads and runs a new version: a HACS
+# integration's code, an app's image, a device's firmware.
+_INSTALLING_SERVICES: Final = frozenset({"update.install"})
 _EXECUTE_COMMAND: Final = "selora_execute_command"
+_ACTIVATE_SCENE: Final = "selora_activate_scene"
+# Services that activate a scene they target; core maps its generic turn_on
+# to the scene's own.
+SCENE_ACTIVATING: Final = frozenset({"scene.turn_on", *_GENERIC_OPENING})
 
 # Notification text by language; the panel has its own copy in translations/.
 _TITLE_BY_LANG: Final = {
@@ -168,12 +180,106 @@ def _targets(arguments: Mapping[str, Any]) -> list[str]:
     return []
 
 
+def _opening_cover(hass: HomeAssistant, entity_id: str, attributes: Mapping[str, Any]) -> bool:
+    live = hass.states.get(entity_id)
+    device_class = (live.attributes if live is not None else attributes).get("device_class")
+    return device_class in _OPENING_CLASSES
+
+
+def _stored_state(value: Any) -> tuple[str, Mapping[str, Any]]:
+    """A scene member's state and attributes, as a scene or ``scene.apply`` holds them."""
+    if isinstance(value, Mapping):
+        return str(value.get("state") or ""), value
+    if isinstance(value, bool):
+        return ("on" if value else "off"), {}
+    return str(value or ""), {}
+
+
+def unsecured_by(hass: HomeAssistant, states: Mapping[str, Any]) -> list[str]:
+    """The entities that setting *states* would unlock, disarm or open.
+
+    A scene sets each member back to what it stored, so one holding a lock
+    as unlocked unlocks it, with no service call naming the lock. A cover
+    follows its stored position or tilt before its state, so a garage door
+    stored "closed" at 40% opens; only fully closed counts as closed.
+    """
+    found: list[str] = []
+    for entity_id, value in states.items():
+        domain = str(entity_id).split(".", 1)[0]
+        state, attributes = _stored_state(value)
+        if domain == "lock":
+            unsecured = state not in _LOCKED_STATES
+        elif domain == "alarm_control_panel":
+            unsecured = state in _DISARMED_STATES
+        elif domain == "cover" and _opening_cover(hass, str(entity_id), attributes):
+            unsecured = state not in _CLOSED_STATES or any(
+                attributes.get(key) not in (None, 0) for key in _COVER_POSITIONS
+            )
+        else:
+            unsecured = False
+        if unsecured:
+            found.append(str(entity_id))
+    return found
+
+
+def unsecured_by_scenes(hass: HomeAssistant, scene_ids: list[str]) -> list[str]:
+    """The entities that activating *scene_ids* would unlock, disarm or open.
+
+    Only scenes Home Assistant itself stores can be read. An integration's
+    own scene (a hub's lighting preset) keeps its contents on the device and
+    counts as safe: asking before every one would put a confirmation in front
+    of ordinary lighting.
+    """
+    from .config_inspect import loaded_scene_states  # noqa: PLC0415
+
+    found: list[str] = []
+    for scene_id in scene_ids:
+        states = loaded_scene_states(hass, scene_id)
+        if states is not None:
+            found += [eid for eid in unsecured_by(hass, states) if eid not in found]
+    return found
+
+
+def scene_unsecures_reason(hass: HomeAssistant, members: list[str]) -> str:
+    """Why activating a scene holding *members* is high risk, naming them."""
+    names = []
+    for entity_id in members[:_MAX_TARGETS]:
+        state = hass.states.get(entity_id)
+        name = state.attributes.get("friendly_name") if state is not None else None
+        names.append(sanitize_untrusted_text(str(name or entity_id), 80))
+    more = len(members) - len(names)
+    listed = ", ".join(names) + (f" and {more} more" if more > 0 else "")
+    return f"Activates a scene that unlocks, disarms or opens {listed} — physical access risk."
+
+
+def _activated_scene(hass: HomeAssistant, arguments: Mapping[str, Any]) -> list[str]:
+    entity_id = str(arguments.get("entity_id") or "").strip()
+    if entity_id:
+        return [entity_id]
+    from .scene_utils import resolve_scene_entity_id  # noqa: PLC0415
+
+    scene_id = str(arguments.get("scene_id") or "").strip()
+    resolved = resolve_scene_entity_id(hass, scene_id) if scene_id else None
+    return [resolved] if resolved else []
+
+
 def category_of(hass: HomeAssistant, tool: str, arguments: Mapping[str, Any]) -> str | None:
     """The kind of action a confirmed call of *tool* is, if it is one owners gate."""
+    if tool == _ACTIVATE_SCENE:
+        scene = _activated_scene(hass, arguments)
+        if str(arguments.get("scene_id") or "").strip() and not all(
+            hass.states.get(entity_id) is not None for entity_id in scene or [""]
+        ):
+            # Not loaded yet: the tool reloads scenes to find it, after this
+            # check, so what it holds is unknown here.
+            return "security"
+        return "security" if _unsecured_members(hass, tool, arguments) else None
     if tool != _EXECUTE_COMMAND:
         return _TOOL_CATEGORY.get(tool)
     service = str(arguments.get("service") or "").strip().lower()
-    if service in _UNSECURING_SERVICES:
+    if service in _INSTALLING_SERVICES:
+        return "code"
+    if service in _UNSECURING_SERVICES or _unsecured_members(hass, tool, arguments):
         return "security"
     opens_cover = (
         service.startswith("cover.") and service not in _SAFE_COVER_SERVICES
@@ -227,11 +333,33 @@ async def async_summarize(
     for key in _SUBJECT_ARGS:
         if isinstance(value := arguments.get(key), str) and value.strip():
             targets.append({"name": sanitize_untrusted_text(value, 160)})
+    # A scene that unlocks something is asked about for that lock: name it
+    # first, or the person sees only "Leave" (nothing, for scene.apply), and
+    # five scenes would push it past what is shown.
+    unsecured = [_entity_target(hass, eid) for eid in _unsecured_members(hass, tool, arguments)]
+    named = {target["id"] for target in unsecured}
+    targets = unsecured + [t for t in targets if t.get("id") not in named]
     return {
         "what": sanitize_untrusted_text(what, 80),
         "targets": targets[:_MAX_TARGETS],
         "more": max(len(targets) - _MAX_TARGETS, 0),
     }
+
+
+def _unsecured_members(hass: HomeAssistant, tool: str, arguments: Mapping[str, Any]) -> list[str]:
+    """What a scene call would unlock, disarm or open, as `category_of` found it."""
+    if tool == _ACTIVATE_SCENE:
+        return unsecured_by_scenes(hass, _activated_scene(hass, arguments))
+    if tool != _EXECUTE_COMMAND:
+        return []
+    service = str(arguments.get("service") or "").strip().lower()
+    if service in SCENE_ACTIVATING:
+        return unsecured_by_scenes(hass, _targets(arguments))
+    data = arguments.get("data")
+    entities = data.get("entities") if isinstance(data, Mapping) else None
+    if service == "scene.apply" and isinstance(entities, Mapping):
+        return unsecured_by(hass, entities)
+    return []
 
 
 async def _service_name(hass: HomeAssistant, service: str) -> str:
@@ -452,6 +580,22 @@ class ApprovalManager:
         await self._notify(request)
         self._changed()
         return self._pending_result(request)
+
+    async def async_ask_for_call(
+        self, credential: CallerCredential, category: str, tool: str, arguments: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Ask about one tool call, as both the exact call and its plain
+        summary. The one way a call asks: the form path and the plain path
+        each built the request themselves, and only one gained the summary."""
+        from .mcp_server.annotations import tool_annotations  # noqa: PLC0415
+
+        title = str(tool_annotations(tool).get("title") or tool)
+        return await self.async_ask(
+            credential,
+            category,
+            describe(title, arguments),
+            await async_summarize(self._hass, tool, title, arguments),
+        )
 
     @staticmethod
     def _pending_result(request: dict[str, Any]) -> dict[str, Any]:

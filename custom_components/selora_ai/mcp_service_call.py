@@ -149,15 +149,34 @@ def _needs_target(hass: HomeAssistant, domain: str, verb: str) -> bool:
     return bool(hass.states.async_entity_ids(domain))
 
 
-def _risk(hass: HomeAssistant, service: str, target_ids: list[str]) -> tuple[str, str]:
+def _risk(
+    hass: HomeAssistant, service: str, target_ids: list[str], data: Any = None
+) -> tuple[str, str]:
     """``(risk_level, reason)`` for a call that passed the shape checks."""
-    from .const import APPROVAL_RISK_LOW, APPROVAL_RISK_MEDIUM  # noqa: PLC0415
+    from .const import APPROVAL_RISK_HIGH, APPROVAL_RISK_LOW, APPROVAL_RISK_MEDIUM  # noqa: PLC0415
     from .llm_client.command_policy import (  # noqa: PLC0415
         _ALLOWED_COMMAND_SERVICES,
         _classify_call,
         _entity_aware_review_entry,
     )
+    from .mcp_approvals import (  # noqa: PLC0415
+        SCENE_ACTIVATING,
+        scene_unsecures_reason,
+        unsecured_by,
+        unsecured_by_scenes,
+    )
 
+    # Activating a scene is low risk until one holds a lock as unlocked or a
+    # garage door as open: then it is that unlock, under another name.
+    if service in SCENE_ACTIVATING and (members := unsecured_by_scenes(hass, target_ids)):
+        return APPROVAL_RISK_HIGH, scene_unsecures_reason(hass, members)
+    entities = data.get("entities") if isinstance(data, dict) else None
+    if (
+        service == "scene.apply"
+        and isinstance(entities, dict)
+        and (members := unsecured_by(hass, entities))
+    ):
+        return APPROVAL_RISK_HIGH, scene_unsecures_reason(hass, members)
     elevated = _entity_aware_review_entry(hass, service, target_ids)
     if elevated is not None:
         return str(elevated["risk"]), str(elevated["reason"])
@@ -263,7 +282,7 @@ def check_service_call(
         verdict["errors"] = errors
         return verdict
 
-    risk, reason = _risk(hass, service, target_ids)
+    risk, reason = _risk(hass, service, target_ids, data)
     verdict["risk_level"] = risk
     verdict["reason"] = reason
     needs_confirmation = (

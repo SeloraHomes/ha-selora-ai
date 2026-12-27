@@ -881,6 +881,13 @@ _TOOL_DEFINITIONS: list[MCPTool] = [
                     "minimum": 0,
                     "maximum": 300,
                 },
+                "confirmed": {
+                    "type": "boolean",
+                    "description": (
+                        "Set ONLY after the user has agreed to a scene that came back "
+                        "with requires_confirmation (it unlocks or opens something)."
+                    ),
+                },
             },
         },
     ),

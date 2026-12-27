@@ -664,6 +664,36 @@ async def _preview_delete_scene(hass: HomeAssistant, arguments: dict[str, Any]) 
     }
 
 
+def _unsecuring_scene_held(
+    hass: HomeAssistant, entity_id: str, arguments: dict[str, Any]
+) -> dict[str, Any] | None:
+    """The confirmation a scene that unlocks or opens something waits for.
+
+    Activating one is that unlock under another name, so it is confirmed as
+    ``lock.unlock`` is; any other scene runs at once.
+    """
+    from ..command_policy_options import resolve_command_policy_options  # noqa: PLC0415
+    from ..mcp_approvals import scene_unsecures_reason, unsecured_by_scenes  # noqa: PLC0415
+    from ..tool_executor import _opt_bool  # noqa: PLC0415
+
+    if not (members := unsecured_by_scenes(hass, [entity_id])):
+        return None
+    if (
+        _opt_bool(arguments.get("confirmed")) is True
+        or not resolve_command_policy_options(hass).approval_required
+    ):
+        return None
+    return {
+        "requires_confirmation": True,
+        "entity_id": entity_id,
+        "risk_level": "high",
+        "reason": (
+            f"{scene_unsecures_reason(hass, members)} Ask the user to confirm, then call "
+            "again with confirmed=true."
+        ),
+    }
+
+
 async def _tool_activate_scene(hass: HomeAssistant, arguments: dict[str, Any]) -> dict[str, Any]:
     """Activate any Home Assistant scene by calling scene.turn_on.
 
@@ -717,6 +747,8 @@ async def _tool_activate_scene(hass: HomeAssistant, arguments: dict[str, Any]) -
             return {"error": "transition is a number of seconds."}
         if not 0 <= data["transition"] <= 300:
             return {"error": "transition is 0 to 300 seconds."}
+    if held := _unsecuring_scene_held(hass, entity_id, arguments):
+        return held
     try:
         await hass.services.async_call("scene", "turn_on", data, blocking=True)
     except Exception as exc:  # noqa: BLE001

@@ -537,7 +537,7 @@ async def _phone_approval(
     a tool skips it: a form's accept reaches the tool through this too.
     """
     from ..command_policy_options import resolve_command_policy_options  # noqa: PLC0415
-    from ..mcp_approvals import async_summarize, describe, manager  # noqa: PLC0415
+    from ..mcp_approvals import manager  # noqa: PLC0415
     from ..tool_executor import _opt_bool  # noqa: PLC0415
 
     approvals = manager(hass)
@@ -559,13 +559,7 @@ async def _phone_approval(
     credential = await _caller_credential(hass, auth_ctx, user_agent)
     if (category := approvals.needs_approval(credential, tool_name, arguments)) is None:
         return None
-    title = str(tool_annotations(tool_name).get("title") or tool_name)
-    return await approvals.async_ask(
-        credential,
-        category,
-        describe(title, arguments),
-        await async_summarize(hass, tool_name, title, arguments),
-    )
+    return await approvals.async_ask_for_call(credential, category, tool_name, arguments)
 
 
 # ── Tool dispatch ──────────────────────────────────────────────────────────────

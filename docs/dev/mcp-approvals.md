@@ -8,11 +8,13 @@ default, as in ha-mcp: nobody is pinged until they opt in. The form in the app
 don't want to rely on that.
 
 - **Four kinds** (`category_of`): installing code (HACS, apps, blueprints,
-  dashboard resources), unlocking and opening (unlocking or opening a lock,
-  disarming an alarm, any cover service but closing and stopping on a garage
-  door or gate — tilt and position can open one, and so can
-  `homeassistant.turn_on`/`toggle`, which core maps to opening a cover; locking and arming make the home safer and are never asked), removing things (files and HACS
-  downloads included), restarting. Only a
+  dashboard resources, `update.install`, which downloads a new version of an
+  integration, app or firmware), unlocking and opening (unlocking or opening a
+  lock, disarming an alarm, any cover service but closing and stopping on a
+  garage door or gate — tilt and position can open one, and so can
+  `homeassistant.turn_on`/`toggle`, which core maps to opening a cover; locking
+  and arming make the home safer and are never asked), removing things (files
+  and HACS downloads included), restarting. Only a
   call that would RUN is gated: a confirmed one, or any one once the owner turned
   confirmations off (`approval_required`), since those run unconfirmed. Previews
   and everyday changes never ping a phone. The phone replaces the confirmation
@@ -37,6 +39,19 @@ don't want to rely on that.
   admin's companion app plus a persistent notification, linking to
   `/selora-ai?mcp_approval=<id>`, cleared when answered or lapsed. Over MCP,
   `persistent_notification` calls on a `selora_mcp_approval*` id are refused.
+- **A scene is what it sets** (`unsecured_by`, `unsecured_by_scenes`): one
+  storing a lock as unlocked, an alarm as disarmed, or a garage door or gate
+  as anything but fully closed (a stored position or tilt wins over its state,
+  as core reproduces it) unlocks or opens it with no service naming it. So
+  `scene.turn_on` (or `homeassistant.turn_on`), `scene.apply` and
+  `selora_activate_scene` on such a scene are high risk, confirmed, and in
+  the unlocking and opening kind. Only scenes Home Assistant stores can be
+  read; an integration's scene keeps its contents on the device and counts
+  as safe, since asking before every hub lighting preset would get in the way
+  of ordinary use. A script, automation or button can do anything — those
+  are confirmed as unknown reach, never in a kind. A garage door wired as a
+  switch has no device class to tell it apart. The request names what the
+  scene unlocks or opens after the scene, since that is what is being asked.
 - **In memory.** Requests and grants end with a restart or reload (the next
   call asks again), and unloading takes their notifications down; only the
   chosen kinds are stored. An approval lasting minutes does not

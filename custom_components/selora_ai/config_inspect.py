@@ -75,7 +75,7 @@ async def get_scene_config(hass: HomeAssistant, ref: str) -> dict[str, Any]:
     if entities is None:
         # Scenes outside scenes.yaml (configuration.yaml, packages) keep their
         # target states on the loaded entity.
-        entities = _loaded_scene_states(hass, state.entity_id)
+        entities = loaded_scene_states(hass, state.entity_id)
     if entities is None:
         result["entities"] = {}
         result["note"] = (
@@ -120,15 +120,19 @@ def _loaded_automation_yaml(hass: HomeAssistant, entity_id: str) -> str:
     return str(yaml.safe_dump(plain, allow_unicode=True, default_flow_style=False, sort_keys=False))
 
 
-def _loaded_scene_states(hass: HomeAssistant, entity_id: str) -> dict[str, Any] | None:
+def loaded_scene_states(hass: HomeAssistant, entity_id: str) -> dict[str, Any] | None:
     """Return the target states a loaded Home Assistant scene entity applies.
 
     ``None`` when the scene is not one of Home Assistant's own (an integration
     scene keeps its contents itself); ``{}`` is a scene that sets nothing.
     """
-    from homeassistant.components.homeassistant.scene import (  # noqa: PLC0415
-        DATA_PLATFORM,
-    )
+    try:
+        from homeassistant.components.homeassistant.scene import (  # noqa: PLC0415
+            DATA_PLATFORM,
+        )
+    except ImportError:
+        # A core that moved it: unreadable, as an integration's scene is.
+        return None
 
     platform = hass.data.get(DATA_PLATFORM)
     entity = platform.entities.get(entity_id) if platform else None
