@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 import pytest
@@ -1280,3 +1281,67 @@ async def test_rechargeable_battery_insight_says_charge(health_store, hass):
     (ins,) = [i for i in insights if i["insight_id"].startswith("signal:battery_low")]
     assert "Charge it soon" in ins["detail"]
     assert "Replace" not in ins["detail"]
+
+
+@pytest.mark.asyncio
+async def test_failed_unload_asks_for_a_restart(
+    health_store: HealthStore, hass: HomeAssistant
+) -> None:
+    """An entry that failed to unload is half stopped until Home Assistant
+    restarts; its settings page cannot fix it, so the card asks to restart."""
+    from homeassistant.config_entries import ConfigEntryState
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    MockConfigEntry(
+        domain="hue", entry_id="hue1", title="Hue", state=ConfigEntryState.FAILED_UNLOAD
+    ).add_to_hass(hass)
+
+    await HealthMonitor(hass, health_store).async_scan()
+
+    (sig,) = await health_store.get_signals(kind="integration_error")
+    assert sig["evidence"]["restart_required"] is True
+    (ins,) = await InsightsEngine(hass, health_store).async_get_insights()
+    assert ins["title"] == "Philips Hue needs Home Assistant to restart"
+    assert "Restart Home Assistant" in ins["detail"]
+
+
+@pytest.mark.asyncio
+async def test_failed_migration_is_an_integration_error(
+    health_store: HealthStore, hass: HomeAssistant
+) -> None:
+    from homeassistant.config_entries import ConfigEntryState
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    MockConfigEntry(
+        domain="hue", entry_id="hue1", title="Hue", state=ConfigEntryState.MIGRATION_ERROR
+    ).add_to_hass(hass)
+
+    await HealthMonitor(hass, health_store).async_scan()
+
+    (sig,) = await health_store.get_signals(kind="integration_error")
+    assert sig["evidence"]["migration_failed"] is True
+    (ins,) = await InsightsEngine(hass, health_store).async_get_insights()
+    assert "older version" in ins["detail"]
+
+
+@pytest.mark.asyncio
+async def test_second_entry_failed_unload_is_not_lost(
+    health_store: HealthStore, hass: HomeAssistant
+) -> None:
+    """One signal per integration keeps the first entry's text; a second
+    entry that needs a restart still makes the card ask for one."""
+    from homeassistant.config_entries import ConfigEntryState
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    MockConfigEntry(
+        domain="hue", entry_id="hue1", state=ConfigEntryState.SETUP_RETRY, reason="Timeout"
+    ).add_to_hass(hass)
+    MockConfigEntry(
+        domain="hue", entry_id="hue2", state=ConfigEntryState.FAILED_UNLOAD
+    ).add_to_hass(hass)
+
+    await HealthMonitor(hass, health_store).async_scan()
+
+    (sig,) = await health_store.get_signals(kind="integration_error")
+    assert sig["evidence"]["entry_ids"] == ["hue1", "hue2"]
+    assert sig["evidence"]["restart_required"] is True

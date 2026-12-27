@@ -1478,3 +1478,23 @@ async def test_a_rechargeable_low_battery_says_recharge(hass: HomeAssistant, hea
     door = findings["sensor.door_battery"]
     assert door["title"].startswith("Replace battery:")
     assert "replace or recharge" in door["detail"]
+
+
+@pytest.mark.asyncio
+async def test_integration_error_card_asks_for_what_fixes_it(
+    hass: HomeAssistant, health_store: HealthStore
+) -> None:
+    """A failed unload is fixed by a restart, not in the integration's settings."""
+    hass.data.setdefault(DOMAIN, {})["e1"] = {"health_store": health_store}
+    await health_store.record_signal(
+        kind="integration_error",
+        target="hue",
+        target_kind="integration",
+        severity="critical",
+        evidence={"source": "config_entry", "restart_required": True, "entry_ids": ["h1"]},
+    )
+
+    finding = (await _findings_by_check(hass))["integration_errors"]
+
+    assert finding["action"] == "Restart Home Assistant"
+    assert finding["title"] == "hue needs Home Assistant to restart"

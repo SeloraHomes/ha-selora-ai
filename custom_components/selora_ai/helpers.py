@@ -627,7 +627,9 @@ def join_names(names: list[str], limit: int = 3) -> str:
 def integration_error_title(target: str, evidence: Mapping[str, Any]) -> str:
     """Card title for an integration-error signal."""
     name = integration_display_name(target, evidence)
-    if is_auth_failure(evidence):
+    if evidence.get("restart_required"):
+        return f"{name} needs Home Assistant to restart"
+    if is_auth_failure(evidence) and not evidence.get("migration_failed"):
         return f"{name} needs you to sign in again"
     return f"{name} integration needs attention"
 
@@ -647,7 +649,22 @@ def integration_error_detail(
     ``offline_devices`` names the devices down only because of this failure.
     """
     name = integration_display_name(target, evidence)
-    if is_auth_failure(evidence):
+    if evidence.get("restart_required"):
+        detail = (
+            f"Home Assistant couldn't stop the {name} integration when it reloaded or "
+            "disabled it, so it is left half stopped. Restart Home Assistant to start "
+            "it cleanly."
+        )
+        until = "until Home Assistant restarts"
+    elif evidence.get("migration_failed"):
+        detail = (
+            f"Home Assistant couldn't convert {name}'s saved settings to the version "
+            f"this {name} expects, so it won't start. This usually follows going back "
+            f"to an older version of Home Assistant or of {name}: update it again, or "
+            "remove the integration and add it back."
+        )
+        until = "until it's fixed"
+    elif is_auth_failure(evidence):
         detail = (
             f"{name} can no longer sign in to your account: the service rejected "
             "the saved login, usually because the password changed or the session "
