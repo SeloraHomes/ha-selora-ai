@@ -241,6 +241,18 @@ def build_entries(
     return entries[:MAX_ENTRIES], len(entries) > MAX_ENTRIES
 
 
+def records(hass: HomeAssistant) -> list[dict[str, Any]] | None:
+    """``system_log``'s deduplicated records, or None when it is not set up."""
+    try:
+        from homeassistant.components.system_log import DATA_SYSTEM_LOG  # noqa: PLC0415
+    except ImportError:
+        return None
+    store = getattr(hass.data.get(DATA_SYSTEM_LOG), "records", None)
+    if store is None:
+        return None
+    return list(store.to_list())
+
+
 def collect(
     hass: HomeAssistant, loggers_by_domain: Mapping[str, Iterable[str]]
 ) -> SystemLogBlock | None:
@@ -249,14 +261,10 @@ def collect(
     None is "unknown" and the caller omits the key; an empty ``entries`` is a
     hub that has logged nothing since Core started.
     """
-    try:
-        from homeassistant.components.system_log import DATA_SYSTEM_LOG  # noqa: PLC0415
-    except ImportError:
+    raw = records(hass)
+    if raw is None:
         return None
-    store = getattr(hass.data.get(DATA_SYSTEM_LOG), "records", None)
-    if store is None:
-        return None
-    entries, truncated = build_entries(store.to_list(), loggers_by_domain)
+    entries, truncated = build_entries(raw, loggers_by_domain)
     return {
         "collected_at": datetime.now(UTC).isoformat(),
         "truncated": truncated,

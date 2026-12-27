@@ -9,7 +9,8 @@ Detectors:
   * flapping      — too many availability flips inside a rolling window
   * silent        — an entity whose observed update cadence has lapsed
   * battery_low   — battery entity/attribute at or below the threshold
-  * integration_error — config entry in error/retry, or an active HA repair issue
+  * integration_error — config entry failed (setup, migration or unload), awaiting
+    reauth, or an active HA repair issue
 
 Each detector reconciles: offenders are upserted as active signals, and
 previously-active signals whose condition cleared are resolved.
@@ -128,6 +129,30 @@ _BYDESIGN_WINDOW_SECS = 7 * 24 * 3600
 # Delay before the first scan, so it fires well after HA bootstrap (never
 # blocking startup) with the state machine already populated.
 _INITIAL_SCAN_DELAY_SECONDS = 60
+
+
+# Config entry states the integration-error check reports, as Home Assistant's
+# own Health dialog does. A migration error leaves the entry unloaded for good;
+# a failed unload leaves it half stopped until Home Assistant restarts.
+_FAILED_ENTRY_STATES = frozenset(
+    {
+        ConfigEntryState.SETUP_ERROR,
+        ConfigEntryState.SETUP_RETRY,
+        ConfigEntryState.MIGRATION_ERROR,
+        ConfigEntryState.FAILED_UNLOAD,
+    }
+)
+
+
+def _entry_state_flags(state: ConfigEntryState) -> dict[str, bool]:
+    """Evidence flags for the states whose fix is not in the integration's
+    settings, set for any failing entry of the domain so a second entry's
+    state is not lost when the signal keeps only the first one's."""
+    if state is ConfigEntryState.FAILED_UNLOAD:
+        return {"restart_required": True}
+    if state is ConfigEntryState.MIGRATION_ERROR:
+        return {"migration_failed": True}
+    return {}
 
 
 def _is_available(state: str) -> bool:
@@ -776,16 +801,14 @@ class HealthMonitor:
             # setup leaves the entry LOADED with every entity unavailable, so
             # the flow, not the state, is what marks it failing.
             reauth = any(entry.async_get_active_flows(self._hass, {SOURCE_REAUTH}))
-            if reauth or entry.state in (
-                ConfigEntryState.SETUP_ERROR,
-                ConfigEntryState.SETUP_RETRY,
-            ):
+            if reauth or entry.state in _FAILED_ENTRY_STATES:
                 if (existing := offenders.get(entry.domain)) is not None:
                     # One signal per integration: a second failing entry of
                     # the same domain only adds the devices it takes down.
                     # Its failure text is dropped, so read it for a rejected
                     # login now: the card asks to sign in if any entry needs it.
                     existing["entry_ids"].append(entry.entry_id)
+                    existing.update(_entry_state_flags(entry.state))
                     if reauth or is_auth_failure(
                         {
                             "reason": entry.reason,
@@ -802,6 +825,7 @@ class HealthMonitor:
                 }
                 if reauth:
                     evidence["auth"] = True
+                evidence.update(_entry_state_flags(entry.state))
                 # entry.reason is the human-readable failure HA recorded when
                 # setup raised (e.g. "Timeout connecting to 192.168.1.5") — the
                 # single field someone triaging this downstream actually needs.

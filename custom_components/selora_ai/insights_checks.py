@@ -34,6 +34,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.loader import IntegrationNotLoaded, async_get_loaded_integration
+from homeassistant.setup import async_get_setup_timings
 from homeassistant.util import dt as dt_util
 
 from .automation_utils import (
@@ -44,6 +45,7 @@ from .automation_utils import (
     suggestion_content_fingerprint,
 )
 from .const import (
+    DOMAIN,
     HEALTH_KIND_BATTERY_LOW,
     HEALTH_KIND_FLAPPING,
     HEALTH_KIND_INTEGRATION_ERROR,
@@ -76,6 +78,8 @@ from .repairs_manager import (
     repair_entity_ids,
     repair_target_domain,
 )
+from .system_log_export import attribute_domain, export_logger, redact
+from .system_log_export import records as system_log_records
 
 if TYPE_CHECKING:
     from .types import (
@@ -163,6 +167,8 @@ CHECKS: list[Check] = [
         KIND_DETERMINISTIC,
         lambda c: _check_loop_stalls(c),
     ),
+    Check("slow_setups", "Slow to start", KIND_DETERMINISTIC, lambda c: _check_slow_setups(c)),
+    Check("log_errors", "Errors in the log", KIND_DETERMINISTIC, lambda c: _check_log_errors(c)),
     # Automation & config hygiene.
     Check(
         "duplicate_automations",
@@ -1075,6 +1081,18 @@ def _check_expiring_credentials(ctx: _CheckContext) -> list[Finding]:
     return findings
 
 
+def _integration_error_action(evidence: dict[str, Any]) -> str:
+    """What the integration error card asks the owner to do; its detail
+    (``integration_error_detail``) explains why, in the same order."""
+    if evidence.get("restart_required"):
+        return "Restart Home Assistant"
+    if evidence.get("migration_failed"):
+        return "Update the integration, or remove and add it back"
+    if is_auth_failure(evidence):
+        return "Sign in again in Settings → Devices & Services"
+    return "Open Settings → Devices & Services"
+
+
 def _check_integration_errors(ctx: _CheckContext) -> list[Finding]:
     """Integrations in an error/retry state or with an active repair issue."""
     findings: list[Finding] = []
@@ -1122,9 +1140,7 @@ def _check_integration_errors(ctx: _CheckContext) -> list[Finding]:
             "entities": [eid for g in groups for eid in _primary_entities(ctx.hass, g["entities"])][
                 :_MAX_LISTED
             ],
-            "action": "Sign in again in Settings → Devices & Services"
-            if is_auth_failure(evidence)
-            else "Open Settings → Devices & Services",
+            "action": _integration_error_action(evidence),
             "link": f"/config/integrations/integration/{domain}",
             "link_label": "Open in Settings",
         }
@@ -1236,6 +1252,203 @@ def _stall_technical(
     longest = max(s.get("seconds", 0.0) for s in stalls)
     rows.append({"label": "Freezes in 24 h", "value": f"{len(stalls)}, longest {longest:.1f} s"})
     rows.append({"label": "Last freeze", "value": stalls[-1].get("at", ""), "time": True})
+    return rows
+
+
+# Home Assistant itself warns about a setup past 10 s; a card needs a delay the
+# owner would notice on every restart.
+_SLOW_SETUP_SECS = 30.0
+# Two minutes of a restart spent on one integration, near the 5 minutes after
+# which Home Assistant stops waiting for it.
+_VERY_SLOW_SETUP_SECS = 120.0
+
+
+def _check_slow_setups(ctx: _CheckContext) -> list[Finding]:
+    """Integrations that took long to start at the last restart.
+
+    The times are the ones Home Assistant's own Health dialog shows: measured
+    once while it boots, with the time spent waiting on other integrations
+    taken out (on cores before 2026.12, waits are included), and kept until
+    the next restart. Home Assistant isn't started until every integration has
+    finished, so a slow one can hold up every restart. Integrations start in
+    parallel, so its time is not what it adds to the restart.
+
+    Only integrations set up from a config entry: they are the ones an owner
+    added and can update, reconfigure or remove. One that failed to start has
+    an integration error card, which says more.
+    """
+    timings = async_get_setup_timings(ctx.hass)
+    failing = failing_integration_domains(ctx.signals)
+    domains = {
+        entry.domain
+        for entry in ctx.hass.config_entries.async_entries()
+        if entry.domain != DOMAIN and not entry.disabled_by
+    }
+    findings: list[Finding] = []
+    for domain in sorted(domains - failing):
+        seconds = timings.get(domain)
+        if seconds is None or seconds < _SLOW_SETUP_SECS:
+            continue
+        name = _integration_name(ctx.hass, domain)
+        custom = _is_custom_integration(ctx.hass, domain)
+        advice = (
+            "It is a custom integration: check for an update, or report it to its author."
+            if custom
+            else "It is usually waiting on a device or online service that answers slowly: "
+            "check that it is reachable, and look for an update."
+        )
+        findings.append(
+            {
+                "check_id": "slow_setups",
+                "severity": "warning" if seconds >= _VERY_SLOW_SETUP_SECS else "info",
+                "category": "improvement",
+                "title": f"{name} is slow to start",
+                "detail": f"{name} took {seconds:.0f} seconds to start when Home Assistant last "
+                "restarted. Home Assistant isn't fully started until it finishes, so it can "
+                f"hold up every restart. {advice}",
+                "entities": [],
+                "action": f"Update or reconfigure {name}",
+                "link": f"/config/integrations/integration/{domain}",
+                "link_label": "Open in Settings",
+                "technical": [
+                    {
+                        "label": "Integration",
+                        "value": f"{domain} ({'custom' if custom else 'built-in'} integration)",
+                        "code": True,
+                    },
+                    {"label": "Start time", "value": f"{seconds:.1f} s"},
+                ],
+            }
+        )
+    return findings
+
+
+def _is_custom_integration(hass: HomeAssistant, domain: str) -> bool:
+    with suppress(IntegrationNotLoaded):
+        return not async_get_loaded_integration(hass, domain).is_built_in
+    return False
+
+
+# An integration's errors are worth a card once they repeat and are still
+# happening: one error at boot, or a burst last week, is not.
+_LOG_ERRORS_MIN = 10
+_LOG_ERRORS_WINDOW = timedelta(hours=24)
+# Errors at this rate are usually a reconnect loop, which also loads the hub.
+_LOG_ERRORS_FREQUENT = 100
+_LOG_ERROR_LEVELS = frozenset({"ERROR", "CRITICAL"})
+
+
+def _check_log_errors(ctx: _CheckContext) -> list[Finding]:
+    """Integrations that keep logging errors, from Home Assistant's own
+    ``system_log`` (Settings → System → Logs), as its Health dialog counts them.
+
+    Errors only: warnings are mostly deprecations and slow updates. Third-party
+    libraries are attributed through the manifests' ``loggers``, as in the
+    export. Only integrations the owner added, since the card sends them to
+    its settings; one that is failing has an integration error card, and its
+    errors are that failure. Advice, never pushed: the log holds what happened
+    since Home Assistant started, with no way to tell a fixed fault from one
+    still breaking something.
+    """
+    raw = system_log_records(ctx.hass)
+    if not raw:
+        return []
+    domains = {
+        entry.domain
+        for entry in ctx.hass.config_entries.async_entries()
+        if entry.domain != DOMAIN and not entry.disabled_by
+    } - failing_integration_domains(ctx.signals)
+    loggers = _integration_loggers(ctx.hass)
+    by_domain: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for record in raw:
+        if str(record.get("level") or "").upper() not in _LOG_ERROR_LEVELS:
+            continue
+        domain = attribute_domain(str(record.get("name") or ""), loggers)
+        if domain in domains:
+            by_domain[domain].append(record)
+    since = (dt_util.utcnow() - _LOG_ERRORS_WINDOW).timestamp()
+    findings: list[Finding] = []
+    for domain, entries in sorted(by_domain.items()):
+        count = sum(_record_count(r) for r in entries)
+        last = max(_record_time(r) for r in entries)
+        if count < _LOG_ERRORS_MIN or last < since:
+            continue
+        name = _integration_name(ctx.hass, domain)
+        top = max(entries, key=_record_count)
+        ago = _format_ago(int(dt_util.utcnow().timestamp() - last))
+        findings.append(
+            {
+                "check_id": "log_errors",
+                "severity": "warning" if count >= _LOG_ERRORS_FREQUENT else "info",
+                "category": "improvement",
+                "title": f"{name} keeps logging errors",
+                "detail": f"{name} has logged {count} errors since Home Assistant started, "
+                f"the latest {ago}. Something it does keeps failing, often a device or "
+                "service it can't reach; it may be working only in part.",
+                "entities": [],
+                "action": f"Look at {name}'s errors in Settings → System → Logs",
+                "link": "/config/logs",
+                "link_label": "Open in Settings",
+                "technical": _log_technical(domain, top, count, last, loggers),
+            }
+        )
+    return findings
+
+
+def _integration_loggers(hass: HomeAssistant) -> dict[str, list[str]]:
+    """Each loaded integration's manifest ``loggers``."""
+    loggers: dict[str, list[str]] = {}
+    for domain in {c for c in hass.config.components if "." not in c}:
+        with suppress(IntegrationNotLoaded):
+            if found := async_get_loaded_integration(hass, domain).loggers:
+                loggers[domain] = list(found)
+    return loggers
+
+
+def _record_count(record: dict[str, Any]) -> int:
+    count = record.get("count")
+    return count if isinstance(count, int) else 1
+
+
+def _record_time(record: dict[str, Any]) -> float:
+    at = record.get("timestamp")
+    return float(at) if isinstance(at, (int, float)) else 0.0
+
+
+def _format_ago(secs: int) -> str:
+    """Coarse English "… ago" for a time within the last day."""
+    if secs < 120:
+        return "just now"
+    if secs < 3600:
+        return f"{secs // 60} minutes ago"
+    hours = secs // 3600
+    return "an hour ago" if hours == 1 else f"{hours} hours ago"
+
+
+def _log_technical(
+    domain: str,
+    top: dict[str, Any],
+    count: int,
+    last: float,
+    loggers: dict[str, list[str]],
+) -> list[TechnicalDetail]:
+    """The most repeated error, redacted as the export sends it: the card's
+    technical details go to the AI with Ask."""
+    rows: list[TechnicalDetail] = [{"label": "Integration", "value": domain, "code": True}]
+    messages = [m for m in (redact(str(m)) for m in top.get("message") or []) if m]
+    if messages:
+        rows.append({"label": "Most repeated", "value": messages[0], "code": True})
+    if logger := top.get("name"):
+        # Logger names can carry a host or a device id, like the messages.
+        rows.append({"label": "Logger", "value": export_logger(str(logger), loggers), "code": True})
+    rows.append({"label": "Errors since start", "value": str(count)})
+    rows.append(
+        {
+            "label": "Last error",
+            "value": datetime.fromtimestamp(last, dt_util.UTC).isoformat(),
+            "time": True,
+        }
+    )
     return rows
 
 

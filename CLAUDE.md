@@ -254,6 +254,8 @@ because the obvious implementation shipped and broke something quietly.
 - `health-events.md` — Health view problems as raised/cleared events and
   aggregate entities, debounced for notifications.
 - `credential-expiry.md` — warning before an integration's sign-in expires.
+- `integration-health.md` — what the Health view takes from Home Assistant's
+  per-integration Health dialog: entry states, setup time, errors in the log.
 - `loop-stalls.md` — noticing an integration freezing Home Assistant's event
   loop, without the watchdog becoming a load itself.
 - `next-prompt.md` — the predicted next message in the panel composer.
