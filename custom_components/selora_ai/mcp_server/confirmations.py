@@ -440,8 +440,7 @@ async def _phone_gate(
     arguments: dict[str, Any],
 ) -> dict[str, Any] | None:
     """The owner's phone approval this call waits on, asked now; None if not gated."""
-    from ..mcp_approvals import describe, manager  # noqa: PLC0415
-    from .annotations import tool_annotations  # noqa: PLC0415
+    from ..mcp_approvals import manager  # noqa: PLC0415
 
     approvals = manager(hass)
     if approvals is None or not approvals.enabled:
@@ -449,8 +448,7 @@ async def _phone_gate(
     credential = await dispatch._caller_credential(hass, auth_ctx, user_agent)  # noqa: SLF001
     if (category := approvals.needs_approval(credential, name, arguments)) is None:
         return None
-    title = str(tool_annotations(name).get("title") or name)
-    return await approvals.async_ask(credential, category, describe(title, arguments))
+    return await approvals.async_ask_for_call(credential, category, name, arguments)
 
 
 def _ask(

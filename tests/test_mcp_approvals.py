@@ -183,6 +183,126 @@ async def test_kinds_of_action(hass: HomeAssistant) -> None:
     assert category_of(hass, "selora_list_areas", {}) is None
 
 
+_SCENES = [
+    {"id": "leave", "name": "Leave", "entities": {"lock.front_door": "unlocked"}},
+    {"id": "evening", "name": "Evening", "entities": {"light.porch": "on"}},
+    {
+        "id": "air",
+        "name": "Air the garage",
+        "entities": {"cover.garage": {"state": "closed", "current_position": 40}},
+    },
+    {"id": "bed", "name": "Bed", "entities": {"lock.front_door": "locked"}},
+]
+
+
+@pytest.fixture
+async def scenes(hass: HomeAssistant) -> HomeAssistant:
+    hass.states.async_set("lock.front_door", "locked", {"friendly_name": "Front door"})
+    hass.states.async_set("light.porch", "off")
+    hass.states.async_set("cover.garage", "closed", {"device_class": "garage"})
+    assert await async_setup_component(hass, "homeassistant", {})
+    assert await async_setup_component(hass, "scene", {"scene": _SCENES})
+    await hass.async_block_till_done()
+    return hass
+
+
+async def test_a_scene_that_unlocks_or_opens_is_security(scenes: HomeAssistant) -> None:
+    hass = scenes
+    command = "selora_execute_command"
+
+    def turn_on(scene: str) -> str | None:
+        return category_of(hass, command, {"service": "scene.turn_on", "entity_id": scene})
+
+    assert turn_on("scene.leave") == "security"
+    # Core maps its generic turn_on to the scene's own.
+    generic = {"service": "homeassistant.turn_on", "entity_id": "scene.leave"}
+    assert category_of(hass, command, generic) == "security"
+    # A garage door stored closed at 40% opens: the position wins.
+    assert turn_on("scene.air_the_garage") == "security"
+    assert turn_on("scene.evening") is None
+    assert turn_on("scene.bed") is None
+    assert category_of(hass, "selora_activate_scene", {"entity_id": "scene.leave"}) == "security"
+    assert category_of(hass, "selora_activate_scene", {"scene_id": "leave"}) == "security"
+    assert category_of(hass, "selora_activate_scene", {"scene_id": "evening"}) is None
+    # Not loaded: the tool reloads to find it, after this check.
+    assert category_of(hass, "selora_activate_scene", {"scene_id": "unknown"}) == "security"
+    # Registered but not loaded: as unknown.
+    hass.states.async_remove("scene.evening")
+    assert category_of(hass, "selora_activate_scene", {"scene_id": "evening"}) == "security"
+
+    def apply(entities: dict[str, Any]) -> str | None:
+        return category_of(
+            hass, command, {"service": "scene.apply", "data": {"entities": entities}}
+        )
+
+    assert apply({"lock.front_door": "unlocked"}) == "security"
+    assert apply({"alarm_control_panel.home": {"state": "disarmed"}}) == "security"
+    assert apply({"lock.front_door": "locked", "cover.garage": "closed"}) is None
+    assert apply({"cover.garage": {"state": "closed", "current_tilt_position": 10}}) == "security"
+
+
+async def test_a_scene_request_names_what_it_unlocks(scenes: HomeAssistant) -> None:
+    from custom_components.selora_ai.mcp_approvals import async_summarize
+
+    hass = scenes
+    command = "selora_execute_command"
+    activated = await async_summarize(
+        hass, command, "Execute command", {"service": "scene.turn_on", "entity_id": "scene.leave"}
+    )
+    assert [t["name"] for t in activated["targets"]] == ["Front door", "Leave"]
+    by_tool = await async_summarize(
+        hass, "selora_activate_scene", "Activate scene", {"scene_id": "leave"}
+    )
+    assert [t["name"] for t in by_tool["targets"]] == ["Front door"]
+    applied = await async_summarize(
+        hass,
+        command,
+        "Execute command",
+        {"service": "scene.apply", "data": {"entities": {"lock.front_door": "unlocked"}}},
+    )
+    assert [t["name"] for t in applied["targets"]] == ["Front door"]
+
+
+async def test_installing_an_update_is_code(hass: HomeAssistant) -> None:
+    arguments = {"service": "update.install", "entity_id": "update.hacs_card"}
+    assert category_of(hass, "selora_execute_command", arguments) == "code"
+
+
+async def test_a_scene_that_unlocks_needs_confirming(scenes: HomeAssistant) -> None:
+    hass = scenes
+    verdict = check_service_call(hass, "scene.turn_on", "scene.leave", None)
+    assert verdict["requires_confirmation"] is True
+    assert verdict["risk_level"] == "high"
+    assert "Front door" in verdict["reason"]
+    generic = check_service_call(hass, "homeassistant.turn_on", "scene.leave", None)
+    assert generic["risk_level"] == "high"
+    applied = check_service_call(
+        hass, "scene.apply", None, {"entities": {"lock.front_door": "unlocked"}}
+    )
+    assert applied["risk_level"] == "high"
+    calm = check_service_call(hass, "scene.turn_on", "scene.evening", None)
+    assert calm["valid"] is True
+    assert calm["risk_level"] == "low"
+
+
+async def test_the_scene_tool_asks_before_unlocking(scenes: HomeAssistant) -> None:
+    from pytest_homeassistant_custom_component.common import async_mock_service
+
+    hass = scenes
+    unlocks = async_mock_service(hass, "lock", "unlock")
+    activate = dispatch._get_tool_handlers()["selora_activate_scene"]
+    held = await activate(hass, {"entity_id": "scene.leave"})
+    assert held["requires_confirmation"] is True
+    assert "Front door" in held["reason"]
+    await hass.async_block_till_done()
+    assert unlocks == []
+    ran = await activate(hass, {"entity_id": "scene.leave", "confirmed": True})
+    assert ran["status"] == "activated"
+    await hass.async_block_till_done()
+    assert [call.data["entity_id"] for call in unlocks] == ["lock.front_door"]
+    assert (await activate(hass, {"entity_id": "scene.bed"}))["status"] == "activated"
+
+
 async def test_nothing_is_gated_until_the_owner_chooses(
     client: Any, tool: FakeRemoval, approvals: ApprovalManager
 ) -> None:
@@ -227,6 +347,7 @@ async def test_a_confirmed_call_waits_for_the_phone(
     assert request["category"] == "removal"
     assert "device id: d1" in request["action"]
     assert "credential" not in request
+    assert request["summary"]["what"] == "Remove device"
     notes = persistent_notification._async_get_or_create_notifications(hass)  # noqa: SLF001
     assert f"selora_mcp_approval_{request['id']}" in notes
 
@@ -326,7 +447,10 @@ async def test_a_form_app_waits_for_the_phone_and_cannot_approve(
     assert "approve it on your phone" in params["message"]
     # Nothing to tick: the form can only go on or cancel.
     assert params["requestedSchema"]["properties"] == {}
-    assert len(approvals.snapshot()["requests"]) == 1
+    [request] = approvals.snapshot()["requests"]
+    # The plain summary too, not only the exact call: this path once built
+    # its request without one, and the dialog showed the raw call.
+    assert request["summary"] == {"what": "Remove device", "targets": [{"name": "d1"}], "more": 0}
 
     accept = {
         "inputResponses": {confirmations.INPUT_KEY: {"action": "accept", "content": {}}},

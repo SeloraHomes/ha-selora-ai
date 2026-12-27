@@ -21,6 +21,11 @@ read-back), so they cannot disagree about what a call DID.
   `remote.send_command` sends anything. **Buttons are not low risk**: a button
   can reboot or factory-reset a device, and an input button fires whatever
   automations listen for it.
+- **A scene is rated by what it sets**: `scene.turn_on` is low risk until the
+  scene stores a lock as unlocked, an alarm as disarmed or a garage door or
+  gate as open; then it is high risk, as the unlock it amounts to
+  (`mcp-approvals.md`). `scene.apply` is high risk on the same terms for the
+  states it is given.
 - **Targets go in `entity_id` and nowhere else.** `entity_id`, `device_id`,
   `area_id`, `floor_id`, `label_id` inside `data` are refused: they reach HA
   unseen by the risk check (a garage door named there is not elevated), and
