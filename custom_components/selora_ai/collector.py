@@ -15,6 +15,7 @@ import contextlib
 from datetime import UTC, datetime, timedelta
 from functools import partial
 import hashlib
+import heapq
 import json
 import logging
 from math import ceil
@@ -134,6 +135,47 @@ def _cap_history_records(
             lookback_days,
         )
     return kept
+
+
+def _merge_newest_changes(
+    hass: HomeAssistant,
+    start: datetime,
+    end: datetime,
+    entity_ids: list[str],
+    history: list[RecorderHistoryRecord],
+    *,
+    max_records: int,
+    lookback_days: int,
+) -> list[RecorderHistoryRecord]:
+    """Add one entity batch's state changes to *history* — runs in the
+    recorder's executor.
+
+    Query and conversion belong to the same job: a week of a large home is
+    millions of rows, and walking them on the event loop freezes Home Assistant
+    for as long as it takes. Only the batch's newest ``max_records`` can survive
+    the final cap, so only those become records.
+    """
+    from homeassistant.components.recorder.history import get_significant_states
+
+    states = get_significant_states(hass, start, end, entity_ids, no_attributes=True)
+    changes = [state for entity_states in states.values() for state in entity_states]
+    if len(changes) > max_records:
+        # Not ``list.sort``: one C call over every row would hold the GIL, and
+        # with it the event loop, however far off the loop this runs.
+        changes = heapq.nlargest(max_records, changes, key=lambda s: s.last_changed_timestamp)
+    history.extend(
+        {
+            "entity_id": state.entity_id,
+            "state": state.state,
+            "last_changed": state.last_changed.isoformat(),
+        }
+        for state in changes
+    )
+    if len(history) >= max_records * 2:
+        history = _cap_history_records(
+            history, max_records, lookback_days=lookback_days, log_drop=False
+        )
+    return history
 
 
 class DataCollector:
@@ -1311,9 +1353,6 @@ class DataCollector:
         """
         try:
             from homeassistant.components.recorder import get_instance
-            from homeassistant.components.recorder.history import (
-                get_significant_states,
-            )
 
             from .entity_filter import resolve_ignored_entity_ids
 
@@ -1342,43 +1381,29 @@ class DataCollector:
             # Capping the result list AFTER it returns doesn't help — the
             # OOM happens during materialisation.
             #
-            # After each batch, trim the accumulator back to the final cap
-            # once it grows beyond 2× the cap. This bounds peak memory to
-            # roughly ``cap + one batch's worth`` without ever skipping
-            # entities: a chatty early batch can't starve later entities
-            # whose state changes may be newer than the buffered set.
+            # Each batch keeps only its own newest changes and the accumulator
+            # is trimmed back to the cap once it reaches 2× the cap. This
+            # bounds peak memory to roughly ``cap + one batch's worth`` without
+            # ever skipping entities: a chatty early batch can't starve later
+            # entities whose state changes may be newer than the buffered set.
             instance = get_instance(self._hass)
             history: list[RecorderHistoryRecord] = []
-            trim_threshold = DEFAULT_RECORDER_HISTORY_MAX_RECORDS * 2
             batches_run = 0
             for offset in range(0, len(entity_ids), DEFAULT_RECORDER_QUERY_BATCH_SIZE):
                 batch = entity_ids[offset : offset + DEFAULT_RECORDER_QUERY_BATCH_SIZE]
-                states = await instance.async_add_executor_job(
-                    get_significant_states,
-                    self._hass,
-                    start,
-                    now,
-                    batch,
+                history = await instance.async_add_executor_job(
+                    partial(
+                        _merge_newest_changes,
+                        self._hass,
+                        start,
+                        now,
+                        batch,
+                        history,
+                        max_records=DEFAULT_RECORDER_HISTORY_MAX_RECORDS,
+                        lookback_days=self._lookback_days,
+                    )
                 )
                 batches_run += 1
-                for entity_id, entity_states in states.items():
-                    for state in entity_states:
-                        history.append(
-                            {
-                                "entity_id": entity_id,
-                                "state": state.state,
-                                "last_changed": state.last_changed.isoformat()
-                                if state.last_changed
-                                else None,
-                            }
-                        )
-                if len(history) >= trim_threshold:
-                    history = _cap_history_records(
-                        history,
-                        DEFAULT_RECORDER_HISTORY_MAX_RECORDS,
-                        lookback_days=self._lookback_days,
-                        log_drop=False,
-                    )
 
             history = _cap_history_records(
                 history,
