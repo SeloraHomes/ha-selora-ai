@@ -6674,7 +6674,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "llm": llm,
         "collector": collector,
         "device_manager": device_mgr,
-        "unsub_discovery": None,  # Will be set below
+        "unsub_discovery": None,  # Set once the initial discovery fires
         "_background_tasks": [],  # Tracked for cancellation on unload
     }
 
@@ -6830,21 +6830,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _bg.append(
             hass.async_create_background_task(_run_discovery(), name="selora_ai_initial_discovery")
         )
+        # The periodic timer counts from here, not from setup: the collector's
+        # does, with the same default interval, and the two would fire together
+        # on every cycle.
+        interval = options.get(CONF_DISCOVERY_INTERVAL, DEFAULT_DISCOVERY_INTERVAL)
+        entry_data["unsub_discovery"] = async_track_time_interval(
+            hass, _run_discovery, timedelta(seconds=interval)
+        )
+        _LOGGER.info("Periodic discovery started (interval: %ss)", interval)
 
     if discovery_enabled:
         hass.data[DOMAIN][entry.entry_id]["unsub_initial_discovery"] = async_call_later(
             hass, _INITIAL_DISCOVERY_DELAY_SECONDS, _fire_initial_discovery
         )
-
-    # Periodic discovery timer
-    unsub_discovery = None
-    if discovery_enabled:
-        interval = options.get(CONF_DISCOVERY_INTERVAL, DEFAULT_DISCOVERY_INTERVAL)
-        unsub_discovery = async_track_time_interval(
-            hass, _run_discovery, timedelta(seconds=interval)
-        )
-        _LOGGER.info("Periodic discovery started (interval: %ss)", interval)
-        hass.data[DOMAIN][entry.entry_id]["unsub_discovery"] = unsub_discovery
 
     # Set up entity platforms (sensor + button)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

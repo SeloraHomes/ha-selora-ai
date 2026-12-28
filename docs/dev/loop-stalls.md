@@ -49,6 +49,17 @@ for an hour after one of them.
 - **Watching starts `START_DELAY_SECONDS` after Home Assistant has started**,
   through timers, because setup legitimately blocks the loop.
 
+## Our own recorder reads
+
+- **Read the rows in the same executor job as the query.** Moving only the
+  query off the loop is not enough: `get_significant_states` returns lazy rows,
+  and a week of a large home is millions of them. The collector converting them
+  on the loop froze hubs for 30 s every 4 hours. The job returns only what
+  is kept (`collector._merge_newest_changes`).
+- **Inside that job, no single C call over every row** (`list.sort`): it holds
+  the GIL, so the loop stops anyway. `heapq.nlargest` lets go of it.
+- **Pass `no_attributes=True`** when only states and times are read.
+
 ## The card
 
 One per named integration, keyed by its integration link like

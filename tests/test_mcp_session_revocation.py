@@ -319,7 +319,7 @@ async def test_a_revoke_made_before_setup_holds_over_mcp(
     assert await resp.text() == await expired.text()
 
     ok = await client.get(_MCP, headers={"Authorization": f"Bearer {_token(sid=SID + 1)}"})
-    assert ok.status == 200
+    assert ok.status == 405  # authenticated: only then is GET refused as a method
 
     ack = Path(hass.config.path(REVOCATION_DIR_NAME, ACK_FILE_NAME))
     assert json.loads(ack.read_text()) == {"channel": 1}

@@ -38,6 +38,7 @@ from custom_components.selora_ai.const import (
     CONF_DISCOVERY_ENABLED,
     CONF_ENTRY_TYPE,
     CONF_INSIGHTS_ENABLED,
+    DEFAULT_DISCOVERY_INTERVAL,
     DOMAIN,
     ENTRY_TYPE_LLM,
     TELEMETRY_SNAPSHOT_STARTUP_DELAY,
@@ -144,6 +145,30 @@ async def test_initial_discovery_still_fires(hass: HomeAssistant) -> None:
 
     discover.assert_awaited()
 
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_periodic_discovery_is_offset_from_the_collector(hass: HomeAssistant) -> None:
+    """Both default to 4 hours; counted from setup they fired together."""
+    entry = await _setup(hass)
+    entry_data = hass.data[DOMAIN][entry.entry_id]
+    assert entry_data["unsub_discovery"] is None
+
+    with patch(
+        "custom_components.selora_ai.device_manager.DeviceManager.discover_network_devices",
+        AsyncMock(return_value={"summary": {}}),
+    ) as discover:
+        fired = dt_util.utcnow() + timedelta(seconds=_INITIAL_DISCOVERY_DELAY_SECONDS + 1)
+        async_fire_time_changed(hass, fired)
+        await asyncio.wait_for(hass.async_block_till_done(), timeout=_QUIESCE_TIMEOUT)
+        assert entry_data["unsub_discovery"] is not None
+        discover.reset_mock()
+
+        async_fire_time_changed(hass, fired + timedelta(seconds=DEFAULT_DISCOVERY_INTERVAL + 1))
+        await asyncio.wait_for(hass.async_block_till_done(), timeout=_QUIESCE_TIMEOUT)
+
+    discover.assert_awaited_once()
     await hass.config_entries.async_unload(entry.entry_id)
 
 

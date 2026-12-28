@@ -18,6 +18,7 @@ recorder OOMs on the way back.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+import threading
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -27,6 +28,8 @@ from custom_components.selora_ai.const import (
     DEFAULT_RECORDER_HISTORY_MAX_RECORDS,
     DEFAULT_RECORDER_QUERY_BATCH_SIZE,
 )
+
+_GET_STATES = "homeassistant.components.recorder.history.get_significant_states"
 
 
 def _rec(entity_id: str, ts: str) -> dict:
@@ -39,6 +42,7 @@ def _fake_state(entity_id: str, ts: datetime):
     s.entity_id = entity_id
     s.state = "on"
     s.last_changed = ts
+    s.last_changed_timestamp = ts.timestamp()
     return s
 
 
@@ -118,15 +122,16 @@ async def test_recorder_query_splits_into_batches(hass) -> None:
 
     batch_sizes: list[int] = []
 
-    async def _fake_exec(_fn, _hass, _start, _now, batch_ids):
+    def _fake_states(_hass, _start, _now, batch_ids, **_kw):
         batch_sizes.append(len(batch_ids))
         return {eid: [_fake_state(eid, base)] for eid in batch_ids}
 
     instance = MagicMock()
-    instance.async_add_executor_job = _fake_exec
+    instance.async_add_executor_job = hass.async_add_executor_job
 
     with (
         patch("homeassistant.components.recorder.get_instance", return_value=instance),
+        patch(_GET_STATES, _fake_states),
         patch(
             "custom_components.selora_ai.entity_filter.resolve_ignored_entity_ids",
             return_value=set(),
@@ -166,7 +171,7 @@ async def test_recorder_query_trims_between_batches_without_skipping_entities(
     newest = datetime.now(UTC)
     batches_run = 0
 
-    async def _fake_exec(_fn, _hass, _start, _now, batch_ids):
+    def _fake_states(_hass, _start, _now, batch_ids, **_kw):
         nonlocal batches_run
         batches_run += 1
         result = {}
@@ -183,10 +188,11 @@ async def test_recorder_query_trims_between_batches_without_skipping_entities(
         return result
 
     instance = MagicMock()
-    instance.async_add_executor_job = _fake_exec
+    instance.async_add_executor_job = hass.async_add_executor_job
 
     with (
         patch("homeassistant.components.recorder.get_instance", return_value=instance),
+        patch(_GET_STATES, _fake_states),
         patch(
             "custom_components.selora_ai.entity_filter.resolve_ignored_entity_ids",
             return_value=set(),
@@ -228,3 +234,67 @@ async def test_recorder_query_no_entities_returns_empty(hass) -> None:
 
     assert history == []
     instance.async_add_executor_job.assert_not_called()
+
+
+class _ThreadedState:
+    """A recorded state that notes which thread reads it."""
+
+    def __init__(self, entity_id: str, ts: datetime, readers: set[int]) -> None:
+        self.entity_id = entity_id
+        self._ts = ts
+        self._readers = readers
+
+    @property
+    def state(self) -> str:
+        self._readers.add(threading.get_ident())
+        return "on"
+
+    @property
+    def last_changed(self) -> datetime:
+        self._readers.add(threading.get_ident())
+        return self._ts
+
+    @property
+    def last_changed_timestamp(self) -> float:
+        self._readers.add(threading.get_ident())
+        return self._ts.timestamp()
+
+
+@pytest.mark.asyncio
+async def test_recorded_rows_are_never_read_on_the_event_loop(hass) -> None:
+    """A week of a large home is millions of rows. Fetching them in the executor
+    and converting them on the loop froze Home Assistant for 30 s a cycle.
+
+    Asserted on the thread, not on a duration: which thread reads the rows
+    doesn't depend on how fast the machine running the test is.
+    """
+    await _populate_entities(hass, 3)
+    readers: set[int] = set()
+    base = datetime.now(UTC) - timedelta(days=1)
+    per_entity = DEFAULT_RECORDER_HISTORY_MAX_RECORDS
+
+    def _states(_hass, _start, _now, batch_ids, **_kw):
+        return {
+            eid: [
+                _ThreadedState(eid, base + timedelta(seconds=i), readers) for i in range(per_entity)
+            ]
+            for eid in batch_ids
+        }
+
+    instance = MagicMock()
+    instance.async_add_executor_job = hass.async_add_executor_job
+    with (
+        patch("homeassistant.components.recorder.get_instance", return_value=instance),
+        patch(_GET_STATES, _states),
+    ):
+        history = await _make_collector(hass)._collect_recorder_history()
+
+    assert len(history) == DEFAULT_RECORDER_HISTORY_MAX_RECORDS
+    # The newest of every entity, not the first entity's whole week.
+    assert {r["entity_id"] for r in history} == {"sensor.s0", "sensor.s1", "sensor.s2"}
+    assert (
+        min(r["last_changed"] for r in history)
+        > (base + timedelta(seconds=per_entity / 2)).isoformat()
+    )
+    assert readers
+    assert threading.get_ident() not in readers

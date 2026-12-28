@@ -48,6 +48,10 @@ _MCP_CORS_HEADERS = (
 _MCP_CORS_METHODS = "GET, POST, OPTIONS"
 _MCP_CORS_MAX_AGE = "86400"
 
+# What the MCP endpoint serves. GET is routed only to refuse it (see ``get``), and
+# stays in the CORS methods so a browser client can read that refusal.
+_MCP_ALLOW = "POST, OPTIONS"
+
 
 def _cors_headers(origin: str) -> dict[str, str]:
     """Build CORS response headers for the given origin."""
@@ -511,7 +515,14 @@ class SeloraAIMCPView(HomeAssistantView):
         )
 
     async def get(self, request: web.Request) -> web.Response:
-        """Handle GET — used by MCP clients to probe auth requirements."""
+        """Refuse GET: 401 without a valid credential, 405 with one.
+
+        The 401 carries the OAuth metadata, and is what clients and the remote
+        access health check probe for. In Streamable HTTP an authenticated GET
+        opens the server-to-client event stream. This server is stateless and
+        has nothing to push, and 405 is how the transport says so; any 200 reads
+        as a stream that closed at once, and the client reconnects forever.
+        """
         client_ip = _get_client_ip(request)
         if not _mcp_flood_limiter.is_allowed(client_ip):
             return web.Response(
@@ -534,7 +545,14 @@ class SeloraAIMCPView(HomeAssistantView):
         except AuthenticationError:
             return self._build_unauthorized_response(hass, request)
         _log_support_session(auth_ctx, request.method)
-        return _add_cors(request, web.Response(status=HTTPStatus.OK, text="Selora AI MCP endpoint"))
+        return _add_cors(
+            request,
+            web.Response(
+                status=HTTPStatus.METHOD_NOT_ALLOWED,
+                text="This MCP server offers no event stream; use POST",
+                headers={"Allow": _MCP_ALLOW},
+            ),
+        )
 
     async def post(self, request: web.Request) -> web.Response:
         """Handle a single MCP JSON-RPC request."""
