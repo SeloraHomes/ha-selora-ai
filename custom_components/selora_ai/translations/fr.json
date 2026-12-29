@@ -142,6 +142,7 @@
     "refine_edit_step_tooltip": "Modifier cette étape",
     "refine_heading": "Modification de {name}",
     "refine_heading_hint": "Décrivez ci-dessous ce qu'il faut changer, ou cliquez sur une étape. Rien ne change tant que vous n'acceptez pas la nouvelle version.",
+    "refine_heading_hint_scene": "Décrivez ci-dessous ce qu'il faut changer. Rien ne change tant que vous n'acceptez pas la nouvelle version.",
     "panel_quota_provider_default": "votre fournisseur LLM",
     "panel_quota_reached": "quota atteint.",
     "panel_quota_try_again_prefix": "Réessayer dans",

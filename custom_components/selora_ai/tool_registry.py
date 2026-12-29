@@ -368,10 +368,8 @@ TOOL_EXECUTE_COMMAND = ToolDef(
         "state. Prefer this over emitting JSON command intents when you have a "
         "known entity_id. Include the 'data' object for parameterized commands "
         "(brightness, temperature, volume, position, etc.). A scene is "
-        "activated with 'scene.turn_on' on its entity_id. To CREATE a scene there "
-        "is deliberately no tool: emit the scene JSON block (intent 'scene') and "
-        "the user gets a card to accept it — never tell the user scene creation "
-        "is unavailable. A response whose tool calls are ALL execute_command ENDS "
+        "activated with 'scene.turn_on' on its entity_id; to create or change one "
+        "use propose_scene, never this. A response whose tool calls are ALL execute_command ENDS "
         "your turn: the confirmation is written from the results and you are not "
         "called again. So when the request covers several devices ('all the "
         "lights', 'turn them off'), put EVERY call it needs in this one response — "
@@ -818,7 +816,7 @@ TOOL_RENAME_AUTOMATION = ToolDef(
         "Change ONLY an automation's name and/or description, immediately — no "
         "proposal, no card. Use it whenever the user asks to rename an automation or "
         "reword its description, including while refining one; any change to what it "
-        "does (triggers, conditions, actions, mode) is still a proposal. Identify it "
+        "does (triggers, conditions, actions, mode) goes through propose_automation. Identify it "
         "by automation_id or entity_id. Only automations in automations.yaml can be "
         "changed, and a name another automation already has is refused. The result's "
         "previous holds the old values, in this tool's terms."
@@ -858,10 +856,9 @@ TOOL_DELETE_SCENE = ToolDef(
         "This does NOT delete immediately: it surfaces a confirmation card the "
         "user must tap to approve, so do not ask 'are you sure?' in prose — "
         "just call the tool and the card handles confirmation. "
-        "To CREATE a scene there is no tool — emit the scene JSON block "
-        "(intent 'scene') and the user gets a card to accept it. Only "
-        "yaml-managed scenes can be deleted; storage/UI-managed ones must be "
-        "removed from the Home Assistant UI."
+        "To create or change a scene, or take a device out of one, use "
+        "propose_scene instead. Only yaml-managed scenes can be deleted; "
+        "storage/UI-managed ones must be removed from the Home Assistant UI."
     ),
     params=(
         ToolParam(
@@ -890,12 +887,110 @@ TOOL_DELETE_SCENE = ToolDef(
     requires_admin=True,
 )
 
+_PROPOSAL_MESSAGE = ToolParam(
+    name="message",
+    type="string",
+    description=(
+        "One or two sentences for the user, in their language, saying what the "
+        "proposal does for them. The card shows the details: never list them."
+    ),
+)
+
+TOOL_PROPOSE_SCENE = ToolDef(
+    name="propose_scene",
+    description=(
+        "Propose a new scene, or a new version of an existing one, as a card the "
+        "user accepts. Nothing is saved or switched on until they accept, so call "
+        "it as soon as the scene is clear — do not describe it and wait, and do "
+        "not run the devices to show it. To change a scene (add, remove or adjust "
+        "a device, rename it), call get_scene first and pass its scene_id with "
+        "the WHOLE new set of entities: a device you leave out is removed. Each "
+        "entity needs a 'state' ('on', 'off', …). A light's 'brightness' is "
+        "0-255: for a percentage write 'brightness_pct' (0-100). Only light, "
+        "switch, media_player, climate, fan and cover entities, and no "
+        "configuration switches. The turn ends at the card."
+    ),
+    params=(
+        ToolParam(
+            name="name",
+            type="string",
+            description="The scene's name, short (2-4 words). Keep the current name when changing one.",
+            required=True,
+        ),
+        ToolParam(
+            name="entities",
+            type="object",
+            description=(
+                "entity_id -> state, e.g. {'light.kitchen': {'state': 'on', "
+                "'brightness_pct': 40}, 'light.hall': {'state': 'off'}}."
+            ),
+            required=True,
+        ),
+        ToolParam(
+            name="scene_id",
+            type="string",
+            description=(
+                "The scene this changes: its scene_id or entity_id. Omit to create a new scene."
+            ),
+        ),
+        _PROPOSAL_MESSAGE,
+        ToolParam(
+            name="remaining_intent",
+            type="string",
+            description=(
+                "What you still have to do once the user accepts, in one short "
+                "phrase — 'add a tile for it to the Office dashboard'. The turn "
+                "ENDS at the card and the scene does not exist until then, so "
+                "this is the only thing that brings you back. Leave it out when "
+                "the scene IS the request."
+            ),
+        ),
+    ),
+)
+
+TOOL_PROPOSE_AUTOMATION = ToolDef(
+    name="propose_automation",
+    description=(
+        "Propose a new automation, or a new version of an existing one, as a card "
+        "the user accepts. Nothing is saved or run until they accept, so call it "
+        "as soon as the rule is clear — do not describe it and wait, and do not "
+        "run its actions now. To change an automation, start from its current "
+        "configuration (get_automation, or the YAML you were given), change only "
+        "what was asked, keep its alias, and pass its automation_id. A rejected "
+        "proposal comes back with the reason: fix it and call again. The turn "
+        "ends at the card."
+    ),
+    params=(
+        ToolParam(
+            name="automation",
+            type="object",
+            description=(
+                "The whole automation as Home Assistant stores it: alias (max 4 "
+                "words), description, triggers, conditions, actions, and mode "
+                "when it matters."
+            ),
+            required=True,
+        ),
+        ToolParam(
+            name="automation_id",
+            type="string",
+            description="The automation this changes, from automations.yaml. Omit to create one.",
+        ),
+        _PROPOSAL_MESSAGE,
+    ),
+)
+
 # ── Group helpers ───────────────────────────────────────────────────────────
 #
 # A group gives an automation ONE entity_id that fans out to many devices, so
 # the automation never has to be rewritten when membership changes. These four
 # tools are the reason the model can offer that instead of pasting a long
 # entity list into every automation it writes.
+
+# The tools that propose a change for the user to accept, rather than make it.
+PROPOSAL_TOOL_NAMES: frozenset[str] = frozenset(
+    {TOOL_PROPOSE_SCENE.name, TOOL_PROPOSE_AUTOMATION.name}
+)
 
 TOOL_LIST_GROUPS = ToolDef(
     name="list_groups",
@@ -3516,6 +3611,8 @@ CHAT_TOOLS: tuple[ToolDef, ...] = (
     TOOL_RENAME_AUTOMATION,
     TOOL_RESTORE_DELETED,
     TOOL_DELETE_SCENE,
+    TOOL_PROPOSE_SCENE,
+    TOOL_PROPOSE_AUTOMATION,
     TOOL_LIST_GROUPS,
     TOOL_CREATE_GROUP,
     TOOL_UPDATE_GROUP,
@@ -3636,6 +3733,13 @@ COMMAND_TOOL_NAMES: frozenset[str] = frozenset(
         # "Bring back the garage automation" is command-shaped too.
         "restore_deleted",
         "delete_scene",
+        # "remove the kitchen light" from a scene, "turn off the heat pump"
+        # while editing an automation: command-shaped edits. An edit passes
+        # the whole subject, so the reads that fetch it come along.
+        "propose_scene",
+        "get_scene",
+        "propose_automation",
+        "get_automation",
         "list_groups",
         "create_group",
         "update_group",

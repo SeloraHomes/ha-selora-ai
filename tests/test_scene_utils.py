@@ -1048,39 +1048,36 @@ class TestAsyncRemoveYamlSceneByEntity:
         assert code == "not_found"
 
 
-# ── Where scene creation lives, and why it is not a chat tool ───────────────
+# ── Where scene creation lives, and why chat only proposes ──────────────────
 
 
-def test_chat_has_no_create_scene_tool_on_purpose() -> None:
+def test_chat_proposes_scenes_and_never_writes_them() -> None:
     """MCP has `selora_create_scene`, which writes to SceneStore and
     scenes.yaml on the spot. That is right there — MCP has no panel, so no card
     — and wrong in chat, where a scene is PROPOSED and the user accepts it from
-    a card with the YAML in front of them, exactly as an automation is.
-
-    Adding the MCP tool to the chat surface would give scene creation two paths
-    that drift, and would write without the review the composer exists to
-    provide. So the absence is deliberate, and this test says so.
-    """
+    a card with the YAML in front of them, exactly as an automation is. So chat
+    gets `propose_scene`, which ends the turn at that card, and not the MCP
+    tool."""
     from custom_components.selora_ai.mcp_server import definitions as mcp_definitions
     from custom_components.selora_ai.tool_registry import CHAT_TOOLS
 
     chat = {t.name for t in CHAT_TOOLS}
     assert "create_scene" not in chat
-    assert "delete_scene" in chat
+    assert {"propose_scene", "delete_scene"} <= chat
     assert "selora_create_scene" in {t.name for t in mcp_definitions._TOOL_DEFINITIONS}
 
 
 def test_the_scene_tools_name_the_route_that_does_create_one() -> None:
     """Not finding a create-scene tool is what made the model answer "scene
-    creation isn't available in the connected Home Assistant tools" — to a user
-    who had already made scenes from the composer. A model searching the tool
-    list for "scene" finds these two, so the answer belongs in them."""
+    creation isn't available in the connected Home Assistant tools", and a
+    model told "remove the kitchen light" with only delete_scene and
+    execute_command in reach deleted the scene or turned the light off. A model
+    searching the tool list for "scene" finds these two, so the route belongs
+    in them."""
     from custom_components.selora_ai.tool_registry import TOOL_MAP
 
     for tool in ("execute_command", "delete_scene"):
-        description = TOOL_MAP[tool].description
-        assert "no tool" in description
-        assert "intent 'scene'" in description
+        assert "propose_scene" in TOOL_MAP[tool].description
 
 
 def test_scenes_are_activated_through_execute_command() -> None:

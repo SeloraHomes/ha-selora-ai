@@ -20,6 +20,15 @@ const loaded = (automation = {}) => ({
   automation_yaml: "alias: Game Area Lights\n",
 });
 
+const loadedScene = () => ({
+  role: "assistant",
+  content: "I've loaded the scene",
+  scene_status: "refining",
+  refine_scene_id: "living_room_on",
+  scene: { name: "Living room ON", entities: {} },
+  scene_yaml: "name: Living room ON\n",
+});
+
 // Serialize a lit template to text, enough to assert on classes and copy.
 function ser(value) {
   if (value == null || typeof value === "boolean") return "";
@@ -41,7 +50,11 @@ function ser(value) {
 describe("activeRefinement", () => {
   it("is the loaded automation while nothing has answered it", () => {
     const messages = [loaded(), { role: "user", content: "which sensor?" }];
-    expect(activeRefinement(messages)).toEqual({ index: 0 });
+    expect(activeRefinement(messages)).toEqual({
+      index: 0,
+      source: 0,
+      kind: "automation",
+    });
   });
 
   it.each(["pending", "saved", "declined"])(
@@ -51,6 +64,24 @@ describe("activeRefinement", () => {
       expect(activeRefinement(messages)).toBeNull();
     },
   );
+
+  it("follows a loaded scene through its proposals until one is accepted", () => {
+    const proposal = { scene_status: "pending", scene_yaml: "name: Movie\n" };
+    const messages = [loadedScene(), { role: "user" }, proposal];
+    expect(activeRefinement(messages)).toEqual({
+      index: 2,
+      source: 0,
+      kind: "scene",
+    });
+    expect(
+      activeRefinement([...messages, { scene_status: "saved" }]),
+    ).toBeNull();
+  });
+
+  it("takes the newer subject when both are being edited", () => {
+    const messages = [loaded(), loadedScene()];
+    expect(activeRefinement(messages)?.kind).toBe("scene");
+  });
 
   it("is null without a refinement", () => {
     expect(activeRefinement([])).toBeNull();
@@ -254,6 +285,31 @@ describe("renderRefineHeading", () => {
     expect(ser(renderRefineSuggestions({ ...h, _messages: [older] }, 0))).toBe(
       "",
     );
+  });
+
+  it("names a loaded scene, without the automation's step hint", () => {
+    const h = { ...host, _messages: [loadedScene()] };
+    const out = ser(renderRefineHeading(h, 0));
+    expect(out).toContain("Editing Living room ON");
+    expect(out).not.toContain("click any step");
+    expect(out).toContain("Nothing changes until you accept the new version.");
+  });
+
+  it("stays above a loaded scene while its proposals come in", () => {
+    const proposal = { scene_status: "pending", scene_yaml: "name: X\n" };
+    const h = { ...host, _messages: [loadedScene(), proposal] };
+    expect(ser(renderRefineHeading(h, 0))).toContain("Editing Living room ON");
+    expect(ser(renderRefineHeading(h, 1))).toBe("");
+    const done = {
+      ...h,
+      _messages: [...h._messages, { scene_status: "saved" }],
+    };
+    expect(ser(renderRefineHeading(done, 0))).toBe("");
+  });
+
+  it("offers no automation suggestions under a scene", () => {
+    const h = { ...host, _messages: [loadedScene()] };
+    expect(ser(renderRefineSuggestions(h, 0))).toBe("");
   });
 
   it("only heads the message the refinement points at", () => {

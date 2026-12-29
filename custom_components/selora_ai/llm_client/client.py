@@ -53,7 +53,7 @@ from ..entity_capabilities import is_actionable_entity
 from ..next_prompt import SYSTEM_PROMPT as _NEXT_PROMPT_SYSTEM
 from ..next_prompt import parse_prediction
 from ..telemetry import record_repair
-from ..tool_executor import commands_run_together
+from ..tool_executor import commands_run_together, round_runner
 from ..types import (
     ArchitectResponse,
     EntitySnapshot,
@@ -128,6 +128,7 @@ from .prompts import (
     build_suggestions_system_prompt,
     refinement_section,
 )
+from .proposals import proposal_reply
 from .request_fit import context_size_from_error, fit_request
 from .sanitize import _format_entity_line, _format_untrusted_text, _sanitize_untrusted_text
 from .schedule_context import async_attach_schedule_data
@@ -660,10 +661,9 @@ _AUTOMATION_TOO_LARGE_NOTE = (
     "large to edit in chat and point them at Settings > Automations.)"
 )
 
-# Heads the scenes this session made or edited. Once an edit is accepted the
-# scene is reference, not a refinement, so the device and delete tools are
-# back: "remove kitchen light" turned the light off on a hub, and in evals
-# deleted the whole scene.
+# For a model without the proposal tools, which edits a scene by replying
+# with its block: a request to change a saved scene is that edit, never a
+# device action. A model with the tools has propose_scene saying so.
 _SESSION_SCENE_EDIT_RULE = (
     "The user can keep changing these scenes. A request to add, remove or "
     'change a device in one of them ("remove the kitchen light", "make it '
@@ -1399,6 +1399,7 @@ class LLMClient:
                     history,
                     system_prompt=system_prompt,
                     refinement=refinement,
+                    proposal_tools=tool_executor is not None,
                     scene_context=scene_context,
                     automation_context=automation_context,
                     areas=areas,
@@ -1460,7 +1461,9 @@ class LLMClient:
                         "config_issue": is_config_issue,
                         "tool_calls": tool_log,
                     }
-                parsed = parse_architect_response(
+                # A proposal tool ended the loop: the text is only the
+                # pending hint, and the proposal is the reply.
+                parsed = proposal_reply(tool_log, "", self._hass) or parse_architect_response(
                     result_text,
                     self._hass,
                     entities,
@@ -1735,6 +1738,7 @@ class LLMClient:
                     history,
                     system_prompt=system_prompt,
                     refinement=refinement,
+                    proposal_tools=tool_executor is not None,
                     scene_context=scene_context,
                     automation_context=automation_context,
                     areas=areas,
@@ -2455,15 +2459,13 @@ class LLMClient:
                 executed_results: list[ToolWriteResult] = []
                 non_write_tool_seen = False
                 together: list[dict[str, Any]] | None = None
+                execute = round_runner(tool_executor, requested_tools)
                 if commands_run_together(requested_tools):
                     for tool_call in requested_tools:
                         _log_tool_call(tool_call)
                     together = list(
                         await asyncio.gather(
-                            *(
-                                tool_executor.execute(tc["name"], tc["arguments"])
-                                for tc in requested_tools
-                            )
+                            *(execute(tc["name"], tc["arguments"]) for tc in requested_tools)
                         )
                     )
                 for index, tool_call in enumerate(requested_tools):
@@ -2471,9 +2473,7 @@ class LLMClient:
                         result = together[index]
                     else:
                         _log_tool_call(tool_call)
-                        result = await tool_executor.execute(
-                            tool_call["name"], tool_call["arguments"]
-                        )
+                        result = await execute(tool_call["name"], tool_call["arguments"])
                     tool_calls_log.append(
                         {
                             "tool": tool_call["name"],
@@ -2866,12 +2866,11 @@ class LLMClient:
             # A round that can run together starts every call now; the loop
             # below then only collects them, in the model's order.
             started: list[asyncio.Future[dict[str, Any]]] = []
+            execute = round_runner(tool_executor, tool_calls)
             if commands_run_together(tool_calls):
                 for tc in tool_calls:
                     _log_tool_call(tc)
-                    started.append(
-                        asyncio.ensure_future(tool_executor.execute(tc["name"], tc["arguments"]))
-                    )
+                    started.append(asyncio.ensure_future(execute(tc["name"], tc["arguments"])))
             try:
                 for index, tc in enumerate(tool_calls):
                     yield STREAM_KEEPALIVE
@@ -2879,9 +2878,7 @@ class LLMClient:
                         exec_task = started[index]
                     else:
                         _log_tool_call(tc)
-                        exec_task = asyncio.ensure_future(
-                            tool_executor.execute(tc["name"], tc["arguments"])
-                        )
+                        exec_task = asyncio.ensure_future(execute(tc["name"], tc["arguments"]))
                     try:
                         while not exec_task.done():
                             try:
@@ -3218,6 +3215,7 @@ class LLMClient:
         *,
         system_prompt: str = "",
         refinement: Refinement | None = None,
+        proposal_tools: bool = False,
         scene_context: list[tuple[str, str, str]] | None = None,
         automation_context: list[tuple[str, str, str]] | None = None,
         areas: list[str] | None = None,
@@ -3314,7 +3312,7 @@ class LLMClient:
                 parts.reverse()
                 scene_section = (
                     "\n\nKNOWN SCENES IN THIS SESSION:\n"
-                    + _SESSION_SCENE_EDIT_RULE
+                    + ("" if proposal_tools else _SESSION_SCENE_EDIT_RULE)
                     + "\n".join(parts)
                 )
 
@@ -3381,7 +3379,7 @@ class LLMClient:
         request_footer = (
             gt_block
             + area_section
-            + refinement_section(refinement)
+            + refinement_section(refinement, tools=proposal_tools)
             + scene_section
             + automation_section
             # Last, so nothing in the request sits between it and the answer.

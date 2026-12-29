@@ -60,6 +60,9 @@ from the sidebar) would otherwise take the create path and write a duplicate.
   hijack "now make one for the porch" and swallow "turn the kitchen light on".
   Same split as scenes: `scene_context` is reference, a scene `Refinement` is
   the directive.
+- **With tools the claim is `propose_automation`'s `automation_id`**
+  (`proposals.md`), hoisted to the same `refine_automation_id` and checked the
+  same way.
 - **The claim is checked, never trusted.** `_pop_refine_automation_id` removes it
   from the payload (it is conversation metadata; the payload is re-validated,
   echoed on correction rounds and walked by the risk assessor) and bounds its

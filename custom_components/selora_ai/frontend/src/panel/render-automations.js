@@ -782,7 +782,8 @@ export function renderProposalCard(host, msg, msgIndex) {
   // description, steps are clickable (the heading above the bubble is
   // `renderRefineHeading`).
   if (status === "refining") {
-    const editing = activeRefinement(host._messages)?.index === msgIndex;
+    const active = activeRefinement(host._messages);
+    const editing = active?.kind === "automation" && active.index === msgIndex;
     const flowOpts = editing
       ? { onEditStep: (step) => prefillComposer(host, stepPrefill(host, step)) }
       : {};

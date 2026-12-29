@@ -142,6 +142,7 @@
     "refine_edit_step_tooltip": "이 단계 변경",
     "refine_heading": "{name} 편집 중",
     "refine_heading_hint": "아래에 변경할 내용을 입력하거나 단계를 클릭하세요. 새 버전을 수락할 때까지 아무것도 바뀌지 않습니다.",
+    "refine_heading_hint_scene": "아래에 변경할 내용을 입력하세요. 새 버전을 수락할 때까지 아무것도 바뀌지 않습니다.",
     "panel_quota_provider_default": "사용 중인 LLM 제공자",
     "panel_quota_reached": "할당량에 도달했습니다.",
     "panel_quota_try_again_prefix": "다시 시도",

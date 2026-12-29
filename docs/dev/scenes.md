@@ -58,13 +58,13 @@ name, states, icon — and is what the panel's rename and MCP
   is still the model's word, so the scene must be one the session is about
   (`_session_owns_ha_scene`): saved by it, loaded into it from the Scenes tab,
   or named by the user as whole words (quoted, for a name as short as "On").
-- **A scene the session saved stays editable** (`_SESSION_SCENE_EDIT_RULE`,
-  heading `KNOWN SCENES IN THIS SESSION`). Once an edit is accepted the scene
-  is reference, not a refinement, so the device and delete tools are back:
-  "remove kitchen light" turned the light off on a hub and deleted the scene
-  in evals. The rule makes it an edit; a plain command still runs
-  (`tests/evals/test_refinement.py` checks both). Chat has no tool that
-  changes a scene, which is why the rule is needed at all.
+- **Chat proposes a scene with `propose_scene`** (`docs/dev/proposals.md`).
+  The tool resolves the scene it changes (`scene_utils.find_scene_entry`: id,
+  entity_id or a name one entry carries) and checks the states, so the card
+  holds a scenes.yaml id. Without a tool to change a scene, "remove kitchen
+  light" after a save turned the light off on a hub and deleted the scene in
+  evals. The name and entity_id handling above stays for models that still
+  write the block (Selora AI Local).
 - **The copies follow** (`async_propagate_scene_edit`): the SceneStore record,
   chat sessions naming the scene, and Assist's in-memory copy.
 

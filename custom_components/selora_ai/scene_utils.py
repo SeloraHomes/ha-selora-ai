@@ -27,7 +27,7 @@ from .entity_capabilities import scene_exclusion, scene_supports
 from .scene_state_mapper import validate_entity_states
 
 if TYPE_CHECKING:
-    from .types import ScenePayload
+    from .types import ScenePayload, ScenesYamlEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -146,7 +146,7 @@ class ScenesYamlError(Exception):
     """
 
 
-def _read_scenes_yaml(path: Path) -> list[dict[str, Any]]:
+def _read_scenes_yaml(path: Path) -> list[ScenesYamlEntry]:
     """Read and parse scenes.yaml (runs in executor).
 
     Raises ``ScenesYamlError`` when the file exists but is corrupt so that
@@ -223,6 +223,72 @@ def _write_scenes_yaml(path: Path, scenes: list[dict[str, Any]]) -> None:
 
 class SceneCreateError(Exception):
     """Raised when scene creation fails after writing to scenes.yaml."""
+
+
+def find_scene_entry(
+    hass: HomeAssistant,
+    entries: list[ScenesYamlEntry],
+    ref: str,
+    *,
+    include_selora: bool = True,
+) -> ScenesYamlEntry | None:
+    """Return the scenes.yaml entry *ref* names, or None.
+
+    *ref* is however the scene was seen: its YAML id, its entity_id (what
+    ``get_scene`` shows), or its name, taken when exactly one entry carries
+    it. An entity_id is resolved through the entity registry, where a YAML
+    scene's unique_id is its ``id``, or else through its state, whose ``id``
+    attribute HA sets from the entry and whose friendly name is the entry's
+    name. Only entries with a string ``id`` qualify: without one HA derives
+    the entity_id from the name and nothing identifies the entry.
+    """
+    candidates = [
+        e
+        for e in entries
+        if isinstance(e, dict)
+        and isinstance(e.get("id"), str)
+        and (include_selora or not e["id"].startswith(SCENE_ID_PREFIX))
+    ]
+    wanted_id = ref
+    wanted_name = ref
+    if ref.startswith("scene."):
+        reg_entry = er.async_get(hass).async_get(ref)
+        state = hass.states.get(ref)
+        if reg_entry is not None and reg_entry.platform == "homeassistant":
+            wanted_id = reg_entry.unique_id
+        elif state is not None and isinstance(state.attributes.get("id"), str):
+            wanted_id = state.attributes["id"]
+        if state is not None:
+            wanted_name = str(state.attributes.get("friendly_name") or ref)
+    for entry in candidates:
+        if entry["id"] == wanted_id:
+            return entry
+    wanted = wanted_name.strip().casefold()
+    named = [e for e in candidates if str(e.get("name") or "").strip().casefold() == wanted]
+    return named[0] if len(named) == 1 else None
+
+
+async def async_resolve_scene_ref(hass: HomeAssistant, ref: str) -> tuple[str | None, str | None]:
+    """``(scene_id, error)`` for the scene a chat proposal changes.
+
+    The error is for the model, which can look the scene up and try again.
+    """
+    try:
+        entries = await hass.async_add_executor_job(_read_scenes_yaml, _get_scenes_path(hass))
+    except ScenesYamlError as exc:
+        return None, str(exc)
+    entry = find_scene_entry(hass, entries, ref)
+    if entry is not None:
+        return str(entry["id"]), None
+    if ref.startswith("scene.") and hass.states.get(ref) is not None:
+        return None, (
+            f"{ref} is not in scenes.yaml: it comes from an integration and is "
+            "changed in that integration, not from chat."
+        )
+    return None, (
+        f"No scene matches '{ref}'. Look it up with get_scene or search_entities "
+        "(domain 'scene') and pass its scene_id or entity_id."
+    )
 
 
 def _get_scenes_path(hass: HomeAssistant) -> Path:

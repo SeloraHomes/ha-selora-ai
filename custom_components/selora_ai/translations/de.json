@@ -142,6 +142,7 @@
     "refine_edit_step_tooltip": "Diesen Schritt ändern",
     "refine_heading": "{name} bearbeiten",
     "refine_heading_hint": "Beschreiben Sie unten, was geändert werden soll, oder klicken Sie auf einen Schritt. Nichts ändert sich, bis Sie die neue Version annehmen.",
+    "refine_heading_hint_scene": "Beschreiben Sie unten, was geändert werden soll. Nichts ändert sich, bis Sie die neue Version annehmen.",
     "panel_quota_provider_default": "Ihr LLM-Anbieter",
     "panel_quota_reached": "Kontingent erreicht.",
     "panel_quota_try_again_prefix": "Erneut versuchen in",

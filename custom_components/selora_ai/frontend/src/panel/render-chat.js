@@ -1427,7 +1427,7 @@ export function renderMessage(host, msg, idx) {
   const guide = isUser ? "" : renderGuide(host, idx);
 
   return html`
-    ${isLoadedAutomation ? renderRefineHeading(host, idx) : ""}
+    ${isRefineSource ? renderRefineHeading(host, idx) : ""}
     <div class="message-row">
       ${
         isUser

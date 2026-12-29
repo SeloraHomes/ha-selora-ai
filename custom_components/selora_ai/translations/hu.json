@@ -162,6 +162,7 @@
     "refine_edit_step_tooltip": "A lépés módosítása",
     "refine_heading": "{name} szerkesztése",
     "refine_heading_hint": "Írja le lent, mit módosítson, vagy kattintson egy lépésre. Semmi sem változik, amíg el nem fogadja az új verziót.",
+    "refine_heading_hint_scene": "Írja le lent, mit módosítson. Semmi sem változik, amíg el nem fogadja az új verziót.",
     "panel_quota_provider_default": "az Ön LLM-szolgáltatója",
     "panel_quota_reached": "kvóta elérve.",
     "panel_quota_try_again_prefix": "Próbálja újra ennyi idő múlva:",
