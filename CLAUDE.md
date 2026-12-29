@@ -220,6 +220,8 @@ because the obvious implementation shipped and broke something quietly.
   MCP tool derivation, annotations and replace fingerprints, leaked tool-call markup.
 - `automation-proposals.md` — chat proposals, accept-time create vs update,
   follow-up edits, MCP refinement.
+- `proposals.md` — scenes and automations proposed through `propose_scene` /
+  `propose_automation`, the block kept for models without tools.
 - `refinement.md` — editing an automation or scene in chat: one subject, no
   device actions until accepted, one prompt block for every kind.
 - `resumption.md` — continuing a turn after the user confirms a card.

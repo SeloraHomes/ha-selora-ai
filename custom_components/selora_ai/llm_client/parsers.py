@@ -3194,19 +3194,6 @@ def parse_streamed_response(
     loaded into the session; it stands in for the create-intent the
     message itself no longer carries (see ``_is_proposal``).
     """
-    # An unterminated fenced block means the stream ended mid-payload; the
-    # blocks below cannot parse what never arrived, and every one of them
-    # would fall through to the prose path and report the turn as finished.
-    truncated_at = _truncated_block_start(text)
-    if truncated_at is not None:
-        _LOGGER.warning(
-            "Streamed reply ended inside an unterminated fenced block (%d chars, "
-            "finish_reason=%s); reporting the turn as cut off",
-            len(text),
-            finish_reason,
-        )
-        return _truncated_reply(language, finish_reason)
-
     # Extract quick_actions block first — it's supplementary and can
     # appear alongside any other block type. Removing it now also lets
     # the duplicate-strip below see a terminal ```command``` block when
@@ -3230,6 +3217,28 @@ def parse_streamed_response(
             r["quick_actions"] = quick_actions
         _strip_markers_for_proposal_intents(r)
         return r
+
+    # A scene or automation proposed through its tool, read before the
+    # truncation check: the tool already holds the whole proposal, so a block
+    # the model left open in its prose loses nothing. Imported here: the
+    # module builds on this one's helpers.
+    from .proposals import proposal_reply  # noqa: PLC0415
+
+    if (proposed := proposal_reply(tool_log, text, hass)) is not None:
+        return _attach_qa(proposed)
+
+    # An unterminated fenced block means the stream ended mid-payload; the
+    # blocks below cannot parse what never arrived, and every one of them
+    # would fall through to the prose path and report the turn as finished.
+    truncated_at = _truncated_block_start(text)
+    if truncated_at is not None:
+        _LOGGER.warning(
+            "Streamed reply ended inside an unterminated fenced block (%d chars, "
+            "finish_reason=%s); reporting the turn as cut off",
+            len(text),
+            finish_reason,
+        )
+        return _truncated_reply(language, finish_reason)
 
     # If execute_command ran during the tool loop, the user has already
     # seen that action take effect. A trailing ```command``` block that

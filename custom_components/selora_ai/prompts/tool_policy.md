@@ -80,7 +80,6 @@ Some questions require more than one tool call:
 ## When NOT to Use Tools
 
 - Simple device control commands (turn on/off, set brightness) → run it as the command rules say
-- Creating automations → use the automation intent
 - General smart home advice that does not require real home data
 
 ## Safe Call Sequencing

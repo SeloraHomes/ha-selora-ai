@@ -17,10 +17,10 @@ from homeassistant.core import HomeAssistant
 from .const import MAX_TOOL_RESULT_CHARS
 from .device_manager import DeviceManager
 from .helpers import caller_scope, sanitize_untrusted_text
-from .tool_registry import TOOL_MAP
+from .tool_registry import PROPOSAL_TOOL_NAMES, TOOL_MAP
 
 if TYPE_CHECKING:
-    from .types import ExecuteCommandArgs
+    from .types import ChatProposal, ExecuteCommandArgs
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -90,7 +90,11 @@ class ToolExecutor:
             self.call_log.append({"tool": tool_name, "arguments": arguments, "result": err_result})
             return err_result
 
-        truncated = _attach_remaining_intent(_truncate_result(result), arguments)
+        # A proposal is never trimmed: it becomes the card, and the turn ends
+        # there, so it never goes back to the model. Trimmed, a long
+        # automation would lose actions and nobody would see it.
+        sized = result if "proposal" in result else _truncate_result(result)
+        truncated = _attach_remaining_intent(sized, arguments)
         self.call_log.append({"tool": tool_name, "arguments": arguments, "result": truncated})
         return truncated
 
@@ -134,6 +138,8 @@ class ToolExecutor:
             "rename_automation": self._rename_automation,
             "restore_deleted": self._restore_deleted,
             "delete_scene": self._delete_scene,
+            "propose_scene": self._propose_scene,
+            "propose_automation": self._propose_automation,
             "list_groups": self._list_groups,
             "create_group": self._create_group,
             "update_group": self._update_group,
@@ -455,6 +461,45 @@ class ToolExecutor:
         from .mcp_server.scenes import _preview_delete_scene
 
         return await _preview_delete_scene(self._hass, arguments)
+
+    async def _propose_scene(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Check a scene proposal and hand it to the card, or say what is wrong.
+
+        Nothing is written: the turn ends at the card (``requires_approval``)
+        and Accept writes it. A mistake goes back to the model, which can fix
+        it in the same turn.
+        """
+        from .scene_utils import async_resolve_scene_ref, validate_scene_payload
+
+        scene = {"name": arguments.get("name"), "entities": arguments.get("entities")}
+        is_valid, reason, normalized = validate_scene_payload(scene, self._hass)
+        if not is_valid or normalized is None:
+            return {"error": reason}
+        proposal: ChatProposal = {"kind": "scene", "scene": normalized}
+        if ref := _opt_str(arguments.get("scene_id")):
+            scene_id, error = await async_resolve_scene_ref(self._hass, ref)
+            if error:
+                return {"error": error}
+            proposal["refine_scene_id"] = scene_id
+        return _proposal_result(proposal, arguments)
+
+    async def _propose_automation(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Check an automation proposal and hand it to the card, or say what is wrong.
+
+        Rejected with the same ground truth the correction round gives
+        (``build_service_feedback``), so the model fixes it in this turn.
+        """
+        from .automation_utils import build_service_feedback, validate_automation_payload
+
+        automation = arguments.get("automation")
+        is_valid, reason, normalized = validate_automation_payload(automation, self._hass)
+        if not is_valid or normalized is None:
+            rejected = automation if isinstance(automation, dict) else None
+            return {"error": build_service_feedback(self._hass, reason, rejected)}
+        proposal: ChatProposal = {"kind": "automation", "automation": normalized}
+        if automation_id := _opt_str(arguments.get("automation_id")):
+            proposal["refine_automation_id"] = automation_id
+        return _proposal_result(proposal, arguments)
 
     async def _create_group(self, arguments: dict[str, Any]) -> dict[str, Any]:
         """Create a group helper (executes immediately — creation is reversible)."""
@@ -1210,6 +1255,37 @@ _IDEMPOTENT_COMMAND_VERBS: Final = frozenset(
 )
 
 
+_NOT_RUN_BESIDE_PROPOSAL: Final = (
+    "Not run: this round proposes a scene or automation, and nothing runs "
+    "until the user accepts it."
+)
+
+
+def round_runner(
+    executor: ToolExecutor, tool_calls: list[dict[str, Any]]
+) -> Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]:
+    """How to run one round's calls: ``executor.execute``, unless it proposes.
+
+    A proposal ends the turn at its card, and nothing may touch the house
+    until the user accepts it, so a round that holds one runs only its
+    proposals; a device command the model sent alongside is answered as not
+    run, and logged as held so the proposal carries it to after the accept
+    (``proposals.proposal_reply``). Its other calls could only be reads,
+    whose answer the ended turn never gets to use.
+    """
+    if not any(call.get("name") in PROPOSAL_TOOL_NAMES for call in tool_calls):
+        return executor.execute
+
+    async def run(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        if name in PROPOSAL_TOOL_NAMES:
+            return await executor.execute(name, arguments)
+        held: dict[str, Any] = {"error": _NOT_RUN_BESIDE_PROPOSAL, "held_for_proposal": True}
+        executor.call_log.append({"tool": name, "arguments": arguments, "result": held})
+        return held
+
+    return run
+
+
 def commands_run_together(tool_calls: list[dict[str, Any]]) -> bool:
     """Whether a round's calls can be dispatched at once rather than in turn.
 
@@ -1431,6 +1507,19 @@ def _attach_remaining_intent(result: dict[str, Any], arguments: dict[str, Any]) 
         return result
     # Sanitized because it is rendered on the card and fed back into a prompt.
     return {**result, "remaining_intent": sanitize_untrusted_text(declared, 200)}
+
+
+def _proposal_result(proposal: ChatProposal, arguments: dict[str, Any]) -> dict[str, Any]:
+    """The result that ends the turn at a proposal card.
+
+    ``requires_approval`` is what stops the tool loop; ``proposal`` is read by
+    ``llm_client.proposals``, which builds the scene or automation reply from
+    it. The model's message is sanitized: it is shown above the card.
+    """
+    result: dict[str, Any] = {"requires_approval": True, "proposal": proposal}
+    if message := _opt_str(arguments.get("message")):
+        result["message"] = sanitize_untrusted_text(message, 500)
+    return result
 
 
 def _opt_str(value: Any) -> str | None:

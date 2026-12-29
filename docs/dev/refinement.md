@@ -19,8 +19,15 @@ below applies to every kind. A new kind of subject is a `RefinementKind` in
     cannot stop a tool.
   - Deterministic command short-circuits are skipped (`refining=`).
 - **One prompt block** (`prompts.refinement_section`): the shared rules, then
-  what a device request becomes for that kind and the kind's own rules
-  (`_REFINEMENT_FOLD`, `_REFINEMENT_RULES`).
+  what a device request becomes for that kind. With tools the new version is a
+  `propose_<kind>` call naming the subject's id (`proposals.md`), and the
+  kind's scales live in the tool's description; without, it is the kind's
+  block, with its rules (`_REFINEMENT_FOLD`, `_REFINEMENT_RULES`). A new kind
+  needs its propose tool too.
+- **The panel reads the same statuses** (`KINDS` in `panel/refine-guide.js`).
+  Its "Editing {name}" heading and the composer's "Describe the changes…"
+  follow `activeRefinement`; the heading stays above the loaded original while
+  a scene's proposals come in. A new kind goes in both lists.
 - **The subject as the home holds it now.** `async_current_refinement` re-reads
   an automation: a rename writes in place without ending the refinement.
 - **Judged by `tests/evals/test_refinement.py`** — both hub failures are cases

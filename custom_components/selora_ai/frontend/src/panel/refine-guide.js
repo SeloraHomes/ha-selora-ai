@@ -1,30 +1,70 @@
-// Guidance while the user refines a loaded automation: which refinement is
-// active, suggested edits derived from the automation itself, and prefilling
-// the composer from a suggestion or a clicked flowchart step.
+// Guidance while the user refines a loaded automation or scene: which
+// refinement is active, suggested edits derived from an automation, and
+// prefilling the composer from a suggestion or a clicked flowchart step.
 import { html } from "lit";
 import { interpolate } from "../shared/i18n.js";
 import { asArray, normalizeCondition } from "../shared/flow-description.js";
 import { fmtDuration, fmtTime } from "../shared/formatting.js";
 
-// Statuses that end a refinement when met walking back from the newest
-// message. Same terminators as `_find_refining_automation_id` in the backend,
-// which decides whether the next turn is sent as an edit.
-export const REFINEMENT_TERMINATORS = new Set(["pending", "saved", "declined"]);
+// How each kind of subject records a refinement on chat messages. Same
+// statuses as `KINDS` in the backend's refinement.py, which decides whether the
+// next turn is sent as an edit.
+const KINDS = [
+  {
+    // A chat proposal ends an automation's refinement: that card now carries
+    // the target.
+    name: "automation",
+    status: "automation_status",
+    payload: "automation",
+    label: "alias",
+    yaml: "automation_yaml",
+    active: new Set(["refining"]),
+    ending: new Set(["pending", "saved", "declined"]),
+  },
+  {
+    // A scene stays refined while a proposal is on screen, until one is
+    // accepted or declined.
+    name: "scene",
+    status: "scene_status",
+    payload: "scene",
+    label: "name",
+    yaml: "scene_yaml",
+    active: new Set(["pending", "refining"]),
+    ending: new Set(["saved", "declined"]),
+  },
+];
+
+// The statuses that end an automation's refinement, for the edit target the
+// automation tab looks up.
+export const REFINEMENT_TERMINATORS = KINDS[0].ending;
 
 const MAX_SUGGESTIONS = 4;
 
-// The refinement still in effect: the newest `refining` message with no
-// terminator after it, or null. The first proposal ends it — that card now
-// carries the target — so this covers the "what should I change?" step.
-export function activeRefinement(messages) {
-  const list = messages || [];
+function _latest(kind, list) {
+  let index = null;
   for (let i = list.length - 1; i >= 0; i--) {
     const m = list[i] || {};
-    const status = m.automation_status;
-    if (REFINEMENT_TERMINATORS.has(status)) return null;
-    if (status === "refining" && m.automation_yaml) return { index: i };
+    const status = m[kind.status];
+    if (kind.ending.has(status)) break;
+    if (!kind.active.has(status) || !m[kind.yaml]) continue;
+    if (index === null) index = i;
+    if (status === "refining") return { index, source: i, kind: kind.name };
   }
-  return null;
+  return index === null ? null : { index, source: null, kind: kind.name };
+}
+
+// The refinement still in effect, or null: `index` is the newest message of
+// it, `source` the loaded original it started from (null when it started
+// from a chat proposal), `kind` "automation" or "scene". When both kinds are
+// active the newer wins, as in the backend: the user moved on to it.
+export function activeRefinement(messages) {
+  const list = messages || [];
+  let best = null;
+  for (const kind of KINDS) {
+    const hit = _latest(kind, list);
+    if (hit && (!best || hit.index > best.index)) best = hit;
+  }
+  return best;
 }
 
 // Every leaf trigger / condition / action that runs, through and/or/not
@@ -219,8 +259,10 @@ export async function prefillComposer(host, text) {
 // edited, how to go about it, and that nothing is written yet. Only for the
 // message the active refinement points at.
 export function renderRefineHeading(host, msgIndex) {
-  if (activeRefinement(host._messages)?.index !== msgIndex) return "";
-  const alias = host._messages[msgIndex]?.automation?.alias || "";
+  const active = activeRefinement(host._messages);
+  if (active?.source == null || active.source !== msgIndex) return "";
+  const kind = KINDS.find((k) => k.name === active.kind);
+  const name = host._messages[msgIndex]?.[kind.payload]?.[kind.label] || "";
   return html`
     <div class="refine-heading">
       <div class="refine-heading-icon">
@@ -229,14 +271,21 @@ export function renderRefineHeading(host, msgIndex) {
       <div class="refine-heading-text">
         <div class="refine-heading-title">
           ${interpolate(host._t("refine_heading", "Editing {name}"), {
-            name: alias,
+            name,
           })}
         </div>
         <div class="refine-heading-hint">
-          ${host._t(
-            "refine_heading_hint",
-            "Describe what to change below, or click any step. Nothing changes until you accept the new version.",
-          )}
+          ${
+            active.kind === "scene"
+              ? host._t(
+                  "refine_heading_hint_scene",
+                  "Describe what to change below. Nothing changes until you accept the new version.",
+                )
+              : host._t(
+                  "refine_heading_hint",
+                  "Describe what to change below, or click any step. Nothing changes until you accept the new version.",
+                )
+          }
         </div>
       </div>
     </div>
@@ -250,7 +299,8 @@ export function renderRefineHeading(host, msgIndex) {
 // user types.
 export function renderRefineSuggestions(host, msgIndex) {
   if (host._input || host._loading || host._streaming) return "";
-  if (activeRefinement(host._messages)?.index !== msgIndex) return "";
+  const active = activeRefinement(host._messages);
+  if (active?.kind !== "automation" || active.index !== msgIndex) return "";
   const suggestions = refineSuggestions(
     host,
     host._messages[msgIndex]?.automation,

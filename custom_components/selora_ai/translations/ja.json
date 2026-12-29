@@ -142,6 +142,7 @@
     "refine_edit_step_tooltip": "このステップを変更",
     "refine_heading": "{name} を編集中",
     "refine_heading_hint": "変更内容を下に入力するか、任意のステップをクリックしてください。新しいバージョンを承認するまで何も変わりません。",
+    "refine_heading_hint_scene": "変更内容を下に入力してください。新しいバージョンを承認するまで何も変わりません。",
     "panel_quota_provider_default": "お使いの LLM プロバイダー",
     "panel_quota_reached": "の上限に達しました。",
     "panel_quota_try_again_prefix": "再試行まで",

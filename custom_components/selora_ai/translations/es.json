@@ -142,6 +142,7 @@
     "refine_edit_step_tooltip": "Cambiar este paso",
     "refine_heading": "Editando {name}",
     "refine_heading_hint": "Describa abajo qué cambiar o haga clic en un paso. Nada cambia hasta que acepte la nueva versión.",
+    "refine_heading_hint_scene": "Describa abajo qué cambiar. Nada cambia hasta que acepte la nueva versión.",
     "panel_quota_provider_default": "su proveedor de LLM",
     "panel_quota_reached": "cuota alcanzada.",
     "panel_quota_try_again_prefix": "Vuelva a intentarlo en",

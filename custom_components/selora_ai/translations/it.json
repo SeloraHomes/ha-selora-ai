@@ -142,6 +142,7 @@
     "refine_edit_step_tooltip": "Cambia questo passaggio",
     "refine_heading": "Modifica di {name}",
     "refine_heading_hint": "Descrivi qui sotto cosa cambiare, oppure clicca su un passaggio. Non cambia nulla finché non accetti la nuova versione.",
+    "refine_heading_hint_scene": "Descrivi qui sotto cosa cambiare. Non cambia nulla finché non accetti la nuova versione.",
     "panel_quota_provider_default": "il Suo provider LLM",
     "panel_quota_reached": "quota raggiunta.",
     "panel_quota_try_again_prefix": "Riprovi tra",

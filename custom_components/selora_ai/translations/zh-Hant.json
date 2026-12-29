@@ -142,6 +142,7 @@
     "refine_edit_step_tooltip": "變更此步驟",
     "refine_heading": "正在編輯 {name}",
     "refine_heading_hint": "在下方描述要變更的內容，或點選任一步驟。在您接受新版本之前，不會有任何變更。",
+    "refine_heading_hint_scene": "在下方描述要變更的內容。在您接受新版本之前，不會有任何變更。",
     "panel_quota_provider_default": "您的 LLM 供應商",
     "panel_quota_reached": "已達用量上限。",
     "panel_quota_try_again_prefix": "請於以下時間後再試",

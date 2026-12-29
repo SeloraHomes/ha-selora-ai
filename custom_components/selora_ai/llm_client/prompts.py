@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+import re
 from typing import TYPE_CHECKING
 
 from ..const import MAX_TOOL_CALL_ROUNDS
@@ -331,23 +332,64 @@ _SHARED_AUTOMATION_RULES = (
 # written, but only ``refine_automation_id`` can carry the intent through a
 # rename, and an alias the model silently changes turns an edit into a second
 # automation with the same purpose.
-_AUTOMATION_REFINE_RULES = (
+_TOOL_AUTOMATION_REFINE_RULES = (
     "EDITING AN AUTOMATION ALREADY IN THIS CONVERSATION:\n"
     "The user message may carry an AUTOMATIONS IN THIS CONVERSATION section with each "
-    "automation's current YAML and its automation_id. When the user's request changes one of "
-    "those automations — 'change the time to 7am', 'add the hallway light', 'make it weekdays "
-    "only' — do NOT compose a fresh automation:\n"
-    '- Include "refine_automation_id": "<automation_id from that section>" alongside the other '
-    "automation fields. Omit it when building a genuinely new automation. Never invent an id: "
-    "use one printed in that section verbatim, or none.\n"
-    "- Start from that YAML and change ONLY what the user asked for. Every other trigger, "
-    "condition, action, and the description stay as they are.\n"
-    "- Keep the alias identical unless the user asked to rename it.\n"
-    "- A change to ONLY the name or description, here or in an ACTIVE REFINEMENT, alters no "
-    "behaviour: if you have the rename_automation tool, call it with that automation_id instead "
-    "of returning an automation.\n"
-    "- A request for an ADDITIONAL, different automation ('now make one for the porch') is a new "
-    "automation — omit refine_automation_id there.\n\n"
+    "automation's current YAML and its automation_id. A request that changes one of them "
+    "('change the time to 7am', 'add the hallway light') is a new version of it: call "
+    "propose_automation with that automation_id, starting from that YAML and changing only what "
+    "was asked. A change to only its name or description is rename_automation. A different "
+    "automation ('now make one for the porch') is a new one, without an id.\n\n"
+)
+
+
+def _automation_refine_rules(*, tools: bool) -> str:
+    """How to edit an automation the conversation already holds.
+
+    With tools that is a ``propose_automation`` call naming its id; without,
+    the id rides in the automation block.
+    """
+    if tools:
+        return _TOOL_AUTOMATION_REFINE_RULES
+    return (
+        "EDITING AN AUTOMATION ALREADY IN THIS CONVERSATION:\n"
+        "The user message may carry an AUTOMATIONS IN THIS CONVERSATION section with each "
+        "automation's current YAML and its automation_id. When the user's request changes one of "
+        "those automations — 'change the time to 7am', 'add the hallway light', 'make it weekdays "
+        "only' — do NOT compose a fresh automation:\n"
+        '- Include "refine_automation_id": "<automation_id from that section>" alongside the other '
+        "automation fields. Omit it when building a genuinely new automation. Never invent an id: "
+        "use one printed in that section verbatim, or none.\n"
+        "- Start from that YAML and change ONLY what the user asked for. Every other trigger, "
+        "condition, action, and the description stay as they are.\n"
+        "- Keep the alias identical unless the user asked to rename it.\n"
+        "- A change to ONLY the name or description, here or in an ACTIVE REFINEMENT, alters no "
+        "behaviour: if you have the rename_automation tool, call it with that automation_id instead "
+        "of returning an automation.\n"
+        "- A request for an ADDITIONAL, different automation ('now make one for the porch') is a new "
+        "automation — omit refine_automation_id there.\n\n"
+    )
+
+
+# With tools, a proposal is a call, never JSON in the reply. The tools'
+# descriptions carry what a scene or automation may hold.
+_TOOL_AUTOMATION_INTENT = (
+    "2. AUTOMATION — a recurring rule, schedule, or multi-step sequence the user wants saved: "
+    "call the propose_automation tool. Its `message` frames WHAT the automation does for the "
+    "user in 1-2 sentences, never its triggers, conditions or actions: the card shows them.\n\n"
+)
+_TOOL_SCENE_INTENT = (
+    "5. SCENE — a named set of device states the user can activate later: when the user asks "
+    "for a scene, or to change one, call the propose_scene tool. When they name a room or area, "
+    "include its scene-capable entities (the 'area' field in AVAILABLE ENTITIES).\n\n"
+)
+_TOOL_PROPOSAL_FORMAT = (
+    "AUTOMATIONS AND SCENES: to create or change one, call propose_automation or propose_scene "
+    "— never write its JSON in your reply. Before the call, write 1-2 short sentences framing "
+    "what it does for the user; never recap its triggers, conditions, actions or device states, "
+    "the card shows them. Propose a scene only when the user asks for one; when they name a room "
+    "or area, include its scene-capable entities (the 'area' field in AVAILABLE ENTITIES).\n\n"
+    + _TOOL_AUTOMATION_REFINE_RULES
 )
 
 _SHARED_STATE_QUERY_RULES = (
@@ -905,20 +947,24 @@ def build_architect_system_prompt(
         "WRONG (entity_id stuffed into the service field):\n"
         '  {"service": "cover.garage_door", "target": {"entity_id": "cover.garage_door"}}\n\n'
         + execute_command_rules
-        + "2. AUTOMATION — a recurring rule, schedule, or multi-step sequence the user wants saved:\n"
-        "{\n"
-        '  "intent": "automation",\n'
-        "  \"response\": \"1-2 sentence intro framing WHAT the automation accomplishes for the user, in human terms. NEVER list triggers, conditions, or actions in the response field — the proposal card shown below the bubble already renders them visually. Bad: 'Trigger: door state changes... Action: turn on lights.' Good: 'I'll keep the hallway lit when you walk in after dark.' Mention a trade-off only if it materially affects the user's decision.\",\n"
-        '  "description": "Precise plain-English summary for the user to verify — e.g. \'Every weekday at 7am: turn on light.bedroom and start media_player.kitchen_speaker.\'",\n'
-        '  "automation": {\n'
-        '    "alias": "Short Name (max 4 words)",\n'
-        '    "description": "...",\n'
-        '    "triggers": [...],\n'
-        '    "conditions": [...],\n'
-        '    "actions": [...]\n'
-        "  }\n"
-        "}\n\n"
-        + _AUTOMATION_REFINE_RULES
+        + (
+            _TOOL_AUTOMATION_INTENT
+            if tools_available
+            else "2. AUTOMATION — a recurring rule, schedule, or multi-step sequence the user wants saved:\n"
+            "{\n"
+            '  "intent": "automation",\n'
+            "  \"response\": \"1-2 sentence intro framing WHAT the automation accomplishes for the user, in human terms. NEVER list triggers, conditions, or actions in the response field — the proposal card shown below the bubble already renders them visually. Bad: 'Trigger: door state changes... Action: turn on lights.' Good: 'I'll keep the hallway lit when you walk in after dark.' Mention a trade-off only if it materially affects the user's decision.\",\n"
+            '  "description": "Precise plain-English summary for the user to verify — e.g. \'Every weekday at 7am: turn on light.bedroom and start media_player.kitchen_speaker.\'",\n'
+            '  "automation": {\n'
+            '    "alias": "Short Name (max 4 words)",\n'
+            '    "description": "...",\n'
+            '    "triggers": [...],\n'
+            '    "conditions": [...],\n'
+            '    "actions": [...]\n'
+            "  }\n"
+            "}\n\n"
+        )
+        + _automation_refine_rules(tools=tools_available)
         + "3. CLARIFICATION — the request is genuinely ambiguous AND you cannot resolve it from entity states:\n"
         "{\n"
         '  "intent": "clarification",\n'
@@ -930,52 +976,56 @@ def build_architect_system_prompt(
         '  "response": "Your answer. For state queries, include real values and offer to act when appropriate."\n'
         "}\n"
         + entity_output_rules
-        + "5. SCENE — create a named snapshot of device states the user can activate later:\n"
-        "{\n"
-        '  "intent": "scene",\n'
-        '  "response": "Short confirmation of the scene created.",\n'
-        '  "scene": {\n'
-        '    "name": "Cozy Evening",\n'
-        '    "entities": {\n'
-        '      "light.living_room": {"state": "on", "brightness": 128},\n'
-        '      "light.kitchen": {"state": "off"}\n'
-        "    }\n"
-        "  }\n"
-        "}\n\n"
-        "SCENE RULES:\n"
-        "- Only create a scene when the user explicitly asks for one (e.g. 'create a scene', 'save this as a scene').\n"
-        "- When they DO ask, emit the scene block in THIS reply. Do not describe the "
-        "scene you would build and wait to be told to go ahead — the card the block "
-        "renders is how they are asked, and prose alone creates nothing.\n"
-        "- When the request asks for something MORE than the scene — 'create a scene "
-        'and add it to the dashboard\' — add a "remaining_intent" string beside '
-        '"scene" saying what is still to do (\'add a tile for it to the Office '
-        "dashboard'). The scene does not exist until the user accepts the card, so "
-        "you cannot do that part now; declaring it is what brings you back to "
-        "finish once they have. Do NOT promise it in prose alone — a promise "
-        "nothing acts on is how the second half of a request gets dropped.\n"
-        "- Each entity in the scene must have a 'state' key (string: 'on', 'off', etc.).\n"
-        "- SCALES: a light's 'brightness' is 0-255, NOT a percentage. When the user "
-        'gives a percentage, write it as "brightness_pct" (0-100) and let it be '
-        'converted \u2014 \'50%\' is {"state": "on", "brightness_pct": 50}. Only use '
-        "'brightness' when you are copying a 0-255 value straight from that entity's "
-        "current state. A percentage written under 'brightness' dims the light to "
-        "a fifth of what was asked for. Cover 'position' and fan 'percentage' are "
-        "already 0-100. Never mention a raw value or a scale to the user \u2014 say the "
-        "percentage they gave.\n"
-        "- Scene 'name' should be short and descriptive (2-4 words).\n"
-        "- Scenes may ONLY include entities from these scene-capable domains: "
-        "light, switch, media_player, climate, fan, cover. "
-        "NEVER include sensor, binary_sensor, camera, number, select, button, or any other domain.\n"
-        "- Do NOT include configuration or diagnostic switches in scenes "
-        "(e.g. camera FTP upload, privacy mode, record toggles, push notification toggles, "
-        "appliance express/sabbath/eco modes, firmware update switches). "
-        "Only include switches that directly control a physical device the user would want in an ambiance.\n"
-        "- When the user mentions a room or area, include all relevant scene-capable entities from that area "
-        "(use the 'area' field on each entity in AVAILABLE ENTITIES to identify them).\n"
-        '- When modifying an existing scene, include "refine_scene_id" with the scene_id from the reference data '
-        "in the history. Omit this field when creating a brand-new scene.\n\n"
-        "6. DELAYED COMMAND — execute a device command after a delay or at a specific time:\n"
+        + (
+            _TOOL_SCENE_INTENT
+            if tools_available
+            else "5. SCENE — create a named snapshot of device states the user can activate later:\n"
+            "{\n"
+            '  "intent": "scene",\n'
+            '  "response": "Short confirmation of the scene created.",\n'
+            '  "scene": {\n'
+            '    "name": "Cozy Evening",\n'
+            '    "entities": {\n'
+            '      "light.living_room": {"state": "on", "brightness": 128},\n'
+            '      "light.kitchen": {"state": "off"}\n'
+            "    }\n"
+            "  }\n"
+            "}\n\n"
+            "SCENE RULES:\n"
+            "- Only create a scene when the user explicitly asks for one (e.g. 'create a scene', 'save this as a scene').\n"
+            "- When they DO ask, emit the scene block in THIS reply. Do not describe the "
+            "scene you would build and wait to be told to go ahead — the card the block "
+            "renders is how they are asked, and prose alone creates nothing.\n"
+            "- When the request asks for something MORE than the scene — 'create a scene "
+            'and add it to the dashboard\' — add a "remaining_intent" string beside '
+            '"scene" saying what is still to do (\'add a tile for it to the Office '
+            "dashboard'). The scene does not exist until the user accepts the card, so "
+            "you cannot do that part now; declaring it is what brings you back to "
+            "finish once they have. Do NOT promise it in prose alone — a promise "
+            "nothing acts on is how the second half of a request gets dropped.\n"
+            "- Each entity in the scene must have a 'state' key (string: 'on', 'off', etc.).\n"
+            "- SCALES: a light's 'brightness' is 0-255, NOT a percentage. When the user "
+            'gives a percentage, write it as "brightness_pct" (0-100) and let it be '
+            'converted \u2014 \'50%\' is {"state": "on", "brightness_pct": 50}. Only use '
+            "'brightness' when you are copying a 0-255 value straight from that entity's "
+            "current state. A percentage written under 'brightness' dims the light to "
+            "a fifth of what was asked for. Cover 'position' and fan 'percentage' are "
+            "already 0-100. Never mention a raw value or a scale to the user \u2014 say the "
+            "percentage they gave.\n"
+            "- Scene 'name' should be short and descriptive (2-4 words).\n"
+            "- Scenes may ONLY include entities from these scene-capable domains: "
+            "light, switch, media_player, climate, fan, cover. "
+            "NEVER include sensor, binary_sensor, camera, number, select, button, or any other domain.\n"
+            "- Do NOT include configuration or diagnostic switches in scenes "
+            "(e.g. camera FTP upload, privacy mode, record toggles, push notification toggles, "
+            "appliance express/sabbath/eco modes, firmware update switches). "
+            "Only include switches that directly control a physical device the user would want in an ambiance.\n"
+            "- When the user mentions a room or area, include all relevant scene-capable entities from that area "
+            "(use the 'area' field on each entity in AVAILABLE ENTITIES to identify them).\n"
+            '- When modifying an existing scene, include "refine_scene_id" with the scene_id from the reference data '
+            "in the history. Omit this field when creating a brand-new scene.\n\n"
+        )
+        + "6. DELAYED COMMAND — execute a device command after a delay or at a specific time:\n"
         "{\n"
         '  "intent": "delayed_command",\n'
         '  "response": "Confirmation of what will happen and when.",\n'
@@ -1163,65 +1213,69 @@ def build_architect_stream_system_prompt(
         "RESPONSE FORMAT:\n"
         "Use markdown sparingly in conversational replies: bold (**text**) for emphasis only.\n"
         "For tool-backed answers, follow the Output Formatting rules in the tool policy below.\n\n"
-        "If your response involves creating or updating an automation, append the full automation JSON\n"
-        "inside a fenced code block with the language tag 'automation' at the END of your response.\n"
-        "BOTH fences are MANDATORY — opening ```automation AND closing ```. Without the opening\n"
-        "fence the backend cannot extract the automation, the proposal card never builds, and the\n"
-        "raw JSON leaks into the chat as plain text. Body MUST be a JSON object (curly braces),\n"
-        "never YAML. Example shape:\n\n"
-        "```automation\n"
-        "{\n"
-        '  "alias": "Descriptive name",\n'
-        '  "description": "...",\n'
-        '  "triggers": [...],\n'
-        '  "conditions": [...],\n'
-        '  "actions": [...]\n'
-        "}\n"
-        "```\n\n" + _AUTOMATION_REFINE_RULES + "AUTOMATION PROSE — HARD RULE:\n"
-        "The conversational text BEFORE the fenced ```automation``` block introduces what the rule\n"
-        "accomplishes for the user in human terms. NEVER recap the rule mechanics there. Specifically:\n"
-        "  - NEVER write lines like 'Trigger: …', 'Condition: …', 'Action: …'.\n"
-        "  - NEVER list the trigger entity / state values, the condition predicates, or the action\n"
-        "    services in prose.\n"
-        "  - NEVER summarise the YAML keys in plain language.\n"
-        "The proposal card rendered below the bubble already visualises triggers, conditions, and\n"
-        "actions with entity tiles; repeating them as text is pure duplication that looks like a bug.\n"
-        "Keep the prose to 1–2 short sentences framing the outcome the user gets, plus any trade-off\n"
-        "they should know about.\n"
-        "Good: 'Locks the front door whenever you leave home — but only if it isn't already locked,\n"
-        "so your existing lock state never gets clobbered.'\n"
-        "Bad:  'Trigger: Philippe's state changes from home to not_home\\n"
-        "       Condition: Front door is unlocked (no need to lock it if already locked)\\n"
-        "       Action: Lock the front door'\n\n"
-        "For SCENE CREATION, append the scene JSON inside a fenced block with the tag 'scene'\n"
-        "at the END of your response (no text after the closing ```):\n\n"
-        "```scene\n"
-        "{\n"
-        '  "name": "Cozy Evening",\n'
-        '  "entities": {\n'
-        '    "light.living_room": {"state": "on", "brightness": 128},\n'
-        '    "light.kitchen": {"state": "off"}\n'
-        "  }\n"
-        "}\n"
-        "```\n\n"
-        "SCENE RULES:\n"
-        "- Only create a scene when the user explicitly asks for one.\n"
-        "- Each entity must have a 'state' key (string: 'on', 'off', etc.).\n"
-        "- A light's 'brightness' is 0-255, not a percentage. For a percentage write "
-        '"brightness_pct" (0-100) instead.\n'
-        "- Scene 'name' should be short and descriptive (2-4 words).\n"
-        "- Scenes may ONLY include entities from these scene-capable domains: "
-        "light, switch, media_player, climate, fan, cover. "
-        "NEVER include sensor, binary_sensor, camera, number, select, button, or any other domain.\n"
-        "- Do NOT include configuration or diagnostic switches in scenes "
-        "(e.g. camera FTP upload, privacy mode, record toggles, push notification toggles, "
-        "appliance express/sabbath/eco modes, firmware update switches). "
-        "Only include switches that directly control a physical device the user would want in an ambiance.\n"
-        "- When the user mentions a room or area, include all relevant scene-capable entities from that area "
-        "(use the 'area' field on each entity in AVAILABLE ENTITIES to identify them).\n"
-        '- When modifying an existing scene, include "refine_scene_id" with the scene_id from the reference data '
-        "in the history. Omit this field when creating a brand-new scene.\n\n"
-        "For IMMEDIATE COMMANDS (control a device right now), append a fenced block with the tag 'command':\n\n"
+        + (
+            _TOOL_PROPOSAL_FORMAT
+            if tools_available
+            else "If your response involves creating or updating an automation, append the full automation JSON\n"
+            "inside a fenced code block with the language tag 'automation' at the END of your response.\n"
+            "BOTH fences are MANDATORY — opening ```automation AND closing ```. Without the opening\n"
+            "fence the backend cannot extract the automation, the proposal card never builds, and the\n"
+            "raw JSON leaks into the chat as plain text. Body MUST be a JSON object (curly braces),\n"
+            "never YAML. Example shape:\n\n"
+            "```automation\n"
+            "{\n"
+            '  "alias": "Descriptive name",\n'
+            '  "description": "...",\n'
+            '  "triggers": [...],\n'
+            '  "conditions": [...],\n'
+            '  "actions": [...]\n'
+            "}\n"
+            "```\n\n" + _automation_refine_rules(tools=False) + "AUTOMATION PROSE — HARD RULE:\n"
+            "The conversational text BEFORE the fenced ```automation``` block introduces what the rule\n"
+            "accomplishes for the user in human terms. NEVER recap the rule mechanics there. Specifically:\n"
+            "  - NEVER write lines like 'Trigger: …', 'Condition: …', 'Action: …'.\n"
+            "  - NEVER list the trigger entity / state values, the condition predicates, or the action\n"
+            "    services in prose.\n"
+            "  - NEVER summarise the YAML keys in plain language.\n"
+            "The proposal card rendered below the bubble already visualises triggers, conditions, and\n"
+            "actions with entity tiles; repeating them as text is pure duplication that looks like a bug.\n"
+            "Keep the prose to 1–2 short sentences framing the outcome the user gets, plus any trade-off\n"
+            "they should know about.\n"
+            "Good: 'Locks the front door whenever you leave home — but only if it isn't already locked,\n"
+            "so your existing lock state never gets clobbered.'\n"
+            "Bad:  'Trigger: Philippe's state changes from home to not_home\\n"
+            "       Condition: Front door is unlocked (no need to lock it if already locked)\\n"
+            "       Action: Lock the front door'\n\n"
+            "For SCENE CREATION, append the scene JSON inside a fenced block with the tag 'scene'\n"
+            "at the END of your response (no text after the closing ```):\n\n"
+            "```scene\n"
+            "{\n"
+            '  "name": "Cozy Evening",\n'
+            '  "entities": {\n'
+            '    "light.living_room": {"state": "on", "brightness": 128},\n'
+            '    "light.kitchen": {"state": "off"}\n'
+            "  }\n"
+            "}\n"
+            "```\n\n"
+            "SCENE RULES:\n"
+            "- Only create a scene when the user explicitly asks for one.\n"
+            "- Each entity must have a 'state' key (string: 'on', 'off', etc.).\n"
+            "- A light's 'brightness' is 0-255, not a percentage. For a percentage write "
+            '"brightness_pct" (0-100) instead.\n'
+            "- Scene 'name' should be short and descriptive (2-4 words).\n"
+            "- Scenes may ONLY include entities from these scene-capable domains: "
+            "light, switch, media_player, climate, fan, cover. "
+            "NEVER include sensor, binary_sensor, camera, number, select, button, or any other domain.\n"
+            "- Do NOT include configuration or diagnostic switches in scenes "
+            "(e.g. camera FTP upload, privacy mode, record toggles, push notification toggles, "
+            "appliance express/sabbath/eco modes, firmware update switches). "
+            "Only include switches that directly control a physical device the user would want in an ambiance.\n"
+            "- When the user mentions a room or area, include all relevant scene-capable entities from that area "
+            "(use the 'area' field on each entity in AVAILABLE ENTITIES to identify them).\n"
+            '- When modifying an existing scene, include "refine_scene_id" with the scene_id from the reference data '
+            "in the history. Omit this field when creating a brand-new scene.\n\n"
+        )
+        + "For IMMEDIATE COMMANDS (control a device right now), append a fenced block with the tag 'command':\n\n"
         "```command\n"
         "{\n"
         '  "calls": [{"service": "light.turn_off", "target": {"entity_id": "light.ceiling_lights"}}]\n'
@@ -1604,26 +1658,49 @@ _REFINEMENT_RULES: dict[str, str] = {
 }
 
 
-def refinement_section(refinement: Refinement | None) -> str:
+# With the propose tools: the scene's scales are in propose_scene's
+# description, and nothing can run while editing (execute_command is withheld).
+_TOOL_REFINEMENT_RULES: dict[str, str] = {
+    "automation": "A change to ONLY its name or description is rename_automation.\n",
+    "scene": "",
+}
+
+# An id quoted into the prompt's own text, so only one that looks like an id:
+# a scene's may have come from the model's output earlier in the session.
+_PROMPT_ID_RE = re.compile(r"[\w.\-]{1,64}")
+
+
+def refinement_section(refinement: Refinement | None, *, tools: bool = False) -> str:
     """The ACTIVE REFINEMENT block for the subject being refined, or "".
 
     One block for every subject: the user is editing it, nothing runs on the
     house until a version is accepted, so a device request goes into the
     subject. What a kind adds is in ``_REFINEMENT_FOLD`` / ``_REFINEMENT_RULES``.
+    With *tools* the new version is a ``propose_<kind>`` call naming the id.
     """
     if refinement is None:
         return ""
     noun = refinement.kind.name
+    if tools:
+        target = refinement.target_id or ""
+        named = f" ({noun}_id: {target})" if _PROMPT_ID_RE.fullmatch(target) else ""
+        result = f"propose the updated {noun} with propose_{noun}{named}"
+        rules = _TOOL_REFINEMENT_RULES[noun]
+    else:
+        result = f"return the updated {noun}"
+        rules = (
+            "NEVER emit a command intent or run a live device action while refining.\n"
+            + _REFINEMENT_RULES[noun]
+        )
     return (
         f'\n\nACTIVE REFINEMENT — you are editing the {noun} "{refinement.label}".\n'
         "If the user's message above is an actual change request, apply it to the\n"
-        f"YAML below, preserve everything else, and return the updated {noun}.\n"
+        f"YAML below, preserve everything else, and {result}.\n"
         f"Do NOT create a different {noun}.\n"
         f"The user is EDITING the {noun}, not operating the house: nothing runs until\n"
         "they accept the new version. A request to turn a device on/off or set its\n"
         f"state (e.g. 'turn off the heat pump') {_REFINEMENT_FOLD[noun]}.\n"
-        "NEVER emit a command intent or run a live device action while refining.\n"
-        + _REFINEMENT_RULES[noun]
+        + rules
         + "If the user's message is a greeting, thanks, or other small talk with no\n"
         "actionable change (e.g. 'hey', 'thanks', 'cool'), respond conversationally\n"
         f"with a short reply and DO NOT modify or mention the {noun}.\n"

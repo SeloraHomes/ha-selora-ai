@@ -39,6 +39,8 @@ fix.
   (`scene_acceptance_resumes`, which `accept_scene` returns as `resumes` so the
   panel skips the call). Once the edit is saved no refinement is active, so the
   replayed "add the bed light at 15%" read as a command and turned the light on.
+  The declaration comes on the `propose_scene` call, which streams it too
+  (`proposals.md`); the streamed block never carried one.
 - **"Nothing left" is the model's word, not our inference.** With nothing
   outstanding, a replayed turn could only restate the outcome line ("Deleted the
   Cameras dashboard." then "The Cameras dashboard has been removed."). The

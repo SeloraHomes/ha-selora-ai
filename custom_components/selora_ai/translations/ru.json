@@ -142,6 +142,7 @@
     "refine_edit_step_tooltip": "Изменить этот шаг",
     "refine_heading": "Редактирование: {name}",
     "refine_heading_hint": "Опишите ниже, что изменить, или нажмите на любой шаг. Ничего не изменится, пока вы не примете новую версию.",
+    "refine_heading_hint_scene": "Опишите ниже, что изменить. Ничего не изменится, пока вы не примете новую версию.",
     "panel_quota_provider_default": "ваш провайдер LLM",
     "panel_quota_reached": "квота исчерпана.",
     "panel_quota_try_again_prefix": "Повторите попытку через",

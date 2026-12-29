@@ -142,6 +142,7 @@
     "refine_edit_step_tooltip": "Change this step",
     "refine_heading": "Editing {name}",
     "refine_heading_hint": "Describe what to change below, or click any step. Nothing changes until you accept the new version.",
+    "refine_heading_hint_scene": "Describe what to change below. Nothing changes until you accept the new version.",
     "panel_quota_provider_default": "your LLM provider",
     "panel_quota_reached": "quota reached.",
     "panel_quota_try_again_prefix": "Try again in",

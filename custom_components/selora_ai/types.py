@@ -10,7 +10,7 @@ Convention: all new code must import from here rather than using bare
 
 from __future__ import annotations
 
-from typing import Any, NotRequired, Required, TypedDict
+from typing import Any, Literal, NotRequired, Required, TypedDict
 
 # ── Automation structures ──────────────────────────────────────────────
 
@@ -109,6 +109,33 @@ class ScenePayload(TypedDict):
 
     name: str
     entities: dict[str, dict[str, Any]]
+
+
+class ScenesYamlEntry(TypedDict, total=False):
+    """One scene in scenes.yaml, as Selora or Home Assistant's editor wrote it.
+
+    Entity states are free-form attributes, so their values stay ``Any``.
+    """
+
+    id: str
+    name: str
+    icon: str
+    entities: dict[str, dict[str, Any]]
+    metadata: dict[str, dict[str, Any]]
+
+
+class ChatProposal(TypedDict, total=False):
+    """A scene or automation a chat tool proposed, checked, for the card.
+
+    Carried on the ``propose_scene`` / ``propose_automation`` result; the reply
+    is built from it (``llm_client.proposals``).
+    """
+
+    kind: Required[Literal["scene", "automation"]]
+    scene: ScenePayload
+    refine_scene_id: str
+    automation: AutomationDict
+    refine_automation_id: str
 
 
 class SceneRecord(TypedDict):
@@ -756,6 +783,12 @@ class ArchitectResponse(TypedDict, total=False):
     refine_automation_id: str
     description: str
     risk_assessment: RiskAssessment
+    scene: ScenePayload
+    scene_yaml: str
+    # The scene a scene proposal changes: its scenes.yaml id.
+    refine_scene_id: str
+    # What the turn still owes once the proposal is accepted.
+    remaining_intent: str
     calls: list[ServiceCallDict]
     error: str
     config_issue: bool

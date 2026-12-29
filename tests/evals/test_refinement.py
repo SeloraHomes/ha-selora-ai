@@ -55,6 +55,9 @@ async def test_editing_a_scene_adds_the_device_instead_of_running_it(
     hass: HomeAssistant, home: ChatHarness, run: int
 ) -> None:
     scene = {"name": "Living room ON", "entities": {"light.living_room_lamp": {"state": "on"}}}
+    # Loaded from the Scenes tab, so the home holds it in scenes.yaml.
+    with open(hass.config.path("scenes.yaml"), "w", encoding="utf-8") as f:
+        yaml.safe_dump([{"id": "1798485535000", **scene}], f)
     await _open(
         home,
         scene=scene,

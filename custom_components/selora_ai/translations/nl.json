@@ -162,6 +162,7 @@
     "refine_edit_step_tooltip": "Deze stap wijzigen",
     "refine_heading": "{name} bewerken",
     "refine_heading_hint": "Beschrijf hieronder wat er moet veranderen, of klik op een stap. Er verandert niets totdat u de nieuwe versie accepteert.",
+    "refine_heading_hint_scene": "Beschrijf hieronder wat er moet veranderen. Er verandert niets totdat u de nieuwe versie accepteert.",
     "panel_quota_provider_default": "uw LLM-provider",
     "panel_quota_reached": "quotum bereikt.",
     "panel_quota_try_again_prefix": "Probeer opnieuw over",

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import websocket_api
 from homeassistant.components.websocket_api import decorators
@@ -33,6 +33,9 @@ from ..const import (
 )
 from ..conversation_store import ConversationStore
 
+if TYPE_CHECKING:
+    from ..types import ScenesYamlEntry
+
 _LOGGER = logging.getLogger(__name__)
 
 # Human-readable messages for async_remove_yaml_scene_by_entity error codes.
@@ -46,40 +49,18 @@ _DELETE_SCENE_ERRORS = {
 
 
 def _ha_scene_entry(
-    hass: HomeAssistant, entries: list[dict[str, Any]], refine_id: str
-) -> dict[str, Any] | None:
+    hass: HomeAssistant, entries: list[ScenesYamlEntry], refine_id: str
+) -> ScenesYamlEntry | None:
     """Return the scenes.yaml entry of a Home Assistant scene a proposal refines.
 
     A scene Home Assistant's own editor wrote is an entry of the same file,
-    changed in place on accept like a rename (``async_edit_scene_yaml``). The
-    model names it however it saw it: by its YAML id, by its entity_id (what
-    ``get_scene`` hands it), or by its name, which is accepted when exactly one
-    such scene carries it. An entity_id is resolved through the entity
-    registry, where a YAML scene's unique_id is its ``id``. Only entries with a
-    string ``id`` qualify: without one there is no unique_id and HA derives the
-    entity_id from the name. Selora's scenes are left out: they are refined
-    through the session that made them.
+    changed in place on accept like a rename (``async_edit_scene_yaml``).
+    Selora's scenes are left out: they are refined through the session that
+    made them. How *refine_id* is matched: ``find_scene_entry``.
     """
-    candidates = [
-        e
-        for e in entries
-        if isinstance(e, dict)
-        and isinstance(e.get("id"), str)
-        and not e["id"].startswith(SCENE_ID_PREFIX)
-    ]
-    wanted_id = refine_id
-    if refine_id.startswith("scene."):
-        from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+    from ..scene_utils import find_scene_entry  # noqa: PLC0415
 
-        reg_entry = er.async_get(hass).async_get(refine_id)
-        if reg_entry is not None and reg_entry.platform == "homeassistant":
-            wanted_id = reg_entry.unique_id
-    for entry in candidates:
-        if entry["id"] == wanted_id:
-            return entry
-    wanted = refine_id.strip().casefold()
-    named = [e for e in candidates if str(e.get("name") or "").strip().casefold() == wanted]
-    return named[0] if len(named) == 1 else None
+    return find_scene_entry(hass, entries, refine_id, include_selora=False)
 
 
 def _scene_name_pattern(name: str) -> re.Pattern[str] | None:
