@@ -111,7 +111,7 @@ class ChatTurn:
         """The kwargs of the turn's first LLM call.
 
         Where "did the handler build the context it was supposed to" is
-        answered — `automation_context`, `refining_context`, `history`.
+        answered — `automation_context`, `refinement`, `history`.
         """
         assert self.architect_calls, "the handler never called the LLM"
         return self.architect_calls[0]

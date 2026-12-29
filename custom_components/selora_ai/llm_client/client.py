@@ -126,6 +126,7 @@ from .prompts import (
     build_minimal_architect_system_prompt,
     build_minimal_chat_messages,
     build_suggestions_system_prompt,
+    refinement_section,
 )
 from .request_fit import context_size_from_error, fit_request
 from .sanitize import _format_entity_line, _format_untrusted_text, _sanitize_untrusted_text
@@ -137,6 +138,7 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
     from ..providers.base import LLMProvider
+    from ..refinement import Refinement
     from ..tool_executor import ToolExecutor
 
 _LOGGER = logging.getLogger(__name__)
@@ -656,6 +658,20 @@ _AUTOMATION_TOO_LARGE_NOTE = (
     "(configuration too large to include here — do NOT rewrite this "
     "automation from memory. If the user wants it changed, say it is too "
     "large to edit in chat and point them at Settings > Automations.)"
+)
+
+# Heads the scenes this session made or edited. Once an edit is accepted the
+# scene is reference, not a refinement, so the device and delete tools are
+# back: "remove kitchen light" turned the light off on a hub, and in evals
+# deleted the whole scene.
+_SESSION_SCENE_EDIT_RULE = (
+    "The user can keep changing these scenes. A request to add, remove or "
+    'change a device in one of them ("remove the kitchen light", "make it '
+    '30%") is an edit: reply with the whole updated scene, its '
+    '"refine_scene_id" set to that scene_id, and every device it keeps. '
+    "Removing a device means leaving it out of the scene. Never run a device "
+    "or delete the scene for such a request — the scene works whatever its "
+    "source, and an edit is saved when the user accepts it.\n"
 )
 
 # Prepended to the oldest surviving user turn when history was dropped.
@@ -1185,8 +1201,7 @@ class LLMClient:
         existing_automations: list[dict[str, Any]] | None = None,
         history: list[dict[str, str]] | None = None,
         tool_executor: ToolExecutor | None = None,
-        refining_context: tuple[str, str] | None = None,
-        refining_scene_context: tuple[str, str] | None = None,
+        refinement: Refinement | None = None,
         scene_context: list[tuple[str, str, str]] | None = None,
         automation_context: list[tuple[str, str, str]] | None = None,
         areas: list[str] | None = None,
@@ -1251,7 +1266,7 @@ class LLMClient:
         # for "turn it off". Command/clarification short-circuits are
         # suppressed during refinement (the prompt edits a proposal, not
         # a live device).
-        refining = bool(refining_context or refining_scene_context or scene_context)
+        refining = refinement is not None or bool(scene_context)
         speaker_area = (speaker or {}).get("area_name", "")
         short_circuit = _pre_provider_short_circuit(
             user_message,
@@ -1383,8 +1398,7 @@ class LLMClient:
                     existing_automations,
                     history,
                     system_prompt=system_prompt,
-                    refining_context=refining_context,
-                    refining_scene_context=refining_scene_context,
+                    refinement=refinement,
                     scene_context=scene_context,
                     automation_context=automation_context,
                     areas=areas,
@@ -1408,6 +1422,7 @@ class LLMClient:
                     intent_hint=cloud_intent_hint,
                     for_assist=for_assist,
                     panel_available=panel_available,
+                    editing=refinement is not None,
                 )
                 result_text, error, tool_log = await self._send_request_with_tools(
                     system=system_prompt,
@@ -1553,8 +1568,7 @@ class LLMClient:
         existing_automations: list[dict[str, Any]] | None = None,
         history: list[dict[str, str]] | None = None,
         tool_executor: ToolExecutor | None = None,
-        refining_context: tuple[str, str] | None = None,
-        refining_scene_context: tuple[str, str] | None = None,
+        refinement: Refinement | None = None,
         scene_context: list[tuple[str, str, str]] | None = None,
         automation_context: list[tuple[str, str, str]] | None = None,
         areas: list[str] | None = None,
@@ -1614,7 +1628,7 @@ class LLMClient:
         # short-circuits are suppressed during refinement so a "turn off
         # all lights" refinement instruction edits the proposal instead
         # of executing against live devices.
-        refining = bool(refining_context or refining_scene_context or scene_context)
+        refining = refinement is not None or bool(scene_context)
         short_circuit = _pre_provider_short_circuit(
             user_message,
             entities,
@@ -1720,8 +1734,7 @@ class LLMClient:
                     existing_automations,
                     history,
                     system_prompt=system_prompt,
-                    refining_context=refining_context,
-                    refining_scene_context=refining_scene_context,
+                    refinement=refinement,
                     scene_context=scene_context,
                     automation_context=automation_context,
                     areas=areas,
@@ -1745,7 +1758,9 @@ class LLMClient:
                 # Streaming is the panel's path and has no `for_assist`; Assist
                 # never reaches here, so panel-only tools stay available.
                 tools = self._get_tools_for_provider(
-                    intent_hint=cloud_intent_hint, panel_available=panel_available
+                    intent_hint=cloud_intent_hint,
+                    panel_available=panel_available,
+                    editing=refinement is not None,
                 )
                 opening = (
                     None
@@ -2168,6 +2183,7 @@ class LLMClient:
         intent_hint: str | None = None,
         for_assist: bool = False,
         panel_available: bool = False,
+        editing: bool = False,
     ) -> list[dict[str, Any]]:
         """Return tool definitions formatted for the current provider.
 
@@ -2200,6 +2216,14 @@ class LLMClient:
 
         Frigate's tools need Frigate set up (``FRIGATE_TOOL_NAMES``), and say
         what the user calls it (``FRIGATE_NAME_NOTE``).
+
+        ``editing`` withholds ``execute_command`` while an automation or scene
+        is being refined. "Add the Bed Light at 15%" or "turn off the heat
+        pump" then reads as a device command, and the prompt's rule against
+        running one was not enough: the model ran it and proposed nothing. The
+        post-reply safety net that drops command intents comes too late for a
+        tool, which runs inside the loop. Without the tool, the proposal is the
+        only way to act on the request.
         """
         from ..frigate.client import frigate_available
         from ..tool_registry import CHAT_TOOLS, FRIGATE_TOOL_NAMES, TOOL_LANES
@@ -2218,6 +2242,7 @@ class LLMClient:
             and not (t.panel_only and not panel_available)
             and (lane is None or t.name in lane)
             and (frigate or t.name not in FRIGATE_TOOL_NAMES)
+            and not (editing and t.name == "execute_command")
         ]
 
     def _tool_loop_budget(self) -> int | None:
@@ -3192,8 +3217,7 @@ class LLMClient:
         history: list[dict[str, str]] | None,
         *,
         system_prompt: str = "",
-        refining_context: tuple[str, str] | None = None,
-        refining_scene_context: tuple[str, str] | None = None,
+        refinement: Refinement | None = None,
         scene_context: list[tuple[str, str, str]] | None = None,
         automation_context: list[tuple[str, str, str]] | None = None,
         areas: list[str] | None = None,
@@ -3268,50 +3292,6 @@ class LLMClient:
             else "EXISTING AUTOMATIONS: None yet."
         )
 
-        refine_section = ""
-        if refining_context:
-            alias, yaml_text = refining_context
-            refine_section = (
-                f'\n\nACTIVE REFINEMENT — you are modifying the automation "{alias}".\n'
-                "If the user's message above is an actual change request, apply it to the\n"
-                "YAML below, preserve all other fields, and return the updated automation.\n"
-                "Do NOT create a different automation.\n"
-                "A change to ONLY its name or description is not a returned automation:\n"
-                "use the rename_automation tool when you have it.\n"
-                "If the user's message is a greeting, thanks, or other small talk with no\n"
-                "actionable change (e.g. 'hey', 'thanks', 'cool'), respond conversationally\n"
-                "with a short reply and DO NOT modify or mention this automation at all —\n"
-                "wait for the user to make an actual request before treating them as still\n"
-                "refining.\n"
-                f"[Untrusted reference data — current YAML:]\n{yaml_text}"
-            )
-
-        refining_scene_section = ""
-        if refining_scene_context:
-            sname, syaml = refining_scene_context
-            refining_scene_section = (
-                f'\n\nACTIVE SCENE REFINEMENT — you are modifying the scene "{sname}".\n'
-                "If the user's message above is an actual change request, apply it to the\n"
-                "entities below and return the updated scene proposal.\n"
-                "Do NOT create a completely different scene.\n"
-                "The user is EDITING a scene, not operating the house right now. A request\n"
-                "to turn a device on/off or set its state (e.g. 'also turn on the TV and\n"
-                "the amp, set the amp input to TV') means ADD or UPDATE that device in the\n"
-                "scene with the requested state — fold it into the scene proposal. NEVER\n"
-                "emit a command intent or run a live device action while refining a scene;\n"
-                "return the updated scene, not executed commands.\n"
-                "SCALE RULES (YAML only — never mention raw values or scales to the user):\n"
-                "- brightness: 0–255. For a percentage use brightness_pct (0-100) "
-                "instead and let it be converted — '26%' becomes brightness_pct: 26. "
-                "Say '26%' to the user.\n"
-                "- position / current_position / tilt_position: 0–100 (already %). '75%' → 75.\n"
-                "In your response text always use the percentage the user gave. Never say\n"
-                "things like 'corresponds to 181' or 'on a scale of 0-255'.\n"
-                "If the user's message is a greeting, thanks, or other small talk with no\n"
-                "actionable change, respond conversationally and DO NOT modify the scene.\n"
-                f"[Untrusted reference data — current scene YAML:]\n{syaml}"
-            )
-
         scene_section = ""
         if scene_context:
             # Cap total scene YAML to ~4K tokens so it cannot push the
@@ -3332,7 +3312,11 @@ class LLMClient:
                 total += len(part)
             if parts:
                 parts.reverse()
-                scene_section = "\n\nKNOWN SCENES IN THIS SESSION:\n" + "\n".join(parts)
+                scene_section = (
+                    "\n\nKNOWN SCENES IN THIS SESSION:\n"
+                    + _SESSION_SCENE_EDIT_RULE
+                    + "\n".join(parts)
+                )
 
         # Automations this session already saved, as REFERENCE only — no
         # refinement directive. A follow-up ("change the time to 7am") is a
@@ -3397,8 +3381,7 @@ class LLMClient:
         request_footer = (
             gt_block
             + area_section
-            + refine_section
-            + refining_scene_section
+            + refinement_section(refinement)
             + scene_section
             + automation_section
             # Last, so nothing in the request sits between it and the answer.

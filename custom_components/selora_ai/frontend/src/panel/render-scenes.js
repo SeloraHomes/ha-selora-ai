@@ -1,3 +1,4 @@
+import { ACCEPT_SHORTCUT_LABEL } from "./proposal-shortcut.js";
 import { html, nothing } from "lit";
 import { renderListSkeleton } from "./list-skeleton.js";
 import { toggleYaml } from "./render-automations.js";
@@ -408,6 +409,7 @@ export function renderSceneCard(host, msg, msgIndex) {
             mark: "mdi:check",
             tone: "primary",
             onClick: () => host._acceptScene(msgIndex),
+            title: `${host._t("scenes_card_accept_save_button", "Accept & Save")} (${ACCEPT_SHORTCUT_LABEL})`,
           })}
         </div>
       </div>

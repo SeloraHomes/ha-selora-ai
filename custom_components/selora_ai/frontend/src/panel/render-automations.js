@@ -1,3 +1,4 @@
+import { ACCEPT_SHORTCUT_LABEL } from "./proposal-shortcut.js";
 import { html, nothing } from "lit";
 import { renderListSkeleton } from "./list-skeleton.js";
 import {
@@ -1076,6 +1077,7 @@ export function renderProposalActions(host, msg, msgIndex) {
       mark: "mdi:check",
       tone: "primary",
       disabled: !!(host._acceptAnimating || {})[msgIndex],
+      title: `${host._t("automations_action_accept_and_save", "Accept & Save")} (${ACCEPT_SHORTCUT_LABEL})`,
       onClick: () =>
         host._acceptAutomationWithEdits(msgIndex, automation, yamlKey),
     })}

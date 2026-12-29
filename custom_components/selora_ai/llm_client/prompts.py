@@ -23,6 +23,8 @@ from .command_policy import (
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
+    from ..refinement import Refinement
+
 _LOGGER = logging.getLogger(__name__)
 
 # BCP47 / ISO-639 code → English name. Used in the system-prompt language
@@ -1576,3 +1578,54 @@ def _build_category_section(entities: list[EntitySnapshot]) -> str:
             lines.append(f"    - {hint}")
 
     return "\n".join(lines)
+
+
+# What differs between subjects in the ACTIVE REFINEMENT block: what a device
+# request becomes, and the rules only that subject has. Keyed by
+# ``RefinementKind.name``.
+_REFINEMENT_FOLD: dict[str, str] = {
+    "automation": "means changing what the automation does: add or update that action",
+    "scene": "means ADD or UPDATE that device in the scene with the requested state",
+}
+_REFINEMENT_RULES: dict[str, str] = {
+    "automation": (
+        "A change to ONLY its name or description is not a returned automation:\n"
+        "use the rename_automation tool when you have it.\n"
+    ),
+    "scene": (
+        "SCALE RULES (YAML only — never mention raw values or scales to the user):\n"
+        "- brightness: 0–255. For a percentage use brightness_pct (0-100) "
+        "instead and let it be converted — '26%' becomes brightness_pct: 26. "
+        "Say '26%' to the user.\n"
+        "- position / current_position / tilt_position: 0–100 (already %). '75%' → 75.\n"
+        "In your response text always use the percentage the user gave. Never say\n"
+        "things like 'corresponds to 181' or 'on a scale of 0-255'.\n"
+    ),
+}
+
+
+def refinement_section(refinement: Refinement | None) -> str:
+    """The ACTIVE REFINEMENT block for the subject being refined, or "".
+
+    One block for every subject: the user is editing it, nothing runs on the
+    house until a version is accepted, so a device request goes into the
+    subject. What a kind adds is in ``_REFINEMENT_FOLD`` / ``_REFINEMENT_RULES``.
+    """
+    if refinement is None:
+        return ""
+    noun = refinement.kind.name
+    return (
+        f'\n\nACTIVE REFINEMENT — you are editing the {noun} "{refinement.label}".\n'
+        "If the user's message above is an actual change request, apply it to the\n"
+        f"YAML below, preserve everything else, and return the updated {noun}.\n"
+        f"Do NOT create a different {noun}.\n"
+        f"The user is EDITING the {noun}, not operating the house: nothing runs until\n"
+        "they accept the new version. A request to turn a device on/off or set its\n"
+        f"state (e.g. 'turn off the heat pump') {_REFINEMENT_FOLD[noun]}.\n"
+        "NEVER emit a command intent or run a live device action while refining.\n"
+        + _REFINEMENT_RULES[noun]
+        + "If the user's message is a greeting, thanks, or other small talk with no\n"
+        "actionable change (e.g. 'hey', 'thanks', 'cool'), respond conversationally\n"
+        f"with a short reply and DO NOT modify or mention the {noun}.\n"
+        f"[Untrusted reference data — current {noun} YAML:]\n{refinement.yaml}"
+    )

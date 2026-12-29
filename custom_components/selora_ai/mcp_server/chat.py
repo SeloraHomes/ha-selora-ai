@@ -14,6 +14,7 @@ from ..const import (
     DOMAIN,
 )
 from ..conversation_store import mcp_session_owner
+from ..refinement import AUTOMATION, Refinement
 from .automations import _tool_create_automation
 from .common import (
     _get_conv_store,
@@ -41,11 +42,11 @@ _LOGGER = logging.getLogger(__name__)
 # ── Tool: selora_chat ─────────────────────────────────────────────────────────
 
 
-async def _refining_context_for(
+async def _refinement_for(
     hass: HomeAssistant,
     automation_id: str,
-) -> tuple[tuple[str, str] | None, str | None]:
-    """Return ((alias, yaml), None), or (None, error) when it cannot be refined.
+) -> tuple[Refinement | None, str | None]:
+    """Return (refinement, None), or (None, error) when it cannot be refined.
 
     Shapes ``refine_automation_id`` into the ACTIVE REFINEMENT block the
     architect prompt understands. The YAML comes off automations.yaml, so the
@@ -74,9 +75,11 @@ async def _refining_context_for(
             )
         alias = _sanitize(str(entry.get("alias", "")) or automation_id, limit=100)
         body = {k: v for k, v in entry.items() if k != "id"}
-        return (
-            alias,
-            _yaml.dump(body, allow_unicode=True, default_flow_style=False),
+        return Refinement(
+            kind=AUTOMATION,
+            target_id=automation_id,
+            label=alias,
+            yaml=_yaml.dump(body, allow_unicode=True, default_flow_style=False),
         ), None
     return None, f"Automation {_sanitize(automation_id)} not found"
 
@@ -110,7 +113,7 @@ async def _tool_chat(hass: HomeAssistant, arguments: dict[str, Any]) -> dict[str
     # hits repeatedly — a stale or invented id — and a session created first is
     # left empty in the user's sidebar, eventually evicting real conversations
     # under the store's session cap.
-    refining_context: tuple[str, str] | None = None
+    refinement: Refinement | None = None
     if refine_automation_id:
         # A provider whose prompt cannot carry the YAML cannot refine at all:
         # the model composes a fresh rule, and this tool has no confirmation
@@ -129,7 +132,7 @@ async def _tool_chat(hass: HomeAssistant, arguments: dict[str, Any]) -> dict[str
                     "automation_id."
                 )
             }
-        refining_context, refine_error = await _refining_context_for(hass, refine_automation_id)
+        refinement, refine_error = await _refinement_for(hass, refine_automation_id)
         if refine_error is not None:
             return {"error": refine_error}
 
@@ -228,7 +231,7 @@ async def _tool_chat(hass: HomeAssistant, arguments: dict[str, Any]) -> dict[str
         entities,
         existing_automations=existing_automations,
         history=history,
-        refining_context=refining_context,
+        refinement=refinement,
         scene_context=mcp_scene_context,
         automation_context=automation_context,
         session_id=session_id,

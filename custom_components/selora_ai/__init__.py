@@ -180,6 +180,13 @@ from .const import (
 )
 from .conversation_store import ConversationStore
 from .helpers import device_entries
+from .refinement import (
+    AUTOMATION,
+    SCENE,
+    async_current_refinement,
+    find_active_refinement,
+    scene_refine_target,
+)
 from .scene_utils import get_area_names
 from .telemetry import record_activity
 
@@ -1313,73 +1320,6 @@ async def _resolve_or_create_session(
     return session, session["id"], True
 
 
-def _find_active_refining_yaml(
-    stored_messages: list[dict[str, Any]],
-    user_message: str,
-) -> tuple[str, str] | None:
-    """Return (sanitized_alias, yaml) for the active refining automation.
-
-    Returns a result when the most recent automation status in the session
-    is "refining" — meaning the user loaded an automation for refinement
-    and all subsequent messages in the session are part of that refinement
-    conversation.  A newer "pending", "saved", or "declined" status means
-    the refinement ended.
-    """
-    del user_message
-    for m in reversed(stored_messages):
-        status = m.get("automation_status")
-        if status in ("pending", "saved", "declined"):
-            return None
-        if status == "refining" and m.get("automation_yaml"):
-            alias = (m.get("automation") or {}).get("alias", "")
-            safe_alias = _sanitize_history_text(alias, max_length=100)
-            return safe_alias, m["automation_yaml"]
-    return None
-
-
-def _find_refining_automation_id(stored_messages: list[dict[str, Any]]) -> str | None:
-    """Return the automation under ACTIVE explicit refinement, if any.
-
-    Same terminating statuses as :func:`_find_active_refining_yaml`, and for the
-    same reason: a newer ``pending`` / ``saved`` / ``declined`` means that
-    refinement conversation ended. The ``refining`` message itself stays in the
-    session forever, so a scan without the terminator keeps returning its id —
-    and since the id is now persisted on every later proposal, accepting an
-    unrelated new automation would replace the old one instead of creating it.
-    """
-    for m in reversed(stored_messages):
-        status = m.get("automation_status")
-        if status in ("pending", "saved", "declined"):
-            return None
-        if status == "refining" and m.get("automation_id"):
-            return str(m["automation_id"])
-    return None
-
-
-async def _current_refining_yaml(
-    hass: HomeAssistant,
-    refining: tuple[str, str] | None,
-    automation_id: str | None,
-) -> tuple[str, str] | None:
-    """The automation under refinement as automations.yaml holds it now.
-
-    The ``refining`` marker records the YAML the automation had when the user
-    opened it, and a refinement can change the automation without ending:
-    ``rename_automation`` writes in place and leaves no card. Shown the marker's
-    copy, the next proposal would carry the old name and put it back on accept.
-    Falls back to the marker when the file no longer has the automation.
-    """
-    if refining is None or not automation_id:
-        return refining
-    from .automation_utils import async_yaml_automation_snapshots  # noqa: PLC0415
-
-    snapshots = await async_yaml_automation_snapshots(hass, [automation_id])
-    if not snapshots:
-        return refining
-    _, alias, yaml_text = snapshots[0]
-    return _sanitize_history_text(alias, max_length=100), yaml_text
-
-
 def _find_session_saved_automation_ids(
     session: dict[str, Any] | None,
     stored_messages: list[dict[str, Any]],
@@ -1429,7 +1369,7 @@ def _find_session_saved_automation_ids(
         # on the second, so the accept creates a SECOND automation under the
         # same alias instead of updating the one being refined.
         #
-        # Deliberately NOT the terminating scan ``_find_refining_automation_id``
+        # Deliberately NOT the terminating scan ``find_active_refinement``
         # runs. That one asks whether the refinement conversation is still
         # ACTIVE, and must end at the first pending/saved/declined card or an
         # unrelated later request would be answered as an edit. This asks which
@@ -1535,7 +1475,7 @@ async def _supersede_earlier_proposals(
     taking it writes whichever they click, which is how a refinement ends with
     two automations under the same name.
 
-    It also keeps the refinement alive. ``_find_refining_automation_id`` stops
+    It also keeps the refinement alive. ``find_active_refinement`` stops
     at the first pending/saved/declined card, on the reasoning that such a card
     ended the refinement conversation — true of an accept, a decline, and a
     proposal the user moved on from, but NOT of one this turn just replaced.
@@ -1632,30 +1572,6 @@ def _resolve_proposal_write_target(
         for automation_id, saved_alias, _yaml_text in reversed(saved):
             if _same_automation_name(alias, saved_alias):
                 return automation_id
-    return None
-
-
-def _find_active_refining_scene(
-    stored_messages: list[dict[str, Any]],
-) -> tuple[str, str] | None:
-    """Return (sanitized_name, yaml) for the scene under active refinement.
-
-    Active means the most recent scene status in the session is "pending"
-    (a proposal chat just built, still on screen awaiting accept/decline) or
-    "refining" (the user loaded a saved scene to edit). Both are the same
-    conversational context: the user is shaping that scene, so a follow-up
-    like "also turn on the TV" is a scene edit, not a live command. A newer
-    "saved" or "declined" status means the user resolved the proposal and
-    the scene context ended.
-    """
-    for m in reversed(stored_messages):
-        status = m.get("scene_status")
-        if status in ("saved", "declined"):
-            return None
-        if status in ("pending", "refining") and m.get("scene_yaml"):
-            name = (m.get("scene") or {}).get("name", "")
-            safe_name = _sanitize_history_text(name, max_length=100)
-            return safe_name, m["scene_yaml"]
     return None
 
 
@@ -2928,14 +2844,12 @@ async def _handle_websocket_chat(
 
     # Build history and collect context BEFORE appending the new user turn —
     # append_message() mutates stored_messages in place.
-    refining = _find_active_refining_yaml(stored_messages, user_message)
-    refining_scene = _find_active_refining_scene(stored_messages)
+    refinement = find_active_refinement(stored_messages)
     scenes = _find_active_scenes(session, stored_messages)
     session_saved_automations = await _find_session_saved_automations(
         hass, session, stored_messages
     )
-    active_refining_id = _find_refining_automation_id(stored_messages)
-    refining = await _current_refining_yaml(hass, refining, active_refining_id)
+    refinement = await async_current_refinement(hass, refinement)
     # Honour caller-supplied history when present (parity with
     # selora_ai/chat_stream — see schema comment there).
     history: list[dict[str, str]]
@@ -2945,23 +2859,21 @@ async def _handle_websocket_chat(
     # messages, not fall through to them.
     if isinstance(req_history, list):
         # An explicit history override replaces ALL session-derived
-        # context. ``refining`` / ``refining_scene`` / ``scenes`` /
+        # context. ``refinement`` / ``scenes`` /
         # ``session_saved_automations`` were computed from stored_messages
         # above; left as-is, a clean-slate request (``history: []``) would
         # still be trapped in a prior automation or scene refinement that the
         # caller didn't ask for — and a proposal would land on top of an
         # automation the supplied history never mentions.
-        refining = None
-        refining_scene = None
+        refinement = None
         scenes = []
         session_saved_automations = []
-        active_refining_id = None
         history = _sanitize_history_override(req_history)
     else:
         history = _build_history_from_session(
             stored_messages,
-            skip_refining_yaml=refining is not None,
-            skip_refining_scene_yaml=refining_scene is not None,
+            skip_refining_yaml=refinement is not None and refinement.is_of(AUTOMATION),
+            skip_refining_scene_yaml=refinement is not None and refinement.is_of(SCENE),
         )
 
     # Computed after the history override may have cleared the saved list. The
@@ -2988,8 +2900,7 @@ async def _handle_websocket_chat(
         panel_available=True,
         history=history,
         tool_executor=tool_executor,
-        refining_context=refining,
-        refining_scene_context=refining_scene,
+        refinement=refinement,
         scene_context=scenes or None,
         automation_context=automation_context,
         areas=area_names,
@@ -3019,9 +2930,7 @@ async def _handle_websocket_chat(
         and delay_val <= 0
     ):
         intent_type = "command"
-    if intent_type in ("command", "delayed_command", "command_approval") and (
-        refining or refining_scene
-    ):
+    if intent_type in ("command", "delayed_command", "command_approval") and refinement is not None:
         # Safety net: while the user is refining an automation or scene, a
         # command intent means "fold this into the proposal", not "operate
         # the house now". The pre-provider short-circuit already suppresses
@@ -3038,10 +2947,9 @@ async def _handle_websocket_chat(
         # intent == "command_approval" below), so nothing runs, schedules,
         # or awaits approval.
         _LOGGER.debug(
-            "Suppressing %s during refinement (scene=%s, automation=%s)",
+            "Suppressing %s during %s refinement",
             intent_type,
-            bool(refining_scene),
-            bool(refining),
+            refinement.kind.name,
         )
         result["calls"] = []
         intent_type = "answer"
@@ -3098,7 +3006,9 @@ async def _handle_websocket_chat(
     # the same review flow.
     scene_payload = result.get("scene")
     scene_yaml_str = result.get("scene_yaml")
-    refine_scene_id = result.get("refine_scene_id")
+    refine_scene_id = scene_refine_target(
+        result.get("refine_scene_id"), refinement, {s[0] for s in scenes}
+    )
 
     # Persist the assistant response
     command_approval_payload = (
@@ -3108,7 +3018,9 @@ async def _handle_websocket_chat(
     # the panel decides create-vs-update from this value, and a session
     # reopened before the card is accepted has only the stored message to read
     # it from.
-    refining_automation_id = active_refining_id
+    refining_automation_id = (
+        refinement.target_id if refinement is not None and refinement.is_of(AUTOMATION) else None
+    )
     # Inferred only when the model was actually shown the automation
     # (`shows_automation_reference`): one that composed a fresh rule without it
     # would have that rule written over the original, discarding whatever the
@@ -3532,6 +3444,20 @@ def _request_behind(stored_messages: list[dict[str, Any]], proposal_index: int) 
 _SELF_CONTAINED_CLIENT_ACTIONS = frozenset({"add_frigate_cameras", "integration_setup"})
 
 
+def scene_acceptance_resumes(message: dict[str, Any]) -> bool:
+    """Whether accepting this scene proposal continues the turn that made it.
+
+    An edit to a scene is the whole request, so it continues only when the
+    model declared something left. Replayed, "add the bed light at 15%" reads
+    as a command once the edit is saved and the light turns on.
+    """
+    if int(message.get("resume_depth") or 0) >= 1:
+        return False
+    if message.get("refine_scene_id"):
+        return bool(message.get("remaining_intent"))
+    return True
+
+
 def _resume_request(
     stored_messages: list[dict[str, Any]], proposal_id: str
 ) -> tuple[str | None, str | None]:
@@ -3565,6 +3491,8 @@ def _resume_request(
                 # replays the request, so a resumed turn's own scene would
                 # otherwise be resumable and the chain would never end.
                 return None, "That step has already been continued once."
+            if not scene_acceptance_resumes(message):
+                return None, "That edit had nothing left to do."
             if declared := message.get("remaining_intent"):
                 return _RESUME_DIRECTIVE.format(intent=str(declared)), None
             # Nothing declared — replay the request instead of dropping the
@@ -3752,14 +3680,12 @@ async def _handle_websocket_chat_stream(
     # error, provider unreachable) we want the session to stay clean
     # rather than accumulate dead turns. The user-side append happens
     # below, just before the assistant turn, once we have a real reply.
-    refining = _find_active_refining_yaml(stored_messages, user_message)
-    refining_scene = _find_active_refining_scene(stored_messages)
+    refinement = find_active_refinement(stored_messages)
     scenes = _find_active_scenes(session, stored_messages)
     session_saved_automations = await _find_session_saved_automations(
         hass, session, stored_messages
     )
-    active_refining_id = _find_refining_automation_id(stored_messages)
-    refining = await _current_refining_yaml(hass, refining, active_refining_id)
+    refinement = await async_current_refinement(hass, refinement)
     # Honour caller-supplied history when present (e.g. behavioural
     # benchmark simulating a follow-up turn over a fresh WS connection).
     # Sanitised via _sanitize_history_override — coerce content to str, drop
@@ -3772,23 +3698,21 @@ async def _handle_websocket_chat_stream(
     # messages, not fall through to them.
     if isinstance(req_history, list):
         # An explicit history override replaces ALL session-derived
-        # context. ``refining`` / ``refining_scene`` / ``scenes`` /
+        # context. ``refinement`` / ``scenes`` /
         # ``session_saved_automations`` were computed from stored_messages
         # above; left as-is, a clean-slate request (``history: []``) would
         # still be trapped in a prior automation or scene refinement that the
         # caller didn't ask for — and a proposal would land on top of an
         # automation the supplied history never mentions.
-        refining = None
-        refining_scene = None
+        refinement = None
         scenes = []
         session_saved_automations = []
-        active_refining_id = None
         history = _sanitize_history_override(req_history)
     else:
         history = _build_history_from_session(
             stored_messages,
-            skip_refining_yaml=refining is not None,
-            skip_refining_scene_yaml=refining_scene is not None,
+            skip_refining_yaml=refinement is not None and refinement.is_of(AUTOMATION),
+            skip_refining_scene_yaml=refinement is not None and refinement.is_of(SCENE),
         )
 
     async def _discard_empty_session_if_needed() -> None:
@@ -3939,8 +3863,7 @@ async def _handle_websocket_chat_stream(
         # check below still raises the spinner.
         is_cloud_automation = (
             not resuming
-            and not refining
-            and not refining_scene
+            and refinement is None
             and not getattr(llm.provider, "is_low_context", False)
             and _is_definite_automation(user_message)
         )
@@ -4004,8 +3927,7 @@ async def _handle_websocket_chat_stream(
                 panel_available=True,
                 history=history,
                 tool_executor=tool_executor,
-                refining_context=refining,
-                refining_scene_context=refining_scene,
+                refinement=refinement,
                 scene_context=scenes or None,
                 automation_context=automation_context,
                 areas=area_names,
@@ -4199,7 +4121,7 @@ async def _handle_websocket_chat_stream(
             session_id=session_id,
             user_message=user_message,
             language=msg.get("language"),
-            refining=refining is not None,
+            refining=refinement is not None and refinement.is_of(AUTOMATION),
         )
 
         # On the PARSED reply: a JSON-enveloped provider wraps it in braces.
@@ -4317,8 +4239,9 @@ async def _handle_websocket_chat_stream(
             and delay_val <= 0
         ):
             intent_type = "command"
-        if intent_type in ("command", "delayed_command", "command_approval") and (
-            refining or refining_scene
+        if (
+            intent_type in ("command", "delayed_command", "command_approval")
+            and refinement is not None
         ):
             # Safety net: while the user is refining an automation or scene, a
             # command intent means "fold this into the proposal", not "operate
@@ -4336,10 +4259,9 @@ async def _handle_websocket_chat_stream(
             # intent == "command_approval" below), so nothing runs, schedules,
             # or awaits approval.
             _LOGGER.debug(
-                "Suppressing %s during refinement (scene=%s, automation=%s)",
+                "Suppressing %s during %s refinement",
                 intent_type,
-                bool(refining_scene),
-                bool(refining),
+                refinement.kind.name,
             )
             parsed["calls"] = []
             intent_type = "answer"
@@ -4423,7 +4345,9 @@ async def _handle_websocket_chat_stream(
         # with scene_status="pending" so the user can review before applying.
         scene_payload = parsed.get("scene")
         scene_yaml_str = parsed.get("scene_yaml")
-        refine_scene_id = parsed.get("refine_scene_id")
+        refine_scene_id = scene_refine_target(
+            parsed.get("refine_scene_id"), refinement, {s[0] for s in scenes}
+        )
 
         # Persist user + assistant as a pair, only after the stream has
         # produced a usable reply. Splitting these would risk a half-turn
@@ -4444,7 +4368,11 @@ async def _handle_websocket_chat_stream(
         # proposal: the panel decides create-vs-update from this value, and a
         # session reopened before the card is accepted has only the stored
         # message to read it from.
-        refining_automation_id = active_refining_id
+        refining_automation_id = (
+            refinement.target_id
+            if refinement is not None and refinement.is_of(AUTOMATION)
+            else None
+        )
         # Inferred only when the model was actually shown the automation — see
         # the note on the non-streaming handler.
         if refining_automation_id is None and llm.shows_automation_reference:

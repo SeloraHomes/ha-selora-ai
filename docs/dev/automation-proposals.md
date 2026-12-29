@@ -52,12 +52,13 @@ from the sidebar) would otherwise take the create path and write a duplicate.
   diffs it). `_AUTOMATION_REFINE_RULES` (both prompt builders) tells the model to
   start from that YAML, change only what was asked, keep the alias, and name the
   id it is editing.
-- **This is reference context, NOT `refining_context`.** The refinement sections
-  tell the model it is modifying one specific automation, and a present
-  `refining` suppresses command intents for the whole turn
-  (`_REFINEMENT_SUPPRESSED_BY_LANG`). Reusing it for every saved automation would
+- **This is reference context, NOT a `Refinement`.** The refinement section
+  tells the model it is modifying one specific automation, and an active
+  refinement suppresses command intents for the whole turn
+  (`_REFINEMENT_SUPPRESSED_BY_LANG`) and withholds `execute_command`
+  (`refinement.md`). Reusing it for every saved automation would
   hijack "now make one for the porch" and swallow "turn the kitchen light on".
-  Same split as scenes: `scene_context` is reference, `refining_scene_context` is
+  Same split as scenes: `scene_context` is reference, a scene `Refinement` is
   the directive.
 - **The claim is checked, never trusted.** `_pop_refine_automation_id` removes it
   from the payload (it is conversation metadata; the payload is re-validated,
@@ -72,12 +73,12 @@ from the sidebar) would otherwise take the create path and write a duplicate.
 - **Session-scoped on purpose.** An alias collision with an automation from
   another conversation stays a create: silently overwriting is worse than a
   duplicate. A differently-named proposal with no claim is always a create.
-- **A `history: []` override clears it**, alongside `refining` /
-  `refining_scene` / `scenes`.
+- **A `history: []` override clears it**, alongside `refinement` / `scenes`.
 - **MCP asks the same question with different handles.** `selora_chat` takes
   `refine_automation_id` (from `selora_list_automations` or an earlier create),
-  resolves it to the on-disk YAML (`_refining_context_for`) and passes it as
-  `refining_context` — an external agent naming one target IS the directive case.
+  resolves it to the on-disk YAML (`_refinement_for`) and passes it as an
+  automation `Refinement` — an external agent naming one target IS the directive
+  case.
   An unresolvable id is **refused**, since ignoring it turns the edit into a
   second automation. The response reports `refine_automation_id`, and
   `selora_create_automation` takes it as `automation_id` to replace.
@@ -95,7 +96,7 @@ from the sidebar) would otherwise take the create path and write a duplicate.
     is no confirmation card between the revision and the write, so the refusal
     points the caller at reading and editing the YAML itself. The panel's Refine
     keeps its diff, which is why it stays allowed.
-  - A non-Selora automation is refused at `_refining_context_for`: a
+  - A non-Selora automation is refused at `_refinement_for`: a
     refinement can leave a card the panel accepts through the proposal path,
     which must not reshape a user's automation. The refusal points at the
     direct route (`selora_get_automation` → `selora_create_automation`).
@@ -120,8 +121,8 @@ changes only an automation's `alias` and/or `description`, written at once — n
 regenerated YAML, no card, no Accept. Neither field changes what the automation
 does, so a review step buys nothing and a full regeneration risks the rest.
 `_AUTOMATION_REFINE_RULES` and the ACTIVE REFINEMENT section send a name- or
-description-only change there, including mid-refinement (refinement suppresses
-command intents, not tools); any behaviour change is still a proposal.
+description-only change there, including mid-refinement (refinement withholds
+only `execute_command`); any behaviour change is still a proposal.
 
 - **Everything else is written back as read.** The entry comes off
   automations.yaml and goes through `async_update_automation` with
@@ -138,7 +139,7 @@ command intents, not tools); any behaviour change is still a proposal.
   ambiguous. Re-casing its own name is allowed.
 - **`previous` is in the tool's terms**: `new_name`, `description`, or
   `clear: ["description"]` when the rename added one.
-- **The refinement context is re-read from disk** (`_current_refining_yaml`).
+- **The refinement context is re-read from disk** (`async_current_refinement`).
   The `refining` marker holds the YAML the automation had when it was opened,
   and a rename does not end the refinement; a proposal built from the marker's
   copy would put the old name back on accept.

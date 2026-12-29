@@ -1,10 +1,14 @@
 import { describe, it, expect, vi } from "vitest";
 import { _acceptScene } from "../scene-actions.js";
 
-function makeHost() {
+function makeHost(acceptResult = {}) {
   const callWS = vi.fn(async ({ type }) => {
     if (type === "selora_ai/accept_scene")
-      return { scene_id: "scene_new", entity_id: "scene.movie_night_2" };
+      return {
+        scene_id: "scene_new",
+        entity_id: "scene.movie_night_2",
+        ...acceptResult,
+      };
     return {};
   });
   const host = {
@@ -21,6 +25,21 @@ function makeHost() {
 }
 
 describe("_acceptScene", () => {
+  it("continues the turn only when the server says to", async () => {
+    const resumed = makeHost({ resumes: true });
+    resumed.host._sendMessage = vi.fn().mockResolvedValue(undefined);
+    await _acceptScene.call(resumed.host, 0);
+    expect(resumed.host._sendMessage).toHaveBeenCalledWith({
+      resumeProposalId: "scene_new",
+    });
+
+    // An edit is the whole request: replayed, it runs as a command.
+    const edited = makeHost({ resumes: false });
+    edited.host._sendMessage = vi.fn().mockResolvedValue(undefined);
+    await _acceptScene.call(edited.host, 0);
+    expect(edited.host._sendMessage).not.toHaveBeenCalled();
+  });
+
   it("records the backend-resolved ids on the message", async () => {
     const { host } = makeHost();
     await _acceptScene.call(host, 0);
