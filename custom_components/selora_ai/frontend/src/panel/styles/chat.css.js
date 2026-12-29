@@ -70,7 +70,9 @@ export const chatStyles = css`
     text-align: center;
     max-width: 560px;
     width: 100%;
-    animation: fadeInUp 0.5s ease both;
+    /* Not "both": a held opacity animation makes this a backdrop root in
+       Chrome for good, and the composer's glass inside it stops blurring. */
+    animation: fadeInUp 0.5s ease backwards;
   }
   .welcome-center-content > img {
     animation: logoEntrance 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) both;
