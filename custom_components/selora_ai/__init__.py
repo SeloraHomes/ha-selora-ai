@@ -6967,6 +6967,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.data[DOMAIN][entry.entry_id]["unsub_frigate_scan"] = async_start_scanning(hass)
 
+    # Record edits of automations.yaml and scenes.yaml made outside Selora in
+    # their version history; a timer and reload events, never a sleeping task.
+    from .version_watch import async_start_version_watch
+
+    hass.data[DOMAIN][entry.entry_id]["unsub_version_watch"] = async_start_version_watch(hass)
+
     # Tell the user when a newly added entity fits a group or automation that
     # already covers every one of its kind.
     from .home_suggestions import HomeSuggestionNotifier
@@ -7279,6 +7285,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "unsub_telemetry_startup",
         "unsub_scene_name_migration",
         "unsub_frigate_scan",
+        "unsub_version_watch",
     ):
         unsub_startup = data.get(_unsub_key)
         if unsub_startup:

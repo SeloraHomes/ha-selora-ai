@@ -28,7 +28,9 @@ is in it, and is the whole list once every live automation or scene is gone.
   (`purge_retired`). A restore also forgets the deletion hash, or the collector
   would never suggest it again.
 - **A Selora scene revives through the scene store's reconcile,** which clears
-  `deleted_at` when its id is back in `scenes.yaml`.
+  `deleted_at` when its id is back in `scenes.yaml`. Every scene with an id
+  gets its version history back the way an automation does
+  (`version-history.md`).
 - **The confirmation copy says so.** Automation and scene deletes tell the user
   they can restore (`delete_pending_hint(restorable=True)`, the card's
   `delete_approval_warning_restorable`, the tab confirms); every other delete

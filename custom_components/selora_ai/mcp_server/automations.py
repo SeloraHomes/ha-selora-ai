@@ -24,9 +24,9 @@ if TYPE_CHECKING:
     from ..automation_store import AutomationStore
     from ..types import (
         AutomationDict,
-        AutomationMetadata,
-        AutomationRecord,
         RiskAssessment,
+        VersionMetadata,
+        VersionRecord,
     )
 
 
@@ -79,10 +79,10 @@ async def _tool_list_automations(
         if selora_only and not is_selora:
             continue
 
-        record: AutomationRecord | None = (
+        record: VersionRecord | None = (
             await store.get_record(automation_id) if (automation_id and is_selora) else None
         )
-        meta: AutomationMetadata | None = (
+        meta: VersionMetadata | None = (
             await store.get_metadata(automation_id) if (automation_id and is_selora) else None
         )
 
@@ -178,7 +178,7 @@ async def _tool_get_automation(hass: HomeAssistant, arguments: dict[str, Any]) -
     is_selora = _is_selora(auto) if auto else False
 
     store: AutomationStore = _get_automation_store(hass)
-    record: AutomationRecord | None = (
+    record: VersionRecord | None = (
         await store.get_record(automation_id) if (automation_id and is_selora) else None
     )
     versions: list[dict[str, Any]] = []
@@ -793,7 +793,6 @@ async def _rename_attempt(
         version_message=RENAME_VERSION_MESSAGE,
         report=report,
         validate_with="home_assistant",
-        record_version=_is_selora(entry),
         expected_entry=entry,
     ):
         if report.get("conflict"):

@@ -147,6 +147,10 @@ lowercases and strips the region. The panel reads `translations/en.json`, not
   for a delete. Elsewhere it is the `.btn` family. Both lift, press and ripple
   the same way (`shared/styles/buttons.css.js`, `shared/press-ripple.js`);
   don't style a new button.
+- An expanded automation or scene card shows its views through
+  `renderCardTabs` (`panel/card-tabs.js`): Flow or Devices / YAML / History,
+  with the version count off the list payload. Don't hand-build a tab bar or
+  a show/hide toggle for a card's view.
 - **Developer tools go in the browser console, never in the UI.** The panel
   renders the same for everyone, so a developer sees what users see; a debug
   action or override is a command on `selora` (`panel/dev-tools.js`), listed in
@@ -233,6 +237,8 @@ because the obvious implementation shipped and broke something quietly.
 - `groups.md` — group helpers.
 - `scenes.md` — which entities a scene may hold, and saying what it left out.
 - `trash.md` — Recently deleted: which deletes are kept, restoring automations and scenes.
+- `version-history.md` — automation and scene versions: one store per kind,
+  every edit recorded (Selora's and anyone else's), restore.
 - `blueprints.md` — blueprint reads and blueprint-backed automations.
 - `registry-tools.md` — areas, floors, entities, scripts, labels, categories,
   diagnostics.

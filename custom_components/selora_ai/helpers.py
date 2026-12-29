@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
     from .automation_store import AutomationStore
     from .scene_store import SceneStore
+    from .version_store import VersionStore
 
 from .const import AUTOMATION_ID_PREFIX, DOMAIN, MAX_TOOL_RESULT_CHARS
 
@@ -701,6 +702,16 @@ def get_automation_store(hass: HomeAssistant) -> AutomationStore:
     if "_automation_store" not in domain_data:
         domain_data["_automation_store"] = AutomationStore(hass)
     return domain_data["_automation_store"]
+
+
+def get_scene_version_store(hass: HomeAssistant) -> VersionStore:
+    """Return (or lazily create) the scenes' VersionStore from hass.data."""
+    from .version_store import SCENE, VersionStore
+
+    domain_data = hass.data.setdefault(DOMAIN, {})
+    if "_scene_version_store" not in domain_data:
+        domain_data["_scene_version_store"] = VersionStore(hass, SCENE)
+    return domain_data["_scene_version_store"]
 
 
 def get_scene_store(hass: HomeAssistant) -> SceneStore:

@@ -1,4 +1,4 @@
-"""What one automation version changed against the version before it.
+"""What one automation or scene version changed against the version before.
 
 Computed once, when the version is saved, and stored on it as ``changes`` —
 the History tab reads the list back and phrases it in the viewer's language,
@@ -9,6 +9,11 @@ is true of every refinement and tells nobody anything; what the user wants to
 read is that the delay went from 5 to 2 minutes. So a changed item carries the
 values that differ inside it (``details``), and the item itself when it is
 small enough for the panel to describe in Flow-tab wording.
+
+An automation's triggers, conditions and actions are lists, paired by
+position; a scene's entities are keyed by entity_id, paired by key. Both
+produce the same ``VersionChange`` items, so the summaries and the panel's
+wording read either kind.
 """
 
 from __future__ import annotations
@@ -207,6 +212,23 @@ def _section_changes(section: str, before: list[Any], after: list[Any]) -> list[
     ]
 
 
+def _field_changes(
+    before: dict[str, Any], after: dict[str, Any], ignored: frozenset[str]
+) -> list[VersionChange]:
+    """Every top-level key outside the sections whose value differs."""
+    changes: list[VersionChange] = []
+    for key in sorted((set(before) | set(after)) - ignored, key=str):
+        old, new = before.get(key), after.get(key)
+        if _canonical(old) == _canonical(new):
+            continue
+        field: VersionChange = {"kind": "field_changed", "field": key}
+        if _small(old) and _small(new):
+            field["before"] = old
+            field["after"] = new
+        changes.append(field)
+    return changes
+
+
 def compute_version_changes(
     before: dict[str, Any] | None, after: dict[str, Any]
 ) -> list[VersionChange] | None:
@@ -222,13 +244,62 @@ def compute_version_changes(
         changes.extend(
             _section_changes(section, _section_items(before, keys), _section_items(after, keys))
         )
-    for key in sorted((set(before) | set(after)) - _IGNORED_FIELDS, key=str):
-        old, new = before.get(key), after.get(key)
-        if _canonical(old) == _canonical(new):
-            continue
-        field: VersionChange = {"kind": "field_changed", "field": key}
-        if _small(old) and _small(new):
-            field["before"] = old
-            field["after"] = new
-        changes.append(field)
+    changes.extend(_field_changes(before, after, _IGNORED_FIELDS))
+    return changes
+
+
+# Bumped whenever the scene comparison changes, as ``CHANGES_FORMAT`` is.
+SCENE_CHANGES_FORMAT = 1
+
+# `id` is the scene's identity and `metadata` Home Assistant's editor
+# bookkeeping (which members were picked as entities) — neither is an edit.
+_SCENE_IGNORED_FIELDS: frozenset[str] = frozenset({"id", "metadata", "entities"})
+
+
+def _scene_member(entity_id: str, state: Any) -> dict[str, Any]:
+    """One member as an item: the entity and what the scene sets it to.
+
+    A bare ``light.kitchen: "on"`` and ``{state: "on"}`` set the same thing,
+    so both are compared as the second.
+    """
+    fields = state if isinstance(state, dict) else {"state": state}
+    return {"entity_id": entity_id, **{k: v for k, v in fields.items() if k != "entity_id"}}
+
+
+def _scene_entities(data: dict[str, Any]) -> dict[str, Any]:
+    entities = data.get("entities")
+    return entities if isinstance(entities, dict) else {}
+
+
+def compute_scene_changes(
+    before: dict[str, Any] | None, after: dict[str, Any]
+) -> list[VersionChange] | None:
+    """Return what scene ``after`` changed relative to ``before``.
+
+    None when there is no earlier version; an empty list when the two set the
+    same states (key order, a bare state against ``{state: …}``).
+    """
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return None
+    old_entities, new_entities = _scene_entities(before), _scene_entities(after)
+    changes: list[VersionChange] = []
+    for entity_id in sorted(set(old_entities) | set(new_entities), key=str):
+        if entity_id not in new_entities:
+            change = _item_presence(
+                "item_removed", "entities", _scene_member(entity_id, old_entities[entity_id])
+            )
+        elif entity_id not in old_entities:
+            change = _item_presence(
+                "item_added", "entities", _scene_member(entity_id, new_entities[entity_id])
+            )
+        else:
+            old = _scene_member(entity_id, old_entities[entity_id])
+            new = _scene_member(entity_id, new_entities[entity_id])
+            if _canonical(old) == _canonical(new):
+                continue
+            change = _item_changed("entities", 0, old, new)
+            del change["index"]
+        change["entity"] = entity_id
+        changes.append(change)
+    changes.extend(_field_changes(before, after, _SCENE_IGNORED_FIELDS))
     return changes

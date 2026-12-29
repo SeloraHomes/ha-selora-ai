@@ -260,6 +260,7 @@ async def _tool_chat(hass: HomeAssistant, arguments: dict[str, Any]) -> dict[str
                 llm_result["scene"],
                 existing_scene_id=llm_result.get("refine_scene_id"),
                 session_scene_ids=mcp_session_scene_ids,
+                session_id=session_id,
             )
         except Exception as exc:  # noqa: BLE001 — HA service handlers may raise beyond HA's hierarchy
             _LOGGER.error("Failed to create scene via MCP: %s", exc)

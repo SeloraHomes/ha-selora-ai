@@ -14,7 +14,7 @@ from .conftest import MockStore
 @pytest.fixture
 def automation_store(hass):
     """Create an AutomationStore backed by a MockStore."""
-    with patch("custom_components.selora_ai.automation_store.Store") as MockStoreClass:
+    with patch("custom_components.selora_ai.version_store.Store") as MockStoreClass:
         mock_store_instance = MockStore()
         MockStoreClass.return_value = mock_store_instance
         store = AutomationStore(hass)
@@ -55,7 +55,7 @@ def prefilled_store(hass):
         },
         "session_index": {},
     }
-    with patch("custom_components.selora_ai.automation_store.Store") as MockStoreClass:
+    with patch("custom_components.selora_ai.version_store.Store") as MockStoreClass:
         mock_store_instance = MockStore(initial_data)
         MockStoreClass.return_value = mock_store_instance
         store = AutomationStore(hass)
@@ -90,7 +90,7 @@ async def test_ensure_loaded_migrates_missing_session_index(hass):
             "a1": {"automation_id": "a1", "versions": [], "deleted_at": None, "lineage": []}
         }
     }
-    with patch("custom_components.selora_ai.automation_store.Store") as Cls:
+    with patch("custom_components.selora_ai.version_store.Store") as Cls:
         ms = MockStore(legacy_data)
         Cls.return_value = ms
         store = AutomationStore(hass)
@@ -106,7 +106,7 @@ async def test_ensure_loaded_migrates_missing_lineage(hass):
         "records": {"a1": {"automation_id": "a1", "versions": [], "deleted_at": None}},
         "session_index": {},
     }
-    with patch("custom_components.selora_ai.automation_store.Store") as Cls:
+    with patch("custom_components.selora_ai.version_store.Store") as Cls:
         ms = MockStore(legacy_data)
         Cls.return_value = ms
         store = AutomationStore(hass)
@@ -262,7 +262,7 @@ async def test_ensure_loaded_purges_legacy_drafts(hass):
             }
         },
     }
-    with patch("custom_components.selora_ai.automation_store.Store") as Cls:
+    with patch("custom_components.selora_ai.version_store.Store") as Cls:
         ms = MockStore(legacy_data)
         Cls.return_value = ms
         store = AutomationStore(hass)

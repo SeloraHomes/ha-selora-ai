@@ -58,6 +58,7 @@ def _mock_automation_store() -> MagicMock:
     """Return a mock AutomationStore with the methods used by CRUD functions."""
     store = MagicMock()
     store.add_version = AsyncMock()
+    store.async_observe = AsyncMock(return_value=False)
     store.purge_record = AsyncMock()
     return store
 

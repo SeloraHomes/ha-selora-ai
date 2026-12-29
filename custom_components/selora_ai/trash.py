@@ -8,10 +8,10 @@ puts back exactly what was removed, for automations Selora did not create as
 much as for its own. Kept ``TRASH_DAYS``, at most ``TRASH_MAX_PER_KIND`` per
 kind.
 
-A restored Selora automation gets its version history back: the delete retires
-its record instead of purging it (``AutomationStore.retire_record``), over the
-same window. A restored Selora scene is revived by the scene store's reconcile,
-which clears ``deleted_at`` when the id is back in ``scenes.yaml``.
+A restored automation or scene gets its version history back: the delete
+retires its record instead of purging it (``VersionStore.retire_record``), over
+the same window. A restored Selora scene is also revived by the scene store's
+reconcile, which clears ``deleted_at`` when the id is back in ``scenes.yaml``.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 import json
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 import uuid
 
 from homeassistant.core import HomeAssistant
@@ -36,6 +36,9 @@ from .const import (
     TRASH_STORE_VERSION,
 )
 from .types import TrashItem
+
+if TYPE_CHECKING:
+    from .version_store import VersionStore
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -269,17 +272,22 @@ async def async_restore(hass: HomeAssistant, trash_id: str) -> TrashItem:
 
 
 async def async_delete_forever(hass: HomeAssistant, trash_id: str) -> bool:
-    """Drop an item, and a Selora automation's kept history with it."""
+    """Drop an item, and its kept version history with it."""
     store = get_trash_store(hass)
     item = await store.async_get(trash_id)
     if item is None:
         return False
-    automation_id = item["entry"].get("id")
-    if item["kind"] == KIND_AUTOMATION and isinstance(automation_id, str) and automation_id:
-        from .helpers import get_automation_store  # noqa: PLC0415
-
-        await get_automation_store(hass).purge_retired(automation_id)
+    subject_id = item["entry"].get("id")
+    if subject_id not in (None, ""):
+        await _version_store(hass, item["kind"]).purge_retired(str(subject_id))
     return await store.async_remove(trash_id)
+
+
+def _version_store(hass: HomeAssistant, kind: str) -> VersionStore:
+    """The version history of one kind of trashed item."""
+    from .helpers import get_automation_store, get_scene_version_store  # noqa: PLC0415
+
+    return get_automation_store(hass) if kind == KIND_AUTOMATION else get_scene_version_store(hass)
 
 
 async def _restore_automation(hass: HomeAssistant, entry: dict[str, Any]) -> None:
@@ -370,3 +378,16 @@ async def _restore_scene(hass: HomeAssistant, entry: dict[str, Any]) -> None:
             raise TrashRestoreError("reload_failed", str(exc)) from exc
     # Clears a Selora scene's deleted_at, and imports anyone else's.
     await get_scene_store(hass).async_reconcile_yaml(force=True)
+    if scene_id in (None, ""):
+        return
+    from .version_store import version_yaml  # noqa: PLC0415
+
+    versions = _version_store(hass, KIND_SCENE)
+    revived = await versions.revive_record(str(scene_id))
+    await versions.add_version(
+        str(scene_id),
+        version_yaml(entry),
+        entry,
+        "Restored from Recently deleted",
+        action="restored" if revived else None,
+    )

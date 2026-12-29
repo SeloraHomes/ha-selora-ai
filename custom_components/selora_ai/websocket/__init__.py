@@ -29,6 +29,7 @@ from . import (
     trash,
     usage,
     version,
+    versions,
 )
 
 if TYPE_CHECKING:
@@ -57,6 +58,7 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     home_suggestions.async_register(hass)
     frigate.async_register(hass)
     version.async_register(hass)
+    versions.async_register(hass)
     trash.async_register(hass)
     file_access.async_register(hass)
     mcp_approvals.async_register(hass)
