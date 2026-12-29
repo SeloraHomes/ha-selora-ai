@@ -1,6 +1,6 @@
-"""Written one-sentence summaries of automation versions.
+"""Written one-sentence summaries of automation and scene versions.
 
-The structural change list (``automation_changes``) can say WHICH values
+The structural change list (``version_changes``) can say WHICH values
 moved, but not what an edit means: a restructure that gives the 07:00 trigger
 an id, drops Friday and replaces the "otherwise" branch reads, structurally,
 as a trigger removed and an identical one added. Only a reader of both
@@ -37,9 +37,9 @@ from .llm_client.prompts import _LANGUAGE_NAMES
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
-    from .automation_store import AutomationStore
     from .llm_client import LLMClient
-    from .types import AutomationVersion, VersionChange
+    from .types import Version, VersionChange
+    from .version_store import VersionStore
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -50,12 +50,6 @@ _MAX_YAML_CHARS = 6000
 # Versions summarised per History-tab open, newest first. Older ones follow
 # on later opens; a home with long histories does not pay for all at once.
 BACKFILL_LIMIT = 5
-
-# Top-level fields that are not how the automation BEHAVES, so the model never
-# sees them. `initial_state` is the enabled flag Selora sets on accept, `id` is
-# plumbing, and `description` is prose restating the rule — shown, each is
-# narrated as though it were the edit.
-_NOT_BEHAVIOUR = frozenset({"id", "initial_state", "description"})
 
 _MAX_VALUE_CHARS = 160
 _ENTITY_ID_RE = re.compile(r"\b[a-z_]+\.[a-z0-9_]+\b")
@@ -79,7 +73,7 @@ def _get_llm(hass: HomeAssistant) -> LLMClient | None:
     return None
 
 
-def _needs_summary(version: AutomationVersion) -> bool:
+def _needs_summary(version: Version) -> bool:
     """Whether a version still has no sentence and has something to say.
 
     A written summary is permanent. It is never rewritten — not when the
@@ -91,19 +85,19 @@ def _needs_summary(version: AutomationVersion) -> bool:
     return bool(version.get("changes")) and not version.get("summary")
 
 
-def _behaviour(data: Any) -> dict[str, Any] | None:
+def _behaviour(data: Any, not_behaviour: frozenset[str]) -> dict[str, Any] | None:
     if not isinstance(data, dict):
         return None
-    return {k: v for k, v in data.items() if k not in _NOT_BEHAVIOUR}
+    return {k: v for k, v in data.items() if k not in not_behaviour}
 
 
-def _document(version: AutomationVersion) -> str:
+def _document(version: Version, not_behaviour: frozenset[str]) -> str:
     """The version as the model is shown it: behaviour only."""
-    kept = _behaviour(version.get("data"))
+    kept = _behaviour(version.get("data"), not_behaviour)
     if not kept:
         # A version stored without its data: the YAML is all there is.
         try:
-            kept = _behaviour(yaml.safe_load(version.get("yaml") or ""))
+            kept = _behaviour(yaml.safe_load(version.get("yaml") or ""), not_behaviour)
         except yaml.YAMLError:
             kept = None
     if kept is None:
@@ -118,7 +112,7 @@ def _short(value: Any) -> str:
     return f"{text[: _MAX_VALUE_CHARS - 1]}…"
 
 
-def _render_changes(changes: list[VersionChange]) -> str:
+def _render_changes(changes: list[VersionChange], not_behaviour: frozenset[str]) -> str:
     """The computed change list, one line per behavioural change."""
     lines: list[str] = []
     for change in changes:
@@ -126,7 +120,7 @@ def _render_changes(changes: list[VersionChange]) -> str:
         section = change.get("section", "")
         if kind == "field_changed":
             field = change.get("field", "")
-            if field not in _NOT_BEHAVIOUR:
+            if field not in not_behaviour:
                 lines.append(
                     f"- {field}: {_short(change.get('before'))} -> {_short(change.get('after'))}"
                 )
@@ -138,7 +132,7 @@ def _render_changes(changes: list[VersionChange]) -> str:
             verb = "added" if added else "removed"
             lines.append(f"- {section}: {verb} {_short(item) if item is not None else ''}".rstrip())
         elif kind == "item_changed":
-            where = f"{section} #{change.get('index', 0) + 1}"
+            where = change.get("entity") or f"{section} #{change.get('index', 0) + 1}"
             details = change.get("details") or []
             if details and change.get("detail_count", len(details)) <= len(details):
                 for detail in details:
@@ -166,44 +160,45 @@ def _entity_names(hass: HomeAssistant, *texts: str) -> dict[str, str]:
 
 
 async def _generate(
-    hass: HomeAssistant, store: AutomationStore, automation_id: str, version_id: str
+    hass: HomeAssistant, store: VersionStore, subject_id: str, version_id: str
 ) -> None:
-    versions = await store.get_versions(automation_id)
+    versions = await store.get_versions(subject_id)
     index = next((i for i, v in enumerate(versions) if v["version_id"] == version_id), None)
     if not index:  # unknown, or the oldest kept version with nothing before it
         return
     version = versions[index]
     if not _needs_summary(version):
         return
-    changes = _render_changes(version.get("changes") or [])
+    not_behaviour = store.kind.not_behaviour
+    changes = _render_changes(version.get("changes") or [], not_behaviour)
     if not changes:
         # Only the enabled state, id or description moved — nothing about how
-        # the automation behaves, so there is no sentence to write.
+        # the subject behaves, so there is no sentence to write.
         return
     llm = _get_llm(hass)
     if llm is None:
         return
-    before, after = _document(versions[index - 1]), _document(version)
+    before = _document(versions[index - 1], not_behaviour)
+    after = _document(version, not_behaviour)
     if len(before) > _MAX_YAML_CHARS or len(after) > _MAX_YAML_CHARS:
         return
     language = summary_language(hass)
-    summary = await llm.summarize_automation_change(
+    summary = await llm.summarize_version_change(
         before,
         after,
         _entity_names(hass, before, after, changes),
         language,
         changes=changes,
+        subject=store.kind.name,
     )
     if summary:
-        await store.async_set_version_summary(automation_id, version_id, summary, language)
+        await store.async_set_version_summary(subject_id, version_id, summary, language)
 
 
-async def _run(
-    hass: HomeAssistant, store: AutomationStore, automation_id: str, version_id: str
-) -> None:
+async def _run(hass: HomeAssistant, store: VersionStore, subject_id: str, version_id: str) -> None:
     inflight: set[str] = hass.data.setdefault(DOMAIN, {}).setdefault(_INFLIGHT_KEY, set())
     try:
-        await _generate(hass, store, automation_id, version_id)
+        await _generate(hass, store, subject_id, version_id)
     except (HomeAssistantError, OSError, TimeoutError, ValueError, yaml.YAMLError) as exc:
         _LOGGER.debug("Version summary for %s failed: %s", version_id, exc)
     finally:
@@ -211,7 +206,7 @@ async def _run(
 
 
 def schedule_version_summary(
-    hass: HomeAssistant, store: AutomationStore, automation_id: str, version_id: str
+    hass: HomeAssistant, store: VersionStore, subject_id: str, version_id: str
 ) -> None:
     """Write one version's summary in the background, once."""
     inflight: set[str] = hass.data.setdefault(DOMAIN, {}).setdefault(_INFLIGHT_KEY, set())
@@ -221,18 +216,18 @@ def schedule_version_summary(
     # A background task, so nothing that waits for HA to go quiet — a reload,
     # a test's async_block_till_done — sits out an LLM round trip.
     hass.async_create_background_task(
-        _run(hass, store, automation_id, version_id),
+        _run(hass, store, subject_id, version_id),
         name=f"selora_ai_version_summary_{version_id}",
     )
 
 
 def schedule_missing_summaries(
     hass: HomeAssistant,
-    store: AutomationStore,
-    automation_id: str,
-    versions: list[AutomationVersion],
+    store: VersionStore,
+    subject_id: str,
+    versions: list[Version],
 ) -> None:
     """Queue summaries for the newest versions saved before they existed."""
     pending = [v for v in reversed(versions[1:]) if _needs_summary(v)]
     for version in pending[:BACKFILL_LIMIT]:
-        schedule_version_summary(hass, store, automation_id, version["version_id"])
+        schedule_version_summary(hass, store, subject_id, version["version_id"])

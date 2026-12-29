@@ -300,12 +300,55 @@ def _get_scenes_path(hass: HomeAssistant) -> Path:
     return Path(hass.config.config_dir) / SCENE_CONFIG_PATH
 
 
+async def _record_scene_version(
+    hass: HomeAssistant,
+    entry: dict[str, Any],
+    *,
+    message: str,
+    session_id: str | None,
+    action: str | None,
+    before: dict[str, Any] | None = None,
+) -> None:
+    """Add the scene as written to its version history.
+
+    ``before`` is the entry this write replaced. It is recorded first when the
+    history does not already say it: a scene no scan has seen yet starts from
+    what it was (rather than Selora's edit reading as its creation), and an
+    edit made elsewhere since the last scan is kept before it is overwritten.
+
+    Bookkeeping: the scene is written whatever happens here, so a failure is
+    logged, never raised. An edit missed here is still recorded, without its
+    message, by the scan after the reload (``version_watch``).
+    """
+    from homeassistant.exceptions import HomeAssistantError  # noqa: PLC0415
+
+    from .helpers import get_scene_version_store  # noqa: PLC0415
+    from .version_store import version_yaml  # noqa: PLC0415
+
+    store = get_scene_version_store(hass)
+    try:
+        if before is not None:
+            await store.async_observe(str(entry["id"]), before)
+        await store.add_version(
+            str(entry["id"]),
+            version_yaml(entry),
+            entry,
+            message,
+            session_id,
+            action=action,
+        )
+    except (HomeAssistantError, OSError, ValueError) as exc:
+        _LOGGER.warning("Could not record a version of scene %s: %s", entry.get("id"), exc)
+
+
 async def async_create_scene(
     hass: HomeAssistant,
     scene_data: dict[str, Any],
     *,
     existing_scene_id: str | None = None,
     session_scene_ids: set[str] | None = None,
+    session_id: str | None = None,
+    version_message: str = "",
 ) -> dict[str, Any]:
     """Write a scene to the scenes YAML file and reload HA scenes.
 
@@ -326,6 +369,9 @@ async def async_create_scene(
 
     Raises ``SceneCreateError`` if the scene is not loadable (e.g. the HA
     configuration does not include the scenes file, or the reload rejected it).
+
+    The written scene is added to its version history, under *session_id*
+    and *version_message* when given.
 
     Returns a result dict with success status and scene_id.
     """
@@ -403,15 +449,19 @@ async def async_create_scene(
         }
         if icon := str(scene_data.get("icon") or "").strip():
             scene_entry["icon"] = icon
+        # Before the writer quotes its strings in place.
+        written: dict[str, Any] = _json.loads(_json.dumps(scene_entry, default=str))
 
         # Replace existing entry if refining, otherwise append. Which of the
         # two happened is reported back: the caller confirms the write to the
         # user, and "created" is the wrong word for a refinement — a rename
         # asked for in chat was being announced as a new scene.
         replaced = False
+        replaced_entry: dict[str, Any] | None = None
         if existing_scene_id:
             for i, s in enumerate(existing):
                 if s.get("id") == existing_scene_id:
+                    replaced_entry = _json.loads(_json.dumps(s, default=str))
                     existing[i] = scene_entry
                     replaced = True
                     break
@@ -469,6 +519,14 @@ async def async_create_scene(
     from .automation_utils import async_label_as_selora  # noqa: PLC0415
 
     await async_label_as_selora(hass, resolved_entity_id)
+    await _record_scene_version(
+        hass,
+        written,
+        message=version_message,
+        session_id=session_id,
+        action=None,
+        before=replaced_entry,
+    )
 
     import yaml  # noqa: PLC0415
 
@@ -622,6 +680,9 @@ async def async_edit_scene_yaml(
     icon: str | None = None,
     clear_icon: bool = False,
     expected_fingerprint: str | None = None,
+    session_id: str | None = None,
+    version_message: str = "",
+    version_action: str | None = None,
 ) -> dict[str, Any]:
     """Change one scene in scenes.yaml in place — its name, the states it
     sets, its icon — and reload.
@@ -650,6 +711,9 @@ async def async_edit_scene_yaml(
     no longer matches, so an edit made since the read is not overwritten. The
     lock orders Selora's writers only: an editor save in the instant between
     this re-read and the write is not caught.
+
+    The changed entry is added to the scene's version history, under
+    *session_id*, *version_message* and *version_action* when given.
 
     Raises ``SceneRenameError`` when the change is unusable, the scene is
     absent from the file, or the reload rejects the result (rolled back in
@@ -710,6 +774,7 @@ async def async_edit_scene_yaml(
         )
         if target is None:
             raise SceneRenameError(f"Scene {scene_id!r} is not in scenes.yaml")
+        replaced_entry: dict[str, Any] = copy.deepcopy(target)
         if expected_fingerprint and config_fingerprint(target) != expected_fingerprint:
             raise SceneChangedError(f"Scene {scene_id!r} changed since it was read")
         # In update_scene's terms, and only what this edit changes: the old
@@ -753,6 +818,7 @@ async def async_edit_scene_yaml(
         sanitized_scene: ScenePayload = _json.loads(
             _json.dumps({"name": display_name, "entities": entities_now}, default=str)
         )
+        written: dict[str, Any] = _json.loads(_json.dumps(target, default=str))
 
         await hass.async_add_executor_job(_write_scenes_yaml, scenes_path, existing)
         _LOGGER.info("Edited scene id=%s in scenes.yaml", scene_id)
@@ -787,6 +853,15 @@ async def async_edit_scene_yaml(
                 "configuration.yaml is valid and still includes "
                 "'scene: !include scenes.yaml'."
             )
+
+    await _record_scene_version(
+        hass,
+        written,
+        message=version_message,
+        session_id=session_id,
+        action=version_action,
+        before=replaced_entry,
+    )
 
     import yaml  # noqa: PLC0415
 
@@ -996,6 +1071,16 @@ async def async_remove_scene_yaml(
                 exc,
             )
             raise SceneDeleteError(f"Scene reload failed after removal: {exc}") from exc
+
+    # Kept, not purged: a restore under the same id picks the history back up.
+    from homeassistant.exceptions import HomeAssistantError  # noqa: PLC0415
+
+    from .helpers import get_scene_version_store  # noqa: PLC0415
+
+    try:
+        await get_scene_version_store(hass).retire_record(scene_id)
+    except (HomeAssistantError, OSError) as exc:
+        _LOGGER.warning("Could not keep the history of scene %s: %s", scene_id, exc)
 
     if trashed is not None:
         from .trash import KIND_SCENE, async_trash  # noqa: PLC0415

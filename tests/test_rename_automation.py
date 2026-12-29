@@ -211,16 +211,19 @@ async def test_a_selora_automation_gets_a_version(home: HomeAssistant) -> None:
     )
 
     versions = await _get_automation_store(home).get_versions("selora_ai_kitchen")
-    assert [v["message"] for v in versions] == [RENAME_VERSION_MESSAGE]
+    # The name it had, then the rename.
+    assert [v["message"] for v in versions] == ["", RENAME_VERSION_MESSAGE]
     assert versions[-1]["data"]["alias"] == "Evening Kitchen"
     assert versions[-1]["session_id"] == "session-1"
 
 
-async def test_a_user_automation_gets_none(home: HomeAssistant) -> None:
-    """The version history belongs to Selora's automations."""
+async def test_a_user_automation_gets_one_too(home: HomeAssistant) -> None:
+    """Every automation has a history; the name it had comes first."""
     await _rename(home, automation_id="porch_light", new_name="Porch at Six")
 
-    assert await _get_automation_store(home).get_record("porch_light") is None
+    versions = await _get_automation_store(home).get_versions("porch_light")
+    assert [v["data"]["alias"] for v in versions][-1] == "Porch at Six"
+    assert len(versions) == 2
 
 
 # ── Refusals ────────────────────────────────────────────────────────────────

@@ -7,7 +7,11 @@ from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
 
-from custom_components.selora_ai.automation_changes import CHANGES_FORMAT, compute_version_changes
+from custom_components.selora_ai.version_changes import (
+    CHANGES_FORMAT,
+    compute_scene_changes,
+    compute_version_changes,
+)
 from custom_components.selora_ai.automation_store import AutomationStore
 
 from .conftest import MockStore
@@ -90,7 +94,7 @@ def test_no_earlier_version_is_none() -> None:
 
 
 async def test_add_version_stores_the_changes(hass: HomeAssistant) -> None:
-    with patch("custom_components.selora_ai.automation_store.Store") as store_cls:
+    with patch("custom_components.selora_ai.version_store.Store") as store_cls:
         backing = MockStore()
         store_cls.return_value = backing
         store = AutomationStore(hass)
@@ -129,7 +133,7 @@ async def test_existing_versions_are_backfilled_once(hass: HomeAssistant) -> Non
         },
         "session_index": {},
     }
-    with patch("custom_components.selora_ai.automation_store.Store") as store_cls:
+    with patch("custom_components.selora_ai.version_store.Store") as store_cls:
         backing = MockStore(initial)
         store_cls.return_value = backing
         store = AutomationStore(hass)
@@ -213,9 +217,67 @@ async def test_versions_from_an_older_comparison_are_recomputed(hass: HomeAssist
         },
         "session_index": {},
     }
-    with patch("custom_components.selora_ai.automation_store.Store") as store_cls:
+    with patch("custom_components.selora_ai.version_store.Store") as store_cls:
         store_cls.return_value = MockStore(initial)
         store = AutomationStore(hass)
         versions = await store.get_versions("a1")
     (change,) = versions[1]["changes"]
     assert change["kind"] == "item_changed"
+
+
+# ── Scenes ────────────────────────────────────────────────────────────
+
+
+def _scene(**entities: Any) -> dict[str, Any]:
+    return {"id": "1700", "name": "Evening", "entities": entities}
+
+
+def test_a_scene_member_whose_value_moved_names_the_entity_and_the_value() -> None:
+    before = _scene(**{"light.porch": {"state": "on", "brightness": 255}})
+    after = _scene(**{"light.porch": {"state": "on", "brightness": 128}})
+
+    (change,) = compute_scene_changes(before, after) or []
+
+    assert change["kind"] == "item_changed"
+    assert change["section"] == "entities"
+    assert change["entity"] == "light.porch"
+    assert "index" not in change
+    assert change["details"] == [
+        {"path": ["brightness"], "before": 255, "after": 128, "entity": "light.porch"}
+    ]
+
+
+def test_scene_members_added_and_removed_are_keyed_by_entity() -> None:
+    before = _scene(**{"light.porch": "on", "light.hall": "off"})
+    after = _scene(**{"light.porch": "on", "media_player.tv": {"state": "on"}})
+
+    changes = compute_scene_changes(before, after) or []
+
+    assert [(c["kind"], c["entity"]) for c in changes] == [
+        ("item_removed", "light.hall"),
+        ("item_added", "media_player.tv"),
+    ]
+    assert changes[1]["after"] == {"entity_id": "media_player.tv", "state": "on"}
+
+
+def test_a_bare_scene_state_equals_the_same_state_spelled_out() -> None:
+    assert compute_scene_changes(
+        _scene(**{"light.porch": "on"}), _scene(**{"light.porch": {"state": "on"}})
+    ) == []
+
+
+def test_a_scene_rename_and_icon_are_fields_but_editor_metadata_is_not() -> None:
+    before = _scene(**{"light.porch": "on"})
+    after = {
+        **before,
+        "name": "Late evening",
+        "icon": "mdi:weather-night",
+        "metadata": {"light.porch": {"entity_only": True}},
+    }
+
+    changes = compute_scene_changes(before, after) or []
+
+    assert [(c["kind"], c["field"]) for c in changes] == [
+        ("field_changed", "icon"),
+        ("field_changed", "name"),
+    ]

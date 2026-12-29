@@ -2,12 +2,14 @@ import { describeFlowItem } from "../shared/flow-description.js";
 import { fmtEntity } from "../shared/formatting.js";
 import { interpolate, pickLocale } from "../shared/i18n.js";
 
-// One sentence saying what a stored version changed.
+// One sentence saying what a stored version changed, for an automation or a
+// scene: both store the same change list, a scene's items being the devices it
+// sets (each carrying its `entity`) where an automation's are its steps.
 //
 // The version's `message` says where a change came FROM ("Refined via chat"),
 // the same line on every refinement. What changed is worked out by the backend
 // when the version is saved and stored on it as `changes`
-// (`automation_changes.py`); this only phrases that list, in the viewer's
+// (`version_changes.py`); this only phrases that list, in the viewer's
 // language, which is the one part that cannot be stored.
 //
 // It names the change itself — "action changed from “Wait 5 minutes” to “Wait
@@ -18,6 +20,7 @@ const SECTION_FALLBACK = {
   triggers: { one: "trigger", part: "triggers" },
   conditions: { one: "condition", part: "conditions" },
   actions: { one: "action", part: "actions" },
+  entities: { one: "device", part: "devices" },
 };
 
 // A clause names one change; past this the rest is "other changes" — a
@@ -80,6 +83,16 @@ function leafLabel(path) {
   return humanize(last);
 }
 
+// A scene member as one phrase: the device, and the state it is set to.
+function describeSceneMember(hass, item) {
+  const entityId = item?.entity_id;
+  const name = entityId ? fmtEntity(hass, entityId) : "";
+  const state = item?.state;
+  return state == null || state === ""
+    ? name
+    : `${name} (${fmtValue(hass, state)})`;
+}
+
 function valueClause(t, hass, field, before, after) {
   if (after === undefined || after === null) {
     return interpolate(t("version_summary_value_removed", "{field} removed"), {
@@ -126,8 +139,13 @@ export function phraseVersionChanges(host, changes) {
     const section = change.section;
     switch (change.kind) {
       case "item_changed": {
-        const from = change.before != null ? describe(change.before) : "";
-        const to = change.after != null ? describe(change.after) : "";
+        // A scene member reads by its values below: quoted whole, "Porch
+        // (on)" to "Porch (on)" hides the brightness that moved.
+        const quotable = !change.entity;
+        const from =
+          quotable && change.before != null ? describe(change.before) : "";
+        const to =
+          quotable && change.after != null ? describe(change.after) : "";
         if (
           from &&
           to &&
@@ -166,9 +184,17 @@ export function phraseVersionChanges(host, changes) {
           break;
         }
         clauses.push(
-          interpolate(t("version_summary_item_updated", "{section} updated"), {
-            section: sectionLabel(section),
-          }),
+          change.entity
+            ? interpolate(
+                t("version_summary_member_updated", "{entity} updated"),
+                {
+                  entity: fmtEntity(hass, change.entity),
+                },
+              )
+            : interpolate(
+                t("version_summary_item_updated", "{section} updated"),
+                { section: sectionLabel(section) },
+              ),
         );
         break;
       }
@@ -178,7 +204,12 @@ export function phraseVersionChanges(host, changes) {
         const item = added ? change.after : change.before;
         const text =
           item != null
-            ? clip(describeFlowItem(hass, item, {}), MAX_ITEM_CHARS)
+            ? clip(
+                change.entity
+                  ? describeSceneMember(hass, item)
+                  : describeFlowItem(hass, item, {}),
+                MAX_ITEM_CHARS,
+              )
             : "";
         // A removal and an addition that read the same are one item edited
         // in a way the wording does not show — "trigger removed: 07:00,
@@ -239,7 +270,10 @@ export function phraseVersionChanges(host, changes) {
       case "field_changed":
         if (change.field === "description") {
           descriptionChanged = true;
-        } else if (change.field === "alias" && change.after) {
+        } else if (
+          (change.field === "alias" || change.field === "name") &&
+          change.after
+        ) {
           clauses.push(
             interpolate(t("version_summary_renamed", "renamed to “{name}”"), {
               name: clip(change.after, MAX_ITEM_CHARS),

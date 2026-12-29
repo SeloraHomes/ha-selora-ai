@@ -26,12 +26,12 @@ def _automation(days: list[str], **extra: Any) -> dict[str, Any]:
 
 def _llm(reply: str | None) -> MagicMock:
     llm = MagicMock()
-    llm.summarize_automation_change = AsyncMock(return_value=reply)
+    llm.summarize_version_change = AsyncMock(return_value=reply)
     return llm
 
 
 async def _store(hass: HomeAssistant) -> AutomationStore:
-    with patch("custom_components.selora_ai.automation_store.Store") as store_cls:
+    with patch("custom_components.selora_ai.version_store.Store") as store_cls:
         store_cls.return_value = MockStore()
         return AutomationStore(hass)
 
@@ -49,8 +49,8 @@ async def test_a_saved_edit_gets_its_sentence_stored(hass: HomeAssistant) -> Non
     assert "summary" not in first
     assert second["summary"] == "Now runs on Thursdays only."
     assert second["summary_language"] == "en"
-    llm.summarize_automation_change.assert_awaited_once()
-    names = llm.summarize_automation_change.await_args.args[2]
+    llm.summarize_version_change.assert_awaited_once()
+    names = llm.summarize_version_change.await_args.args[2]
     assert names == {_PUMP: "Pool pump"}
 
 
@@ -64,7 +64,7 @@ async def test_a_syntax_only_rewrite_costs_no_call(hass: HomeAssistant) -> None:
         await store.add_version("a1", "", legacy, "Created")
         await store.add_version("a1", "", _automation(["thu"]), "Refined via chat")
         await hass.async_block_till_done(wait_background_tasks=True)
-    llm.summarize_automation_change.assert_not_awaited()
+    llm.summarize_version_change.assert_not_awaited()
 
 
 async def test_no_llm_or_no_reply_leaves_the_fallback(hass: HomeAssistant) -> None:
@@ -89,7 +89,7 @@ async def test_history_written_before_summaries_is_backfilled(hass: HomeAssistan
         schedule_missing_summaries(hass, store, "a1", versions)
         await hass.async_block_till_done(wait_background_tasks=True)
     assert (await store.get_versions("a1"))[1]["summary"] == "Now runs on Thursdays only."
-    llm.summarize_automation_change.assert_awaited_once()
+    llm.summarize_version_change.assert_awaited_once()
 
 
 async def test_the_enabled_state_is_never_shown_to_the_model(hass: HomeAssistant) -> None:
@@ -107,7 +107,7 @@ async def test_the_enabled_state_is_never_shown_to_the_model(hass: HomeAssistant
         )
         await hass.async_block_till_done(wait_background_tasks=True)
 
-    before, after = llm.summarize_automation_change.await_args.args[:2]
+    before, after = llm.summarize_version_change.await_args.args[:2]
     for document in (before, after):
         assert "initial_state" not in document
         assert not any(line.startswith("id:") for line in document.splitlines())
@@ -125,7 +125,7 @@ async def test_enabling_alone_costs_no_call(hass: HomeAssistant) -> None:
         )
         await hass.async_block_till_done(wait_background_tasks=True)
 
-    llm.summarize_automation_change.assert_not_awaited()
+    llm.summarize_version_change.assert_not_awaited()
 
 
 async def test_a_written_summary_is_never_rewritten(hass: HomeAssistant) -> None:
@@ -143,7 +143,7 @@ async def test_a_written_summary_is_never_rewritten(hass: HomeAssistant) -> None
             schedule_missing_summaries(hass, store, "a1", await store.get_versions("a1"))
             await hass.async_block_till_done(wait_background_tasks=True)
 
-    llm.summarize_automation_change.assert_awaited_once()
+    llm.summarize_version_change.assert_awaited_once()
     assert (await store.get_versions("a1"))[1]["summary"] == "Now runs on Thursdays only."
 
 
@@ -164,7 +164,7 @@ async def test_the_model_is_handed_the_change_not_asked_to_find_it(
         )
         await hass.async_block_till_done(wait_background_tasks=True)
 
-    changes = llm.summarize_automation_change.await_args.kwargs["changes"]
+    changes = llm.summarize_version_change.await_args.kwargs["changes"]
     assert "weekday" in changes
     assert '"fri"' in changes
     assert "initial_state" not in changes
@@ -178,7 +178,7 @@ async def test_a_description_only_edit_costs_no_call(hass: HomeAssistant) -> Non
         await store.add_version("a1", "", {**_automation(["thu"]), "description": "a"}, "Created")
         await store.add_version("a1", "", {**_automation(["thu"]), "description": "b"}, "Edited")
         await hass.async_block_till_done(wait_background_tasks=True)
-    llm.summarize_automation_change.assert_not_awaited()
+    llm.summarize_version_change.assert_not_awaited()
 
 
 async def test_the_prompt_leads_with_the_change_list(hass: HomeAssistant) -> None:
@@ -188,7 +188,7 @@ async def test_the_prompt_leads_with_the_change_list(hass: HomeAssistant) -> Non
     provider = create_provider("anthropic", hass, api_key="test-key")
     provider.send_request = AsyncMock(return_value=("No longer runs on Fridays.", None))
     client = LLMClient(hass, provider)
-    result = await client.summarize_automation_change(
+    result = await client.summarize_version_change(
         "before: 1", "after: 2", {}, "en", changes="- conditions #1 weekday: [thu, fri] -> [thu]"
     )
     assert result == "No longer runs on Fridays."

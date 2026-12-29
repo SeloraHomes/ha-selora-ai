@@ -1,5 +1,7 @@
 // Automation management actions (prototype-assigned to SeloraAIArchitectPanel)
 
+import { AUTOMATION_HISTORY, loadVersions } from "./version-kinds.js";
+
 export function _toggleExpandAutomation(key) {
   this._expandedAutomations = {
     ...this._expandedAutomations,
@@ -399,24 +401,7 @@ export function _refreshStaleVersionHistories() {
 }
 
 export async function _loadVersionHistory(automationId) {
-  this._loadingVersions = { ...this._loadingVersions, [automationId]: true };
-  try {
-    const result = await this.hass.callWS({
-      type: "selora_ai/get_automation_versions",
-      automation_id: automationId,
-    });
-    const ordered = Array.isArray(result) ? [...result].reverse() : [];
-    this._versions = { ...this._versions, [automationId]: ordered };
-  } catch (err) {
-    console.error("Failed to load version history", err);
-    this._showToast("Failed to load version history: " + err.message, "error");
-  } finally {
-    this._loadingVersions = {
-      ...this._loadingVersions,
-      [automationId]: false,
-    };
-  }
-  this.requestUpdate();
+  await loadVersions(this, AUTOMATION_HISTORY, automationId);
 }
 
 export async function _openDiffViewer(automationId) {

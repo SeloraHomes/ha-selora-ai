@@ -230,6 +230,7 @@ async def _handle_websocket_accept_scene(
             scene_data,
             existing_scene_id=chat_msg.get("refine_scene_id"),
             session_scene_ids=session_scene_ids,
+            session_id=msg["session_id"],
         )
     except Exception as exc:  # noqa: BLE001
         _LOGGER.error("Failed to create scene on accept: %s", exc)
@@ -328,6 +329,7 @@ async def _accept_ha_scene_refinement(
             scene_id,
             name=name,
             entities=entities,
+            session_id=msg["session_id"],
         )
     except (SceneRenameError, ScenesYamlError, OSError) as exc:
         _LOGGER.error("Failed to change scene %s on accept: %s", refine_id, exc)
@@ -710,6 +712,69 @@ async def _handle_websocket_rename_scene(
 @websocket_api.async_response
 @decorators.websocket_command(
     {
+        vol.Required("type"): "selora_ai/restore_scene_version",
+        vol.Required("scene_id"): str,
+        vol.Required("version_id"): str,
+    }
+)
+async def _handle_websocket_restore_scene_version(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Put a scene back as one of its kept versions was.
+
+    Changed in place, as any edit of a scenes.yaml scene is: its name, the
+    states it sets and its icon come from the version, everything else in the
+    entry stays. The restore is itself a new version, so it can be undone the
+    same way. A device the version names that has since gone is refused, as
+    for any edit.
+    """
+    if not _require_admin(connection, msg):
+        return
+
+    from ..helpers import get_scene_version_store  # noqa: PLC0415
+    from ..scene_utils import (  # noqa: PLC0415
+        SceneRenameError,
+        ScenesYamlError,
+        async_edit_scene_yaml,
+        async_propagate_scene_edit,
+    )
+
+    scene_id = msg["scene_id"]
+    version = await get_scene_version_store(hass).get_version(scene_id, msg["version_id"])
+    data = (version or {}).get("data") or {}
+    if not isinstance(data.get("entities"), dict) or not data.get("name"):
+        connection.send_error(msg["id"], "not_found", "Version not found")
+        return
+    icon = data.get("icon")
+    try:
+        result = await async_edit_scene_yaml(
+            hass,
+            scene_id,
+            name=str(data["name"]),
+            entities=data["entities"],
+            icon=icon if isinstance(icon, str) and icon else None,
+            clear_icon=not icon,
+            version_action="restored",
+        )
+    except (SceneRenameError, ScenesYamlError) as exc:
+        connection.send_error(msg["id"], "restore_failed", str(exc))
+        return
+    except Exception as exc:  # noqa: BLE001 — an unexpected failure is an error, not a dropped request
+        _LOGGER.exception("Error restoring scene %s", scene_id)
+        connection.send_error(msg["id"], "restore_failed", str(exc))
+        return
+
+    record = await _get_scene_store(hass).async_get_scene(scene_id)
+    tracked = record is not None and record.get("deleted_at") is None
+    await async_propagate_scene_edit(hass, scene_id, result, tracked=tracked)
+    connection.send_result(msg["id"], {"scene_id": scene_id, "name": result["name"]})
+
+
+@websocket_api.async_response
+@decorators.websocket_command(
+    {
         vol.Required("type"): "selora_ai/get_scenes",
     }
 )
@@ -922,8 +987,15 @@ async def _handle_websocket_get_scenes(
             }
         )
 
+    # Every scenes.yaml scene with an id has a version history (version_watch).
+    from ..helpers import get_scene_version_store  # noqa: PLC0415
+
+    version_counts = await get_scene_version_store(hass).version_counts()
     for item in enriched:
         item.update(_recipe_fields(item.get("scene_id", ""), item.get("name", "")))
+        scene_id = item.get("scene_id", "")
+        item["versioned"] = scene_id in yaml_by_id
+        item["version_count"] = version_counts.get(scene_id, 0)
 
     connection.send_result(msg["id"], {"scenes": enriched})
 
@@ -1207,6 +1279,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, _handle_websocket_preview_scene_write)
     websocket_api.async_register_command(hass, _handle_websocket_save_scene_edits)
     websocket_api.async_register_command(hass, _handle_websocket_rename_scene)
+    websocket_api.async_register_command(hass, _handle_websocket_restore_scene_version)
     websocket_api.async_register_command(hass, _handle_websocket_apply_scene_states)
     websocket_api.async_register_command(hass, _handle_websocket_get_scenes)
     websocket_api.async_register_command(hass, _handle_websocket_load_scene_to_session)

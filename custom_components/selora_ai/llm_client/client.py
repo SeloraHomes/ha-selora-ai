@@ -1941,7 +1941,7 @@ class LLMClient:
                 self._usage.flush("session_title")
         return user_msg[:60]
 
-    async def summarize_automation_change(
+    async def summarize_version_change(
         self,
         before_yaml: str,
         after_yaml: str,
@@ -1949,8 +1949,9 @@ class LLMClient:
         language: str | None,
         *,
         changes: str,
+        subject: str = "automation",
     ) -> str | None:
-        """Describe in one sentence what an automation edit changed.
+        """Describe in one sentence what an automation or scene edit changed.
 
         ``changes`` is the computed difference, one line per change; the two
         documents are context for reading it. The sentence is about those
@@ -1964,16 +1965,22 @@ class LLMClient:
         if self._provider.is_low_context:
             return None
         names = "\n".join(f"{eid}: {name}" for eid, name in sorted(entity_names.items()))
+        # What "behaves differently" means for each kind of subject.
+        effect = (
+            "which devices it sets and to what state"
+            if subject == "scene"
+            else "when it runs, what it does, to which device"
+        )
         system = (
             _language_directive(language)
-            + "You write one line of a Home Assistant automation's change "
+            + f"You write one line of a Home Assistant {subject}'s change "
             "history, for the homeowner. CHANGES lists exactly what this edit "
-            "changed; BEFORE and AFTER are the automation around it, for "
+            f"changed; BEFORE and AFTER are the {subject} around it, for "
             "context only. Reply with ONE short sentence (at most 20 words) "
-            "describing the CHANGES in terms of what the automation now does "
-            "differently — when it runs, what it does, to which device. "
+            f"describing the CHANGES in terms of what the {subject} now does "
+            f"differently — {effect}. "
             "Describe nothing that is not in CHANGES, and do not restate the "
-            "parts of the automation that stayed the same. Name devices by the "
+            f"parts of the {subject} that stayed the same. Name devices by the "
             "friendly names given, never by entity_id, and never mention YAML, "
             "keys or ids. Reply with the sentence only."
         )

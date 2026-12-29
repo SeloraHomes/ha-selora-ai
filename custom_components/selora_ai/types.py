@@ -198,7 +198,7 @@ class GroupInfo(TypedDict):
 
 
 class LeafChange(TypedDict):
-    """One value that differs inside a changed trigger/condition/action."""
+    """One value that differs inside a changed item of a version."""
 
     path: list[str | int]
     before: Any
@@ -211,13 +211,16 @@ class VersionChange(TypedDict, total=False):
     """One thing a version changed relative to the version before it.
 
     ``kind`` is ``item_changed`` / ``item_added`` / ``item_removed`` /
-    ``reordered`` (with ``section`` naming triggers/conditions/actions) or
-    ``field_changed`` (with ``field`` naming the top-level key).
+    ``reordered`` (with ``section`` naming triggers/conditions/actions, or a
+    scene's entities) or ``field_changed`` (with ``field`` naming the
+    top-level key). A scene's item carries the ``entity`` it sets instead of
+    an ``index``.
     """
 
     kind: Required[str]
     section: str
     index: int
+    entity: str
     field: str
     before: Any
     after: Any
@@ -225,16 +228,20 @@ class VersionChange(TypedDict, total=False):
     detail_count: int
 
 
-class AutomationVersion(TypedDict):
-    """A single immutable version snapshot."""
+class Version(TypedDict):
+    """A single immutable version snapshot of an automation or a scene."""
 
     version_id: str
-    automation_id: str
+    # The subject's id, under the kind's own key (``VersionKind.id_field``).
+    automation_id: NotRequired[str]
+    scene_id: NotRequired[str]
     created_at: str
     yaml: str
     data: dict[str, Any]
     message: str
     session_id: str | None
+    # How this version came about, as in ``LineageEntry.action``.
+    action: NotRequired[str]
     # What this version changed against the one before it; None when there
     # was no earlier version to compare with.
     changes: NotRequired[list[VersionChange] | None]
@@ -247,30 +254,34 @@ class AutomationVersion(TypedDict):
 
 
 class LineageEntry(TypedDict):
-    """A single lineage event for an automation."""
+    """A single lineage event for an automation or a scene."""
 
     version_id: str
     session_id: str | None
     message_index: int | None
-    action: str  # "created" | "updated" | "restored" | "refined"
+    # "created" | "updated" | "restored" | "refined", or "imported" (first
+    # seen in the file) | "edited_outside" (changed by anything but Selora).
+    action: str
     timestamp: str
 
 
-class AutomationRecord(TypedDict):
-    """A full automation record in the store."""
+class VersionRecord(TypedDict):
+    """Every kept version of one automation or scene."""
 
-    automation_id: str
+    automation_id: NotRequired[str]
+    scene_id: NotRequired[str]
     current_version_id: str
-    versions: list[AutomationVersion]
+    versions: list[Version]
     lineage: list[LineageEntry]
     retired_at: NotRequired[str]
     retired_automatically: NotRequired[bool]
 
 
-class AutomationMetadata(TypedDict):
+class VersionMetadata(TypedDict):
     """Lightweight metadata returned by get_metadata."""
 
-    automation_id: str
+    automation_id: NotRequired[str]
+    scene_id: NotRequired[str]
     version_count: int
     current_version_id: str
 
@@ -1038,15 +1049,15 @@ class PatternStoreData(TypedDict):
     meta: dict[str, str]
 
 
-# ── Automation Store top-level data ───────────────────────────────────
+# ── Version store top-level data ──────────────────────────────────────
 
 
-class AutomationStoreData(TypedDict):
-    """Top-level data layout for AutomationStore."""
+class VersionStoreData(TypedDict):
+    """Top-level data layout for a VersionStore."""
 
-    records: dict[str, AutomationRecord]
+    records: dict[str, VersionRecord]
     session_index: dict[str, list[str]]
-    retired: NotRequired[dict[str, AutomationRecord]]
+    retired: NotRequired[dict[str, VersionRecord]]
 
 
 # ── History summary ────────────────────────────────────────────────────

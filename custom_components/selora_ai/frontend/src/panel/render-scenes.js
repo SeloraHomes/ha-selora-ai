@@ -21,6 +21,9 @@ import { renderSearchMatchReason } from "./search-match.js";
 import { saveSortPref } from "./sort-prefs.js";
 import { interpolate } from "../shared/i18n.js";
 import { renderTrashList, renderTrashTab, trashItems } from "./trash.js";
+import { firstCardTab, renderCardTabs } from "./card-tabs.js";
+import { renderVersionHistoryDrawer } from "./render-version-history.js";
+import { loadVersions, SCENE_HISTORY } from "./version-kinds.js";
 
 // ---------------------------------------------------------------------------
 // Scene card (chat scene confirmations)
@@ -644,8 +647,35 @@ export function renderScenes(host) {
                     const sceneEntityId = s.entity_id;
                     const entities = s.entities || {};
                     const entityCount = _sceneEntityCount(s);
-                    const isExpanded = !!host._expandedScenes?.[sceneId];
-                    const yamlOpen = !!host._sceneYamlOpen?.[sceneId];
+                    // Only a scenes.yaml scene with an id has a history: every
+                    // edit of those is recorded (version_watch.py).
+                    const versioned = !!(s.versioned && sceneId);
+                    const sceneTabs = [
+                      {
+                        id: "devices",
+                        icon: "mdi:devices",
+                        label: host._t("scenes_card_tab_devices", "Devices"),
+                      },
+                      {
+                        id: "yaml",
+                        icon: "mdi:code-braces",
+                        label: host._t("automations_card_tab_yaml", "YAML"),
+                      },
+                      {
+                        id: "history",
+                        label: host._t(
+                          "automations_card_tab_history",
+                          "History",
+                        ),
+                        count: Math.max(
+                          (host._sceneVersions?.[sceneId] || []).length,
+                          s.version_count || 0,
+                        ),
+                        show: versioned,
+                      },
+                    ];
+                    const activeTab = host._sceneActiveTab?.[sceneId] || null;
+                    const isExpanded = !!activeTab;
                     const burgerOpen = host._openSceneBurger === sceneId;
                     const deleting = !!host._deletingScene?.[sceneId];
                     const loadingChat = !!host._loadingToChat?.[sceneId];
@@ -692,9 +722,11 @@ export function renderScenes(host) {
                               )
                             )
                               return;
-                            host._expandedScenes = {
-                              ...host._expandedScenes,
-                              [sceneId]: !isExpanded,
+                            host._sceneActiveTab = {
+                              ...host._sceneActiveTab,
+                              [sceneId]: isExpanded
+                                ? null
+                                : firstCardTab(sceneTabs),
                             };
                           }}
                         >
@@ -1012,50 +1044,43 @@ export function renderScenes(host) {
                           isExpanded
                             ? html`
                                 <div class="auto-row-expand">
-                                  ${
-                                    Object.keys(entities).length
-                                      ? _renderEntityList(
-                                          host,
-                                          entities,
-                                          isSelora ? sceneId : null,
-                                        )
-                                      : html`<div
-                                          style="font-size:12px;opacity:0.6;padding:6px 0;"
-                                        >
-                                          ${host._t(
-                                            "scenes_no_entity_details",
-                                            "No entity details available — open the scene in Home Assistant to inspect it.",
-                                          )}
-                                        </div>`
-                                  }
-                                  <div
-                                    class="yaml-toggle"
-                                    style="margin-top:10px;"
-                                    @click=${() => {
-                                      host._sceneYamlOpen = {
-                                        ...host._sceneYamlOpen,
-                                        [sceneId]: !yamlOpen,
+                                  ${renderCardTabs({
+                                    tabs: sceneTabs,
+                                    active: activeTab,
+                                    onSelect: (tab) => {
+                                      host._sceneActiveTab = {
+                                        ...host._sceneActiveTab,
+                                        [sceneId]: tab,
                                       };
-                                    }}
-                                  >
-                                    <ha-icon
-                                      icon="mdi:code-braces"
-                                      style="--mdc-icon-size:14px;"
-                                    ></ha-icon>
-                                    ${
-                                      yamlOpen
-                                        ? host._t(
-                                            "scenes_hide_yaml",
-                                            "Hide YAML",
-                                          )
-                                        : host._t(
-                                            "scenes_view_yaml",
-                                            "View YAML",
-                                          )
-                                    }
-                                  </div>
+                                      if (tab === "history") {
+                                        loadVersions(
+                                          host,
+                                          SCENE_HISTORY,
+                                          sceneId,
+                                        );
+                                      }
+                                    },
+                                  })}
                                   ${
-                                    yamlOpen
+                                    activeTab !== "devices"
+                                      ? ""
+                                      : Object.keys(entities).length
+                                        ? _renderEntityList(
+                                            host,
+                                            entities,
+                                            isSelora ? sceneId : null,
+                                          )
+                                        : html`<div
+                                            style="font-size:12px;opacity:0.6;padding:6px 0;"
+                                          >
+                                            ${host._t(
+                                              "scenes_no_entity_details",
+                                              "No entity details available — open the scene in Home Assistant to inspect it.",
+                                            )}
+                                          </div>`
+                                  }
+                                  ${
+                                    activeTab === "yaml"
                                       ? html`
                                           <ha-code-editor
                                             mode="yaml"
@@ -1076,6 +1101,15 @@ export function renderScenes(host) {
                                             style="--code-mirror-font-size:12px;"
                                           ></ha-code-editor>
                                         `
+                                      : ""
+                                  }
+                                  ${
+                                    activeTab === "history" && versioned
+                                      ? renderVersionHistoryDrawer(
+                                          host,
+                                          SCENE_HISTORY,
+                                          sceneId,
+                                        )
                                       : ""
                                   }
                                 </div>

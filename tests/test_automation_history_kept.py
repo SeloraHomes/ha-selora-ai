@@ -135,7 +135,7 @@ def _record(automation_id: str, retired_at: datetime) -> dict[str, Any]:
 
 
 def _store(hass: HomeAssistant, data: dict[str, Any]) -> tuple[AutomationStore, MockStore]:
-    with patch("custom_components.selora_ai.automation_store.Store") as store_class:
+    with patch("custom_components.selora_ai.version_store.Store") as store_class:
         backing = MockStore(data)
         store_class.return_value = backing
         store = AutomationStore(hass)
@@ -216,7 +216,7 @@ async def test_history_expires_while_the_hub_runs(hass: HomeAssistant) -> None:
     assert await store.is_retired("old")
 
     later = now + timedelta(days=2)
-    with patch("custom_components.selora_ai.automation_store.datetime") as clock:
+    with patch("custom_components.selora_ai.version_store.datetime") as clock:
         clock.now.return_value = later
         assert not await store.is_retired("old")
         assert not await store.revive_record("old")

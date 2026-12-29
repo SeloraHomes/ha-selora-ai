@@ -34,6 +34,7 @@ import { getStaleAutomations, staleTooltip } from "./stale-automations.js";
 import { renderTrashList, renderTrashTab, trashItems } from "./trash.js";
 import { renderFlowDeviceLink, renderFlowEntityLink } from "./entity-link.js";
 import { saveSortPref } from "./sort-prefs.js";
+import { firstCardTab, renderCardTabs } from "./card-tabs.js";
 import {
   activeRefinement,
   prefillComposer,
@@ -1557,6 +1558,32 @@ export function renderAutomations(host) {
                       (host._versions[automationId] || []).length,
                       a.version_count || 0,
                     );
+                    const cardTabs = [
+                      {
+                        id: "flow",
+                        icon: "mdi:sitemap-outline",
+                        label: host._t("automations_card_tab_flow", "Flow"),
+                        show: !!(
+                          (a.triggers ?? a.trigger)?.length ||
+                          (a.actions ?? a.action)?.length
+                        ),
+                      },
+                      {
+                        id: "yaml",
+                        icon: "mdi:code-braces",
+                        label: host._t("automations_card_tab_yaml", "YAML"),
+                        show: !!a.yaml_text,
+                      },
+                      {
+                        id: "history",
+                        label: host._t(
+                          "automations_card_tab_history",
+                          "History",
+                        ),
+                        count: versionCount,
+                        show: hasAutomationId,
+                      },
+                    ];
                     // Switching needs only the entity; the id just lets the
                     // backend also save it in automations.yaml.
                     const canToggle =
@@ -1601,18 +1628,9 @@ export function renderAutomations(host) {
                                 [a.entity_id]: null,
                               };
                             } else {
-                              const defaultTab =
-                                (a.triggers ?? a.trigger)?.length ||
-                                (a.actions ?? a.action)?.length
-                                  ? "flow"
-                                  : a.yaml_text
-                                    ? "yaml"
-                                    : hasAutomationId
-                                      ? "history"
-                                      : null;
                               host._cardActiveTab = {
                                 ...host._cardActiveTab,
-                                [a.entity_id]: defaultTab,
+                                [a.entity_id]: firstCardTab(cardTabs),
                               };
                             }
                           }}
@@ -2115,140 +2133,23 @@ export function renderAutomations(host) {
                                         </div>`
                                       : "";
                                   })()}
-                                  <div class="card-tabs" style="margin-top:0;">
-                                    ${
-                                      (a.triggers ?? a.trigger)?.length ||
-                                      (a.actions ?? a.action)?.length
-                                        ? html`
-                                            <button
-                                              class="card-tab ${
-                                                host._cardActiveTab[
-                                                  a.entity_id
-                                                ] === "flow"
-                                                  ? "active"
-                                                  : ""
-                                              }"
-                                              @click=${() => {
-                                                host._cardActiveTab = {
-                                                  ...host._cardActiveTab,
-                                                  [a.entity_id]:
-                                                    host._cardActiveTab[
-                                                      a.entity_id
-                                                    ] === "flow"
-                                                      ? null
-                                                      : "flow",
-                                                };
-                                              }}
-                                            >
-                                              <ha-icon
-                                                icon="mdi:sitemap-outline"
-                                                style="--mdc-icon-size:16px;"
-                                              ></ha-icon>
-                                              ${host._t(
-                                                "automations_card_tab_flow",
-                                                "Flow",
-                                              )}
-                                            </button>
-                                            <span class="card-tab-sep">|</span>
-                                          `
-                                        : ""
-                                    }
-                                    ${
-                                      a.yaml_text
-                                        ? html`
-                                            <button
-                                              class="card-tab ${
-                                                host._cardActiveTab[
-                                                  a.entity_id
-                                                ] === "yaml"
-                                                  ? "active"
-                                                  : ""
-                                              }"
-                                              @click=${() => {
-                                                host._cardActiveTab = {
-                                                  ...host._cardActiveTab,
-                                                  [a.entity_id]:
-                                                    host._cardActiveTab[
-                                                      a.entity_id
-                                                    ] === "yaml"
-                                                      ? null
-                                                      : "yaml",
-                                                };
-                                              }}
-                                            >
-                                              <ha-icon
-                                                icon="mdi:code-braces"
-                                                style="--mdc-icon-size:16px;"
-                                              ></ha-icon>
-                                              ${host._t(
-                                                "automations_card_tab_yaml",
-                                                "YAML",
-                                              )}
-                                            </button>
-                                            <span class="card-tab-sep">|</span>
-                                          `
-                                        : ""
-                                    }
-                                    ${
-                                      hasAutomationId
-                                        ? html`
-                                            <button
-                                              class="card-tab ${
-                                                host._cardActiveTab[
-                                                  a.entity_id
-                                                ] === "history"
-                                                  ? "active"
-                                                  : ""
-                                              }"
-                                              @click=${() => {
-                                                const isActive =
-                                                  host._cardActiveTab[
-                                                    a.entity_id
-                                                  ] === "history";
-                                                host._cardActiveTab = {
-                                                  ...host._cardActiveTab,
-                                                  [a.entity_id]: isActive
-                                                    ? null
-                                                    : "history",
-                                                };
-                                                if (!isActive) {
-                                                  host._versionHistoryOpen = {
-                                                    ...host._versionHistoryOpen,
-                                                    [automationId]: true,
-                                                  };
-                                                  host._loadVersionHistory(
-                                                    automationId,
-                                                  );
-                                                }
-                                              }}
-                                            >
-                                              ${host._t(
-                                                "automations_card_tab_history",
-                                                "History",
-                                              )}
-                                              ${
-                                                // Off the list payload, so the
-                                                // count is there before the tab
-                                                // is opened — the drawer loads
-                                                // lazily, and a counter that
-                                                // only appears once you look is
-                                                // no counter at all. The loaded
-                                                // list wins when there is one:
-                                                // it is this session's, and a
-                                                // restore or a refine moves it
-                                                // before the list is refetched.
-                                                versionCount > 1
-                                                  ? html`<span
-                                                      class="card-tab-count"
-                                                      >${versionCount}</span
-                                                    >`
-                                                  : ""
-                                              }
-                                            </button>
-                                          `
-                                        : ""
-                                    }
-                                  </div>
+                                  ${renderCardTabs({
+                                    tabs: cardTabs,
+                                    active: host._cardActiveTab[a.entity_id],
+                                    onSelect: (tab) => {
+                                      host._cardActiveTab = {
+                                        ...host._cardActiveTab,
+                                        [a.entity_id]: tab,
+                                      };
+                                      if (tab === "history") {
+                                        host._versionHistoryOpen = {
+                                          ...host._versionHistoryOpen,
+                                          [automationId]: true,
+                                        };
+                                        host._loadVersionHistory(automationId);
+                                      }
+                                    },
+                                  })}
                                   ${
                                     host._cardActiveTab[a.entity_id] ===
                                       "flow" &&

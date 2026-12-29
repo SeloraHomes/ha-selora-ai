@@ -1431,6 +1431,8 @@ TRASH_MAX_PER_KIND = MAX_RETIRED_AUTOMATIONS
 
 # ── Scene Lifecycle ─────────────────────────────────────────────────
 SCENE_STORE_KEY = "selora_ai_scenes"
+# Every kept version of each scenes.yaml scene (version_store.SCENE).
+SCENE_VERSION_STORE_KEY = "selora_ai_scene_versions"
 
 # ── Pattern Detection ────────────────────────────────────────────────
 PATTERN_STORE_KEY = "selora_ai_patterns"

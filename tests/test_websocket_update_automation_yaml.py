@@ -8,6 +8,7 @@ panel clients that change `initial_state` working across an integration upgrade.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -128,3 +129,31 @@ async def test_apply_update_honors_explicit_preservation(hass: MagicMock) -> Non
     )
     update.assert_awaited_once()
     assert update.await_args.kwargs["preserve_enabled_state"] is True
+
+
+@pytest.mark.parametrize(
+    ("automation_id", "validator"),
+    [("1700", "home_assistant"), ("selora_ai_x", "proposal"), ("missing", "proposal")],
+)
+@pytest.mark.asyncio
+async def test_an_automation_selora_did_not_write_is_validated_by_home_assistant(
+    hass: Any, automation_id: str, validator: str
+) -> None:
+    """A restore of its history comes through here, and that YAML only ever met
+    Home Assistant's rules; the proposal validator would reshape or refuse it."""
+    (Path(hass.config.config_dir) / "automations.yaml").write_text(
+        "- id: '1700'\n  alias: Mine\n- id: selora_ai_x\n  alias: Selora's\n",
+        encoding="utf-8",
+    )
+
+    update = await _invoke(
+        hass,
+        {
+            "id": 1,
+            "type": "selora_ai/update_automation_yaml",
+            "automation_id": automation_id,
+            "yaml_text": "alias: X\n",
+        },
+    )
+
+    assert update.await_args.kwargs["validate_with"] == validator

@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from functools import partial
 import logging
+from pathlib import Path
 from typing import Any
 
 from homeassistant.components import websocket_api
@@ -32,7 +33,7 @@ from ..const import (
     SELORA_AI_LABEL_ID,
 )
 from ..conversation_store import ConversationStore
-from ..version_summaries import schedule_missing_summaries
+from .versions import own_session_id
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -350,19 +351,48 @@ async def _handle_websocket_update_automation_yaml(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Parse raw YAML text and update an existing automation in automations.yaml."""
+    """Parse raw YAML text and update an existing automation in automations.yaml.
+
+    An automation Selora did not create is validated by Home Assistant and
+    written as given, as its own editor would: the proposal validator reshapes
+    what it accepts and holds hand-written YAML to Selora's rules. This is
+    also the path a restore takes, and every automation's history can hold
+    YAML that only Home Assistant's rules ever applied to.
+    """
     if not _require_admin(connection, msg):
         return
     if not await _require_session_owner(hass, connection, msg):
         return
 
-    from ..automation_utils import _parse_automation_yaml, async_update_automation
+    from ..automation_utils import (
+        _parse_automation_yaml,
+        _read_automations_yaml,
+        async_update_automation,
+    )
+    from ..helpers import is_selora_automation
 
     parsed = await hass.async_add_executor_job(_parse_automation_yaml, msg["yaml_text"])
     if parsed is None:
         connection.send_error(msg["id"], "parse_error", "Invalid YAML — could not parse automation")
         return
+    existing = await hass.async_add_executor_job(
+        partial(
+            _read_automations_yaml,
+            Path(hass.config.config_dir) / "automations.yaml",
+            tolerant=True,
+        )
+    )
+    current = next(
+        (a for a in existing if isinstance(a, dict) and a.get("id") == msg["automation_id"]),
+        None,
+    )
+    validate_with = (
+        "home_assistant"
+        if current is not None and not is_selora_automation(current)
+        else "proposal"
+    )
 
+    report: dict[str, Any] = {}
     try:
         success = await async_update_automation(
             hass,
@@ -371,9 +401,13 @@ async def _handle_websocket_update_automation_yaml(
             session_id=msg.get("session_id"),
             version_message=msg.get("version_message", "Updated via YAML editor"),
             preserve_enabled_state=msg.get("preserve_enabled_state", False),
+            report=report,
+            validate_with=validate_with,
         )
         if success:
             connection.send_result(msg["id"], {"status": "updated"})
+        elif report.get("error"):
+            connection.send_error(msg["id"], "invalid", str(report["error"]))
         else:
             connection.send_error(
                 msg["id"], "not_found", "Automation not found in automations.yaml"
@@ -716,90 +750,6 @@ async def _handle_websocket_get_automations(
         connection.send_error(msg["id"], "unknown_error", str(exc))
 
 
-async def _own_session_id(
-    conv_store: ConversationStore, session_id: str | None, owner: str
-) -> str | None:
-    """``session_id`` if the caller may open it, else None.
-
-    An automation's history names the conversation that wrote each version,
-    which may be another user's: its preview and link are left out, like any
-    version that came from no conversation.
-    """
-    if not session_id or await conv_store.belongs_to_other(session_id, owner):
-        return None
-    return session_id
-
-
-@websocket_api.async_response
-@decorators.websocket_command(
-    {
-        vol.Required("type"): "selora_ai/get_automation_versions",
-        vol.Required("automation_id"): str,
-    }
-)
-async def _handle_websocket_get_automation_versions(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """Return ordered version history for an automation with session previews joined in."""
-    if not _require_admin(connection, msg):
-        return
-
-    try:
-        store = _get_automation_store(hass)
-        versions = await store.get_versions(msg["automation_id"])
-
-        conv_store: ConversationStore = hass.data[DOMAIN].setdefault(
-            "_conv_store", ConversationStore(hass)
-        )
-        result = []
-        for v in versions:
-            entry = dict(v)
-            sid = await _own_session_id(conv_store, v.get("session_id"), connection.user.id)
-            entry["session_id"] = sid
-            entry["session_preview"] = await conv_store.get_session_preview(sid) if sid else None
-            result.append(entry)
-
-        connection.send_result(msg["id"], result)
-        # Versions saved before summaries existed get theirs now, in the
-        # background; they show the change-list wording until the next open.
-        schedule_missing_summaries(hass, store, msg["automation_id"], versions)
-    except Exception as exc:
-        _LOGGER.exception("Error in get_automation_versions")
-        connection.send_error(msg["id"], "unknown_error", str(exc))
-
-
-@websocket_api.async_response
-@decorators.websocket_command(
-    {
-        vol.Required("type"): "selora_ai/get_automation_diff",
-        vol.Required("automation_id"): str,
-        vol.Required("version_id_a"): str,
-        vol.Required("version_id_b"): str,
-    }
-)
-async def _handle_websocket_get_automation_diff(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """Return a unified diff between two versions of an automation."""
-    if not _require_admin(connection, msg):
-        return
-
-    try:
-        store = _get_automation_store(hass)
-        diff = await store.get_diff(msg["automation_id"], msg["version_id_a"], msg["version_id_b"])
-        if diff is None:
-            connection.send_error(msg["id"], "not_found", "One or both version IDs not found")
-            return
-        connection.send_result(msg["id"], {"diff": diff})
-    except Exception as exc:
-        _LOGGER.exception("Error in get_automation_diff")
-        connection.send_error(msg["id"], "unknown_error", str(exc))
-
-
 @websocket_api.async_response
 @decorators.websocket_command(
     {
@@ -971,7 +921,7 @@ async def _handle_websocket_get_automation_lineage(
         result = []
         for entry in lineage:
             enriched = dict(entry)
-            sid = await _own_session_id(conv_store, entry.get("session_id"), connection.user.id)
+            sid = await own_session_id(conv_store, entry.get("session_id"), connection.user.id)
             enriched["session_id"] = sid
             if sid:
                 session = await conv_store.get_session(sid)
@@ -1141,8 +1091,6 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, _handle_websocket_update_automation_yaml)
     websocket_api.async_register_command(hass, _handle_websocket_rename_automation)
     websocket_api.async_register_command(hass, _handle_websocket_get_automations)
-    websocket_api.async_register_command(hass, _handle_websocket_get_automation_versions)
-    websocket_api.async_register_command(hass, _handle_websocket_get_automation_diff)
     websocket_api.async_register_command(hass, _handle_websocket_toggle_automation)
     websocket_api.async_register_command(hass, _handle_websocket_delete_automation)
     websocket_api.async_register_command(hass, _handle_websocket_get_automation_lineage)

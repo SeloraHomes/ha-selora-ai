@@ -7,10 +7,27 @@ import {
 } from "./render-proposal-diff.js";
 import { versionSummary } from "./version-summary.js";
 
-export function renderVersionHistoryDrawer(host, a) {
-  const automationId = a.automation_id || a.entity_id;
-  const versions = host._versions[automationId] || [];
-  const loading = host._loadingVersions[automationId];
+// How a version came about, said when it carries no message of its own: one
+// first seen in the file, or edited anywhere but Selora, has none.
+const ACTION_LABELS = {
+  imported: ["version_history_action_imported", "First version Selora saw"],
+  edited_outside: [
+    "version_history_action_edited_outside",
+    "Edited outside Selora",
+  ],
+  restored: ["version_history_action_restored", "Restored"],
+};
+
+/**
+ * The History drawer of an automation or a scene.
+ *
+ * @param {object} host - the panel host
+ * @param {object} kind - `AUTOMATION_HISTORY` or `SCENE_HISTORY` (version-kinds.js)
+ * @param {string} subjectId - the automation's or scene's id
+ */
+export function renderVersionHistoryDrawer(host, kind, subjectId) {
+  const versions = (host[kind.versionsKey] || {})[subjectId] || [];
+  const loading = (host[kind.loadingKey] || {})[subjectId];
 
   return html`
     <div class="version-history">
@@ -28,7 +45,7 @@ export function renderVersionHistoryDrawer(host, a) {
             : html`
                 <ol class="version-list">
                   ${versions.map((v, i) =>
-                    renderVersionEntry(host, automationId, versions, i),
+                    renderVersionEntry(host, kind, subjectId, versions, i),
                   )}
                 </ol>
               `
@@ -47,7 +64,7 @@ export function renderVersionHistoryDrawer(host, a) {
 //
 // Null when there is nothing to compare: the oldest version changed nothing
 // before it, and an entry whose YAML the store never kept has no side.
-export function versionDiff(host, automationId, versions, i) {
+export function versionDiff(host, subjectId, versions, i) {
   const newer = versions[i];
   const older = versions[i + 1];
   if (!newer || !older) return null;
@@ -56,7 +73,7 @@ export function versionDiff(host, automationId, versions, i) {
   if (!before || !after) return null;
 
   if (!host._versionDiffCache) host._versionDiffCache = new Map();
-  const cacheKey = `${automationId}_${newer.version_id}`;
+  const cacheKey = `${subjectId}_${newer.version_id}`;
   const cached = host._versionDiffCache.get(cacheKey);
   if (cached && cached.before === before && cached.after === after) {
     return cached.diff;
@@ -67,22 +84,24 @@ export function versionDiff(host, automationId, versions, i) {
   return diff;
 }
 
-function renderVersionEntry(host, automationId, versions, i) {
+function renderVersionEntry(host, kind, subjectId, versions, i) {
   const v = versions[i];
   const total = versions.length;
-  const key = `${automationId}_${v.version_id}`;
+  const key = `${subjectId}_${v.version_id}`;
   const restoring = host._restoringVersion[key];
   const date = new Date(v.created_at);
   const timeAgo = relativeTime(date);
   const isCurrent = i === 0;
-  const message = v.message || v.version_message;
-  const summary = versionSummary(host, automationId, v);
+  const label = ACTION_LABELS[v.action];
+  const message =
+    v.message || v.version_message || (label ? host._t(...label) : "");
+  const summary = versionSummary(host, subjectId, v);
   const yamlOpen = !!host._expandedAutomations[`ver_${key}`];
   const versionNumber = total - i;
   // Rendered through the proposal card's own panel, so there is one diff
   // vocabulary in the UI rather than two. The key is this version, not a
   // message index — the panel treats it as a map key and a selector either way.
-  const diff = versionDiff(host, automationId, versions, i);
+  const diff = versionDiff(host, subjectId, versions, i);
   const diffKey = `verdiff_${key}`;
   const diffOpen = !!(host._proposalDiffOpen || {})[diffKey];
   return html`
@@ -169,12 +188,7 @@ function renderVersionEntry(host, automationId, versions, i) {
                   <button
                     class="btn btn-outline version-entry-btn"
                     ?disabled=${restoring || !(v.yaml || v.yaml_content)}
-                    @click=${() =>
-                      host._restoreVersion(
-                        automationId,
-                        v.version_id,
-                        v.yaml || v.yaml_content || "",
-                      )}
+                    @click=${() => kind.restore(host, subjectId, v)}
                   >
                     <ha-icon
                       icon="mdi:restore"

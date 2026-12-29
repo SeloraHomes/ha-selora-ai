@@ -69,6 +69,10 @@ import {
   renderVersionHistoryDrawer,
   renderDiffViewer,
 } from "./panel/render-version-history.js";
+import {
+  AUTOMATION_HISTORY,
+  refreshOpenSceneHistories,
+} from "./panel/version-kinds.js";
 import * as sessionActions from "./panel/session-actions.js";
 import * as versionActions from "./panel/version-actions.js";
 import * as fileAccessActions from "./panel/file-access-actions.js";
@@ -473,6 +477,8 @@ class SeloraAIPanel extends LitElement {
       _versionHistoryOpen: { type: Object },
       _versions: { type: Object },
       _loadingVersions: { type: Object },
+      _sceneVersions: { type: Object },
+      _loadingSceneVersions: { type: Object },
       _versionTab: { type: Object }, // keyed by automationId → "versions" | "lineage"
       _lineage: { type: Object }, // keyed by automationId → LineageEntry[]
       _loadingLineage: { type: Object },
@@ -612,11 +618,10 @@ class SeloraAIPanel extends LitElement {
       _sceneSortBy: { type: String },
       _sceneStatusFilter: { type: String },
       _sceneSortDir: { type: String },
-      _expandedScenes: { type: Object },
+      _sceneActiveTab: { type: Object }, // scene_id → open card tab, null when closed
       _sceneEdits: { type: Object },
       _savingScene: { type: Object },
       _testingScene: { type: Object },
-      _sceneYamlOpen: { type: Object },
       _openSceneBurger: { type: String },
       _editingSceneName: { type: String }, // scene_id being renamed
       _editingSceneNameValue: { type: String },
@@ -769,6 +774,8 @@ class SeloraAIPanel extends LitElement {
     this._versionHistoryOpen = {};
     this._versions = {};
     this._loadingVersions = {};
+    this._sceneVersions = {};
+    this._loadingSceneVersions = {};
     this._versionTab = {};
     this._lineage = {};
     this._loadingLineage = {};
@@ -851,11 +858,10 @@ class SeloraAIPanel extends LitElement {
     this._sceneSortBy = "recent";
     // After every list's default sort is set: a saved order replaces it.
     loadSortPrefs(this);
-    this._expandedScenes = {};
+    this._sceneActiveTab = {};
     this._sceneEdits = {};
     this._savingScene = {};
     this._testingScene = {};
-    this._sceneYamlOpen = {};
     this._openSceneBurger = null;
     this._editingSceneName = null;
     this._editingSceneNameValue = "";
@@ -2360,7 +2366,7 @@ class SeloraAIPanel extends LitElement {
       (changedProps.has("_messages") ||
         changedProps.has("hass") ||
         changedProps.has("_scenes") ||
-        changedProps.has("_expandedScenes") ||
+        changedProps.has("_sceneActiveTab") ||
         changedProps.has("_sceneEdits") ||
         changedProps.has("_activeTab") ||
         changedProps.has("_auditResponse") ||
@@ -3244,6 +3250,7 @@ class SeloraAIPanel extends LitElement {
         type: "selora_ai/get_scenes",
       });
       this._scenes = result?.scenes || [];
+      refreshOpenSceneHistories(this);
     } catch (err) {
       console.error("Failed to load scenes", err);
       this._scenes = [];
@@ -4714,7 +4721,11 @@ class SeloraAIPanel extends LitElement {
   }
 
   _renderVersionHistoryDrawer(a) {
-    return renderVersionHistoryDrawer(this, a);
+    return renderVersionHistoryDrawer(
+      this,
+      AUTOMATION_HISTORY,
+      a.automation_id || a.entity_id,
+    );
   }
 
   _renderDiffViewer() {

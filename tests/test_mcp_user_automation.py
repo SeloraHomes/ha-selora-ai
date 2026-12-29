@@ -130,8 +130,11 @@ async def test_newly_adding_a_shell_command_turns_it_off(hass: HomeAssistant) ->
     assert _read(hass)[0]["initial_state"] is False
 
 
-async def test_no_version_record_is_made(hass: HomeAssistant) -> None:
-    """The version history belongs to Selora's automations."""
+async def test_the_replacement_is_a_version_after_the_one_it_replaced(
+    hass: HomeAssistant,
+) -> None:
+    """Every automation has a history, and one no scan has seen yet starts from
+    what it was: Selora's edit is not its creation."""
     from custom_components.selora_ai.automation_utils import _get_automation_store
 
     _write(hass, [USER_ENTRY])
@@ -144,7 +147,10 @@ async def test_no_version_record_is_made(hass: HomeAssistant) -> None:
     )
 
     store = _get_automation_store(hass)
-    assert await store.get_record("morning_routine") is None
+    lineage = await store.get_lineage("morning_routine")
+    assert [e["action"] for e in lineage] == ["imported", "updated"]
+    versions = await store.get_versions("morning_routine")
+    assert versions[0]["data"]["alias"] == USER_ENTRY["alias"]
 
 
 async def test_a_replacement_hands_back_the_automation_it_replaced(

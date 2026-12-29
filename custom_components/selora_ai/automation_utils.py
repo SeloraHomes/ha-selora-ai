@@ -2818,7 +2818,6 @@ async def async_update_automation(
     preserve_enabled_state: bool = True,
     report: dict[str, Any] | None = None,
     validate_with: Literal["proposal", "home_assistant"] = "proposal",
-    record_version: bool | None = None,
     expected_entry: dict[str, Any] | None = None,
 ) -> bool:
     """Replace an existing automation (by id) in automations.yaml and reload.
@@ -2831,11 +2830,9 @@ async def async_update_automation(
     calls — and written exactly as given. A refusal's reason goes into
     ``report["error"]``.
 
-    ``record_version`` says whether the write gets a version record; unset, it
-    follows ``validate_with``, since the version history belongs to Selora's
-    automations. A rename of a Selora automation passes True with
-    ``"home_assistant"``: it must write the rest of the entry as it is, and
-    still belongs in that automation's history.
+    Every write is a version of the automation's history, whoever created it
+    (``docs/dev/version-history.md``); the entry it replaced is recorded first
+    when the history does not already say it.
 
     ``expected_entry`` makes the write conditional: when the entry on disk,
     read under the lock, is no longer that one, nothing is written and
@@ -2937,8 +2934,10 @@ async def async_update_automation(
                 return False
 
             found = False
+            replaced_entry: dict[str, Any] = {}
             for i, a in enumerate(existing):
                 if a.get("id") == automation_id:
+                    replaced_entry = json.loads(json.dumps(a, default=str))
                     if expected_entry is not None and a != expected_entry:
                         _LOGGER.info(
                             "Automation %s changed since it was read; not updating",
@@ -3036,11 +3035,15 @@ async def async_update_automation(
                         ):
                             break
 
-                if validate_with == "proposal" if record_version is None else record_version:
-                    store = _get_automation_store(hass)
-                    await store.add_version(
-                        automation_id, yaml_text, updated, version_message, session_id
-                    )
+                store = _get_automation_store(hass)
+                # What this write replaced, when the history does not say it
+                # yet: an automation no scan has seen starts from what it was
+                # (not from Selora's edit, read as its creation), and an edit
+                # made elsewhere since the last scan is kept.
+                await store.async_observe(automation_id, replaced_entry)
+                await store.add_version(
+                    automation_id, yaml_text, updated, version_message, session_id
+                )
 
                 return True
             except Exception as exc:
