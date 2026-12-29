@@ -45,6 +45,26 @@ name, states, icon — and is what the panel's rename and MCP
   name (`_rename_applied`, from the registry) and the icon, members and each
   state (`_loaded_matches`, from the scene entity's `scene_config`). Checking
   the name and member set alone passed an icon-only change HA never read.
+- **A chat refinement of a Home Assistant scene is this edit too.** Accepting a
+  proposal whose `refine_scene_id` is not a `selora_ai_…` id changes that
+  scenes.yaml entry in place (`websocket/scenes.py`'s
+  `_accept_ha_scene_refinement`). A Selora rewrite would refuse it, and a new
+  scene would leave two of the same name. The model often never saw the
+  scene's id and hands back its entity_id (what `get_scene` shows it) or its
+  name: the accept resolves an entity_id through the registry and takes a
+  name that exactly one entry carries, and `refinement.scene_refine_target` swaps the refined scene's name
+  for its id. Only that name: any other target is left as given, or a
+  proposal for scene B would overwrite the scene A being refined. The target
+  is still the model's word, so the scene must be one the session is about
+  (`_session_owns_ha_scene`): saved by it, loaded into it from the Scenes tab,
+  or named by the user as whole words (quoted, for a name as short as "On").
+- **A scene the session saved stays editable** (`_SESSION_SCENE_EDIT_RULE`,
+  heading `KNOWN SCENES IN THIS SESSION`). Once an edit is accepted the scene
+  is reference, not a refinement, so the device and delete tools are back:
+  "remove kitchen light" turned the light off on a hub and deleted the scene
+  in evals. The rule makes it an edit; a plain command still runs
+  (`tests/evals/test_refinement.py` checks both). Chat has no tool that
+  changes a scene, which is why the rule is needed at all.
 - **The copies follow** (`async_propagate_scene_edit`): the SceneStore record,
   chat sessions naming the scene, and Assist's in-memory copy.
 

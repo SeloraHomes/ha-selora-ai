@@ -34,6 +34,11 @@ fix.
   shows. A real follow-up ("…and put it on the dashboard") is dropped too, on
   purpose: the camera reaches HA only once Frigate is back, a minute after the
   confirm, so a resumed turn would act on an entity that does not exist yet.
+- **An edit to a scene never replays.** A proposal with `refine_scene_id`
+  resumes only on a declared `remaining_intent`
+  (`scene_acceptance_resumes`, which `accept_scene` returns as `resumes` so the
+  panel skips the call). Once the edit is saved no refinement is active, so the
+  replayed "add the bed light at 15%" read as a command and turned the light on.
 - **"Nothing left" is the model's word, not our inference.** With nothing
   outstanding, a replayed turn could only restate the outcome line ("Deleted the
   Cameras dashboard." then "The Cameras dashboard has been removed."). The

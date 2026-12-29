@@ -17,7 +17,11 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 import pytest
 
-from custom_components.selora_ai import _NOTHING_LEFT, _resume_request
+from custom_components.selora_ai import (
+    _NOTHING_LEFT,
+    _resume_request,
+    scene_acceptance_resumes,
+)
 from custom_components.selora_ai.tool_executor import ToolExecutor
 
 
@@ -459,6 +463,29 @@ def test_an_undeclared_remainder_replays_the_request() -> None:
     # And the model is told what to do when nothing is left, or it will invent
     # work to justify the round.
     assert "If nothing is outstanding" in directive
+
+
+def test_an_edited_scene_does_not_replay_the_edit() -> None:
+    """An edit to a scene is the whole request. Replayed once the edit was
+    saved, "add the bed light at 15%" read as a command and the light came on."""
+    messages = _scene_messages(refine_scene_id="selora_scene_office")
+    del messages[1]["remaining_intent"]
+
+    directive, error = _resume_request(messages, "selora_scene_office")
+
+    assert directive is None
+    assert "nothing left" in error
+    assert scene_acceptance_resumes(messages[1]) is False
+
+
+def test_an_edited_scene_with_declared_work_continues() -> None:
+    messages = _scene_messages(refine_scene_id="selora_scene_office")
+
+    directive, error = _resume_request(messages, "selora_scene_office")
+
+    assert error is None
+    assert "add a tile for it to the Office dashboard" in directive
+    assert scene_acceptance_resumes(messages[1]) is True
 
 
 def test_the_replay_uses_the_users_last_words() -> None:

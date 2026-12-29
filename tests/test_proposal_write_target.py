@@ -25,7 +25,6 @@ import yaml
 
 from custom_components.selora_ai import (
     _automation_reference_context,
-    _find_refining_automation_id,
     _find_session_saved_automation_ids,
     _find_session_saved_automations,
     _resolve_proposal_write_target,
@@ -35,8 +34,14 @@ from custom_components.selora_ai.llm_client.parsers import (
     _humanize_description_entity_ids,
     _pop_refine_automation_id,
 )
+from custom_components.selora_ai.refinement import find_active_refinement
 
 AQUA_YAML = "alias: Aqua Rite Schedule\ndescription: Turns the plug on\n"
+
+
+def _refining_automation_id(messages: list[dict[str, Any]]) -> str | None:
+    refinement = find_active_refinement(messages)
+    return refinement.target_id if refinement is not None else None
 
 
 def _saved_message(automation_id: str, alias: str, yaml_text: str = AQUA_YAML) -> dict[str, Any]:
@@ -106,7 +111,13 @@ def test_an_automation_opened_for_refinement_is_a_candidate() -> None:
     """Opening one to edit puts it in front of the model exactly as saving it
     does, and it has to count BEFORE anything is saved — that is the whole
     gap. Nothing in this session was ever accepted."""
-    messages = [{"automation_status": "refining", "automation_id": "selora_ai_aaa"}]
+    messages = [
+        {
+            "automation_status": "refining",
+            "automation_yaml": "alias: x\n",
+            "automation_id": "selora_ai_aaa",
+        }
+    ]
     assert _find_session_saved_automation_ids(None, messages) == ["selora_ai_aaa"]
 
 
@@ -121,10 +132,14 @@ def test_a_second_proposal_in_one_refinement_still_targets_the_automation() -> N
     its own one-entry version history.
     """
     messages = [
-        {"automation_status": "refining", "automation_id": "selora_ai_e99e4d0f"},
+        {
+            "automation_status": "refining",
+            "automation_yaml": "alias: x\n",
+            "automation_id": "selora_ai_e99e4d0f",
+        },
         {"automation_status": "pending", "automation": {"alias": "Eco Away"}},
     ]
-    assert _find_refining_automation_id(messages) is None
+    assert _refining_automation_id(messages) is None
     assert _find_session_saved_automation_ids(None, messages) == ["selora_ai_e99e4d0f"]
 
     saved = [("selora_ai_e99e4d0f", "Eco Away", "alias: Eco Away\n")]
@@ -185,11 +200,19 @@ def test_a_malformed_index_is_ignored() -> None:
 
 def test_explicit_refinement_wins_and_takes_the_latest() -> None:
     messages = [
-        {"automation_status": "refining", "automation_id": "selora_ai_aaa"},
-        {"automation_status": "refining", "automation_id": "selora_ai_bbb"},
+        {
+            "automation_status": "refining",
+            "automation_yaml": "alias: x\n",
+            "automation_id": "selora_ai_aaa",
+        },
+        {
+            "automation_status": "refining",
+            "automation_yaml": "alias: x\n",
+            "automation_id": "selora_ai_bbb",
+        },
     ]
-    assert _find_refining_automation_id(messages) == "selora_ai_bbb"
-    assert _find_refining_automation_id([{"automation_status": "saved"}]) is None
+    assert _refining_automation_id(messages) == "selora_ai_bbb"
+    assert _refining_automation_id([{"automation_status": "saved"}]) is None
 
 
 @pytest.mark.parametrize("terminator", ["pending", "saved", "declined"])
@@ -199,10 +222,14 @@ def test_a_finished_refinement_stops_being_the_target(terminator: str) -> None:
     on every later proposal, accepting an unrelated new automation would replace
     the old one instead of creating it."""
     messages = [
-        {"automation_status": "refining", "automation_id": "selora_ai_aaa"},
+        {
+            "automation_status": "refining",
+            "automation_yaml": "alias: x\n",
+            "automation_id": "selora_ai_aaa",
+        },
         {"automation_status": terminator, "automation_id": "selora_ai_aaa"},
     ]
-    assert _find_refining_automation_id(messages) is None
+    assert _refining_automation_id(messages) is None
 
 
 # ── The saved automation is read off disk, not off the message ───────

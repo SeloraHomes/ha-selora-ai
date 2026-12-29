@@ -64,8 +64,10 @@ export async function _acceptScene(msgIndex) {
     // Not gated on a declared remainder any more: the model announces the
     // follow-up in prose and leaves the field unset, so the server replays the
     // original request instead. It decides whether anything is outstanding —
-    // the panel only says the scene now exists.
-    if (result.scene_id) {
+    // the panel only says the scene now exists. An edit to a scene is the
+    // whole request unless the model declared more: the server says so in
+    // `resumes`, since replayed, the edit reads as a command to run.
+    if (result.scene_id && result.resumes !== false) {
       await this._sendMessage?.({ resumeProposalId: result.scene_id });
     }
   } catch (err) {

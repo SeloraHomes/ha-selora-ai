@@ -438,7 +438,7 @@ async def test_a_rename_during_refinement_is_applied_without_a_card(
 
     assert not turn.errors
     assert turn.tool_results[0]["status"] == "updated", turn.tool_results
-    assert turn.asked["refining_context"] is not None
+    assert turn.asked["refinement"] is not None
     assert turn.done.get("automation") is None
     stored = await harness.messages()
     assert stored[-1]["role"] == "assistant"
@@ -450,8 +450,8 @@ async def test_a_rename_during_refinement_is_applied_without_a_card(
         "thanks", reply={"intent": "answer", "response": "You're welcome."}
     )
 
-    assert follow_up.asked["refining_context"][0] == "Kitchen and Office Lights"
-    assert "Kitchen and Office Lights" in follow_up.asked["refining_context"][1]
+    assert follow_up.asked["refinement"].label == "Kitchen and Office Lights"
+    assert "Kitchen and Office Lights" in follow_up.asked["refinement"].yaml
     aliases = [alias for _, alias, _ in follow_up.asked["automation_context"]]
     assert aliases == ["Kitchen and Office Lights"]
 

@@ -40,6 +40,10 @@ import { renderHomeSuggestions } from "./home-suggestions.js";
 import { acceptNextPrompt, activeNextPrompt } from "./next-prompt.js";
 import { autoResizeComposer } from "./composer-draft.js";
 import {
+  acceptPendingProposal,
+  isAcceptShortcut,
+} from "./proposal-shortcut.js";
+import {
   AUTOCOMPLETE_MIN_CHARS,
   buildSuggestionIndex,
   detectTrigger,
@@ -382,6 +386,16 @@ export function _onComposerKeydown(host, e) {
   // Korean, Chinese) confirms the conversion: it neither sends
   // nor picks a suggestion. Safari reports it as keyCode 229.
   if (e.isComposing || e.keyCode === 229) return;
+  // With nothing typed, Cmd/Ctrl+Enter accepts the card on the newest reply;
+  // with a message typed it sends it, as Enter does.
+  if (
+    isAcceptShortcut(e) &&
+    !e.target.value.trim() &&
+    acceptPendingProposal(host)
+  ) {
+    e.preventDefault();
+    return;
+  }
   const ac = host._autocomplete;
   if (ac?.open && ac.items.length) {
     if (e.key === "ArrowDown") {

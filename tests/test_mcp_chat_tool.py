@@ -140,7 +140,8 @@ async def test_the_refine_target_is_fed_as_its_current_yaml(
         llm,
         {"message": "change the time to 7am", "refine_automation_id": "selora_ai_aaa"},
     )
-    alias, yaml_text = stub.await_args.kwargs["refining_context"]
+    refinement = stub.await_args.kwargs["refinement"]
+    alias, yaml_text = refinement.label, refinement.yaml
     assert alias == "Aqua Rite Schedule"
     # What the home is running, not what the session last said about it.
     assert "at: 00:00:00" in yaml_text

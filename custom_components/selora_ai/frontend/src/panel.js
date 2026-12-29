@@ -92,6 +92,11 @@ import * as sceneActions from "./panel/scene-actions.js";
 import * as sceneEdit from "./panel/scene-edit.js";
 import { provideSceneTileContext } from "./panel/scene-tile-context.js";
 import { filterSessions } from "./panel/session-search.js";
+import {
+  acceptPendingProposal,
+  isAcceptShortcut,
+  isEditableTarget,
+} from "./panel/proposal-shortcut.js";
 import { loadSortPrefs } from "./panel/sort-prefs.js";
 
 // ---------------------------------------------------------------------------
@@ -947,6 +952,17 @@ class SeloraAIPanel extends LitElement {
       ) {
         e.preventDefault();
         this._stopStreaming();
+        return;
+      }
+      // Focus outside any field (after reading the card, say): the composer
+      // handles its own, and a YAML editor keeps the keys it binds.
+      if (
+        this._activeTab === "chat" &&
+        isAcceptShortcut(e) &&
+        !isEditableTarget(e) &&
+        acceptPendingProposal(this)
+      ) {
+        e.preventDefault();
       }
     };
     window.addEventListener("keydown", this._keyDownHandler);
@@ -3251,11 +3267,11 @@ class SeloraAIPanel extends LitElement {
     } catch (err) {
       console.error("Failed to switch session for scene refine", err);
     }
-    // Only add scene_id context for Selora-managed scenes. Using a
-    // non-Selora scene_id as existing_scene_id causes async_create_scene
-    // to reject it; for HA scenes we create a new Selora scene instead.
+    // The scene_id lets the proposal replace this scene on accept: a Selora
+    // scene is rewritten, one in scenes.yaml from Home Assistant's editor is
+    // changed in place. A scene from an integration has no entry to change.
     const ctx =
-      known || scene.source !== "selora"
+      known || !(scene.source === "selora" || scene.renamable)
         ? ""
         : ` (scene_id: ${scene.scene_id})`;
     this._input = `Refine "${scene.name}"${ctx}: `;

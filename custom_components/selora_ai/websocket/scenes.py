@@ -8,6 +8,7 @@ lazily at registration time, after the package has loaded).
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from homeassistant.components import websocket_api
@@ -22,6 +23,7 @@ from .. import (
     _get_scene_store,
     _require_admin,
     _require_session_owner,
+    scene_acceptance_resumes,
 )
 from ..const import (
     DOMAIN,
@@ -41,6 +43,88 @@ _DELETE_SCENE_ERRORS = {
     "no_identifier": "Scene has no 'id' or 'name' in scenes.yaml; cannot identify it safely.",
     "ambiguous_name": "Multiple scenes share this name; add an 'id' to delete it safely.",
 }
+
+
+def _ha_scene_entry(
+    hass: HomeAssistant, entries: list[dict[str, Any]], refine_id: str
+) -> dict[str, Any] | None:
+    """Return the scenes.yaml entry of a Home Assistant scene a proposal refines.
+
+    A scene Home Assistant's own editor wrote is an entry of the same file,
+    changed in place on accept like a rename (``async_edit_scene_yaml``). The
+    model names it however it saw it: by its YAML id, by its entity_id (what
+    ``get_scene`` hands it), or by its name, which is accepted when exactly one
+    such scene carries it. An entity_id is resolved through the entity
+    registry, where a YAML scene's unique_id is its ``id``. Only entries with a
+    string ``id`` qualify: without one there is no unique_id and HA derives the
+    entity_id from the name. Selora's scenes are left out: they are refined
+    through the session that made them.
+    """
+    candidates = [
+        e
+        for e in entries
+        if isinstance(e, dict)
+        and isinstance(e.get("id"), str)
+        and not e["id"].startswith(SCENE_ID_PREFIX)
+    ]
+    wanted_id = refine_id
+    if refine_id.startswith("scene."):
+        from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+
+        reg_entry = er.async_get(hass).async_get(refine_id)
+        if reg_entry is not None and reg_entry.platform == "homeassistant":
+            wanted_id = reg_entry.unique_id
+    for entry in candidates:
+        if entry["id"] == wanted_id:
+            return entry
+    wanted = refine_id.strip().casefold()
+    named = [e for e in candidates if str(e.get("name") or "").strip().casefold() == wanted]
+    return named[0] if len(named) == 1 else None
+
+
+def _scene_name_pattern(name: str) -> re.Pattern[str] | None:
+    """Match a user naming the scene *name*: the whole name, as words.
+
+    A short name must be quoted: a scene called "On" is not named by
+    "turn on the lights".
+    """
+    words = name.split()
+    if not words:
+        return None
+    body = r"\s+".join(re.escape(w) for w in words)
+    if len(name.strip()) < 5:
+        return re.compile(rf"[\"'“”«»]\s*{body}\s*[\"'“”«»]", re.IGNORECASE)
+    return re.compile(rf"(?<!\w){body}(?!\w)", re.IGNORECASE)
+
+
+def _session_owns_ha_scene(
+    session: dict[str, Any] | None,
+    msgs: list[dict[str, Any]],
+    proposal: dict[str, Any],
+    entry: dict[str, Any],
+) -> bool:
+    """Whether this session is about *entry*, so a proposal may replace it.
+
+    The refine target comes from the model, and a mistaken or injected reply
+    must not overwrite a scene the conversation never touched. A Home
+    Assistant scene qualifies when the session saved it, loaded it from the
+    Scenes tab (the refining card names it), or the user named it.
+    """
+    scene_id = entry["id"]
+    if scene_id in {s[0] for s in _find_active_scenes(session, msgs)}:
+        return True
+    named = _scene_name_pattern(str(entry.get("name") or ""))
+    by_id = re.compile(rf"(?<!\w){re.escape(scene_id)}(?!\w)")
+    for m in msgs:
+        if m is proposal:
+            continue
+        if m.get("role") == "user":
+            text = str(m.get("content") or "")
+            if by_id.search(text) or (named and named.search(text)):
+                return True
+        elif m.get("refine_scene_id") == scene_id and m.get("scene_status") == "refining":
+            return True
+    return False
 
 
 def _delete_scene_error(code: str | None, detail: str | None) -> str:
@@ -145,6 +229,13 @@ async def _handle_websocket_accept_scene(
         return
     chat_msg["scene_status"] = "accepting"
 
+    refine_id = chat_msg.get("refine_scene_id")
+    if isinstance(refine_id, str) and refine_id and not refine_id.startswith(SCENE_ID_PREFIX):
+        await _accept_ha_scene_refinement(
+            hass, connection, msg, store, (session, msgs, chat_msg), refine_id, current_status
+        )
+        return
+
     try:
         from ..scene_utils import async_create_scene  # noqa: PLC0415
 
@@ -194,6 +285,95 @@ async def _handle_websocket_accept_scene(
             # A refinement rewrites the scene the session already saved, so the
             # panel can say which of the two it did.
             "replaced": scene_result.get("replaced", False),
+            # Whether the panel continues the turn that proposed it.
+            "resumes": scene_acceptance_resumes(chat_msg),
+        },
+    )
+
+
+async def _accept_ha_scene_refinement(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: ConversationStore,
+    turn: tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]],
+    refine_id: str,
+    previous_status: str | None,
+) -> None:
+    """Accept a proposal that refines a scene Home Assistant's editor wrote.
+
+    Changed in place, as the panel's rename and MCP ``update_scene`` change
+    one: rebuilt through ``async_create_scene`` it would lose the icon and the
+    per-entity metadata the editor stores, and a new Selora scene beside it
+    would leave the user with two scenes of the same name. The entity_id
+    survives, so what activates the scene keeps working. The scene is not
+    recorded in the scene store: that lists the scenes Selora manages.
+    """
+    from ..scene_utils import (  # noqa: PLC0415
+        SceneRenameError,
+        ScenesYamlError,
+        _get_scenes_path,
+        _read_scenes_yaml,
+        async_edit_scene_yaml,
+        async_propagate_scene_edit,
+    )
+
+    session, msgs, chat_msg = turn
+    scene_data = chat_msg.get("scene") or {}
+    name = scene_data.get("name")
+    entities = scene_data.get("entities")
+    try:
+        # A proposal is the whole scene. The editor reads a missing field as
+        # "leave it", which would save a partial proposal as accepted.
+        if not isinstance(name, str) or not name.strip():
+            raise SceneRenameError("The proposal has no scene name.")
+        if not isinstance(entities, dict) or not entities:
+            raise SceneRenameError("The proposal has no devices.")
+        entries = await hass.async_add_executor_job(_read_scenes_yaml, _get_scenes_path(hass))
+        entry = _ha_scene_entry(hass, entries, refine_id)
+        if entry is None:
+            raise SceneRenameError(
+                f"Cannot change scene {refine_id!r}: it is not in scenes.yaml. "
+                "A scene from an integration is changed in that integration."
+            )
+        if not _session_owns_ha_scene(session, msgs, chat_msg, entry):
+            raise SceneRenameError(
+                f"Cannot change scene {entry.get('name') or refine_id!r}: "
+                "this conversation is not about it."
+            )
+        scene_id = entry["id"]
+        result = await async_edit_scene_yaml(
+            hass,
+            scene_id,
+            name=name,
+            entities=entities,
+        )
+    except (SceneRenameError, ScenesYamlError, OSError) as exc:
+        _LOGGER.error("Failed to change scene %s on accept: %s", refine_id, exc)
+        chat_msg["scene_status"] = previous_status
+        connection.send_error(msg["id"], "create_failed", str(exc))
+        return
+    except Exception as exc:  # noqa: BLE001 — the reservation must be released, whatever failed
+        _LOGGER.exception("Unexpected error changing scene %s on accept", refine_id)
+        chat_msg["scene_status"] = previous_status
+        connection.send_error(msg["id"], "create_failed", str(exc))
+        return
+
+    await async_propagate_scene_edit(hass, scene_id, result, tracked=False)
+    await store.set_scene_status(
+        msg["session_id"],
+        msg["message_index"],
+        "saved",
+        scene_id=scene_id,
+        entity_id=result.get("entity_id"),
+    )
+    connection.send_result(
+        msg["id"],
+        {
+            "scene_id": scene_id,
+            "entity_id": result.get("entity_id"),
+            "replaced": True,
+            "resumes": scene_acceptance_resumes(chat_msg),
         },
     )
 
@@ -265,12 +445,12 @@ async def _handle_websocket_preview_scene_write(
     nothing_to_diff = {"current_yaml": "", "proposed_yaml": ""}
 
     existing_scene_id = chat_msg.get("refine_scene_id")
+    if not isinstance(existing_scene_id, str) or not existing_scene_id:
+        connection.send_result(msg["id"], nothing_to_diff)
+        return
+    selora_target = existing_scene_id.startswith(SCENE_ID_PREFIX)
     session_scene_ids = {s[0] for s in _find_active_scenes(session, msgs)}
-    if (
-        not existing_scene_id
-        or not existing_scene_id.startswith(SCENE_ID_PREFIX)
-        or existing_scene_id not in session_scene_ids
-    ):
+    if selora_target and existing_scene_id not in session_scene_ids:
         connection.send_result(msg["id"], nothing_to_diff)
         return
 
@@ -293,19 +473,32 @@ async def _handle_websocket_preview_scene_write(
         connection.send_error(msg["id"], "yaml_read_failed", str(exc))
         return
 
-    entry = next((s for s in existing if s.get("id") == existing_scene_id), None)
-    if entry is None:
-        # Deleted between the proposal and the card: accepting appends a new
-        # scene, so there is no earlier document to compare against.
-        connection.send_result(msg["id"], nothing_to_diff)
-        return
+    if not selora_target:
+        # A Home Assistant scene is changed in place: the entry keeps its icon
+        # and the metadata of the entities it still holds.
+        entry = _ha_scene_entry(hass, existing, existing_scene_id)
+        if entry is None or not _session_owns_ha_scene(session, msgs, chat_msg, entry):
+            connection.send_result(msg["id"], nothing_to_diff)
+            return
+        proposed_entry = {**entry, "name": name, "entities": entities}
+        if isinstance(entry.get("metadata"), dict):
+            proposed_entry["metadata"] = {
+                k: v for k, v in entry["metadata"].items() if k in entities
+            }
+    else:
+        entry = next((s for s in existing if s.get("id") == existing_scene_id), None)
+        if entry is None:
+            # Deleted between the proposal and the card: accepting appends a
+            # new scene, so there is no earlier document to compare against.
+            connection.send_result(msg["id"], nothing_to_diff)
+            return
 
-    # The entry the writer would put in its place, field for field.
-    proposed_entry = {
-        "id": existing_scene_id,
-        "name": name,
-        "entities": entities,
-    }
+        # The entry the writer would put in its place, field for field.
+        proposed_entry = {
+            "id": existing_scene_id,
+            "name": name,
+            "entities": entities,
+        }
 
     try:
         current_yaml = pyyaml.dump(entry, allow_unicode=True, default_flow_style=False)
@@ -849,7 +1042,9 @@ async def _handle_websocket_load_scene_to_session(
         scene={"name": name, "entities": entities},
         scene_yaml=yaml_text or None,
         scene_id=scene_id if is_selora else None,
-        refine_scene_id=scene_id if is_selora else None,
+        # A Home Assistant scene in scenes.yaml is refined in place too, so
+        # the proposal that follows knows which scene it replaces.
+        refine_scene_id=scene_id if is_selora or scene_id in yaml_by_id else None,
         scene_status="refining",
     )
 
