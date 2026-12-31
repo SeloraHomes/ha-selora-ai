@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -24,6 +24,7 @@ from custom_components.selora_ai.health_events import (
 )
 from custom_components.selora_ai.health_store import HealthStore
 from custom_components.selora_ai.insights_audit import AuditRunner
+from custom_components.selora_ai.insights_checks import band_for
 from custom_components.selora_ai.sensor import HealthIssuesSensor
 
 from .conftest import MockStore
@@ -488,13 +489,11 @@ async def test_entities_mirror_confirmed_issues(hass: HomeAssistant, store) -> N
     await hass.async_block_till_done()
     assert sensor.available is True
     assert sensor.native_value == 0  # pending issues aren't reported yet
-    assert problem.is_on is False
 
     await tracker.async_process(_results(_offline(), _battery()), scan=_at(15))
     async_dispatcher_send(hass, SIGNAL_INSIGHTS_UPDATED)
     await hass.async_block_till_done()
     assert sensor.native_value == 2
-    assert problem.is_on is True
     attrs = sensor.extra_state_attributes
     assert attrs["offline_devices"] == 1
     assert attrs["low_batteries"] == 1
@@ -503,6 +502,32 @@ async def test_entities_mirror_confirmed_issues(hass: HomeAssistant, store) -> N
         "offline_devices:dev1",
         "low_batteries:dev2",
     }
+
+
+@pytest.mark.asyncio
+async def test_health_problem_follows_the_gauge(hass: HomeAssistant, store) -> None:
+    problem = HealthProblemBinarySensor(hass)
+    hass.data.setdefault(DOMAIN, {})["e1"] = {"health_store": store}
+
+    async def refresh(score: int | None) -> None:
+        band = band_for(score) if score is not None else ""
+        audit = {"score": score, "band": band}
+        with patch.object(store, "get_last_audit", AsyncMock(return_value=audit)):
+            await problem._async_refresh()
+
+    tracker = await _primed(hass, store)
+    # A low score without a confirmed device problem is not a health problem.
+    await refresh(60)
+    assert problem.available is True and problem.is_on is False
+
+    await tracker.async_process(_results(_offline()), scan=_at(0))
+    await tracker.async_process(_results(_offline()), scan=_at(15))
+    await refresh(80)  # green gauge: a standing issue doesn't turn it on
+    assert problem.available is True and problem.is_on is False
+    await refresh(79)
+    assert problem.is_on is True
+    await refresh(None)  # errored audit: no score to judge by
+    assert problem.available is False
 
 
 @pytest.mark.asyncio

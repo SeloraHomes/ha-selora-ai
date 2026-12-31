@@ -1573,6 +1573,9 @@ EVENT_HEALTH_ISSUE_CLEARED = "selora_ai_health_issue_cleared"
 HEALTH_EVENT_CONFIRM_SECS = 600
 HEALTH_ISSUES_UNIQUE_ID = "selora_ai_hub_health_issues"
 HEALTH_PROBLEM_UNIQUE_ID = "selora_ai_hub_health_problem"
+# Score bands the panel's gauge draws green (health-gauge.js): the home is
+# healthy overall, so the Health problem entity stays off.
+HEALTH_GOOD_BANDS = frozenset({"A", "B"})
 
 # ── Insights: Layer 2 advisor ────────────────────────────────────────
 INSIGHT_KIND_ISSUE = "issue"
