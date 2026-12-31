@@ -12,10 +12,14 @@ fires and clears within minutes teaches the owner to mute it.
   `detail`, `device_id`, `entities`, `link`, `since`, `active_issues`.
 - `sensor.…_health_issues`: the count of confirmed issues, a count per check,
   and the first 25 issues in an unrecorded `issues` attribute.
-- `binary_sensor.…_health_problem` (`problem`): on while any is confirmed.
+- `binary_sensor.…_health_problem` (`problem`): on while any is confirmed
+  **and** the score is below the green bands (`HEALTH_GOOD_BANDS`, 80 and up).
+  Most homes always have something offline, so "any issue" stays on for good
+  and contradicts a green gauge. The confirmed issue is required too: advice
+  (automation hygiene, updates) also costs points and is not a device problem.
 
 Both entities are unavailable while Insights is off or before its first audit,
-never "no problem".
+never "no problem"; the binary sensor also when the last audit has no score.
 
 ## Rules
 
